@@ -30,7 +30,7 @@ Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 | `honey-emp-o4-w4-shuf-20261209` | `hexweave-gpu` (Arm 3 ctrl) | 98,304 | 2.3758 | 2.4272 | 203/360 (30/30/31/31/30) | Matched random-15% control | Control |
 | `honey-mix5-cue-20261210` | `hexweave-gpu` (4.44% disjoint mix) | 98,304 | **2.2377** | 2.3127 | 199/360 (29/31/31/28/30) | `\|blind\|` 6.0→1.3 B; `gap_pronoun_048` 16/20+ | PARTIAL |
 | `honey-mix20-cue-20261210` | `hexweave-gpu` (21.86% disjoint mix) | 98,304 | 2.3324 | 1.9065 | 206/360 (31/29/33/30/30) | Unseen animal **`+0.40` bits (16/20+)**, pronoun `4/20 both` | **PARTIAL / PROMISING** |
-| `honey-mix20-cue-393k-20261210` | `hexweave-gpu` (21.86% mix, 4×) | 393,216 | *running* | *running* | *pending* | *pending (+ non-greedy nucleus completions)* | IN_PROGRESS |
+| `honey-mix20-cue-393k-20261210` | `hexweave-gpu` (21.86% mix, 4×) | 393,216 | **2.0295** | **1.6183** | 203/360 (31/30/31/29/27; `word_order 55`) | Unseen animal **`+1.337` (4 B, 17/20+)**, **`+1.007` (6 B)**; unseen pronoun **`+0.778` (6 B, 4/20 both)**, **`6/20 both` (11 B)**; drops to ~0 ≥48 B | **PROVEN (4–12 B transfer)** |
 
 ## 3. `honey-world` StepJEPA Benchmark Matrix (RTX 4060, 400 steps)
 
@@ -41,3 +41,15 @@ Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 | `baseline-no-jepa` (`w=0.0`) | `0.0000 / 0.0000` | `37.5%` / `10/64` / `-4.681±1.285` / `6.725` | `25.8%` / `2/64` / `-6.236±0.950` / `7.740` | `1.31/2` / `1.54/3` |
 
 **Diagnosis:** Fixed 8-class training chains allowed lexical memorization (`ans_loss → 0.0000`). Next `honey-world` iteration should use **procedural random-token variable chains** (unbounded symbol vocabulary per batch) so the only way to minimize `ans_loss` + `jepa_loss` is genuine abstract variable binding.
+
+## 4. `honey-world` Procedural StepJEPA Queue (RTX 4060, 800 steps, 1,000+ disjoint symbols)
+
+| Arm | Final `ans` / `jepa` / `ctr` | ID Acc / Both / Cue Eff | OOD Acc / Both / Cue Eff |
+|---|---:|---|---|
+| `arm1_proc_baseline` | `0.6929 / 0.0000 / 0.0000` | `49.2%` / `6/128` / `-0.001` | `49.2%` / `3/128` / `-0.001` |
+| `arm2_proc_stepjepa` | `0.6910 / 0.0663 / 0.0000` | `50.0%` / `4/128` / `+0.004` | `50.0%` / `0/128` / `-0.013` |
+| `arm3_proc_stepjepa_shuf` | `0.7034 / 0.0307 / 0.0000` | `49.2%` / `3/128` / `-0.008` | `52.3%` / `6/128` / `+0.009` |
+| `arm4_proc_stepjepa_contrastive` | `0.7022 / 0.4219 / 0.2708` | `49.6%` / `16/128` / `-0.017` | `48.4%` / `17/128` / `-0.008` |
+| `arm5_proc_stepjepa_deep_h3` | `0.6531 / 0.5231 / 0.3505` | `48.4%` / `24/128` / `-0.008` | `46.1%` / `23/128` / `-0.000` |
+
+**Diagnosis:** Our MLP-only `step_predictor(z)` rolls `z_t -> z_{t+1}` without attending back to the prompt KV cache (`H_prompt`), so on unbounded procedural symbols it cannot look up the next hop rule (`chain[k] -> chain[k+1]`). Next architectural step in `honey-world`: feed each latent step token `z_t` **through the unified causal backbone attending over the prompt KV cache** (exact StepJEPA mechanism) + symbol-level tokenization.
