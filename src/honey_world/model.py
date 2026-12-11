@@ -102,11 +102,22 @@ class StepJEPAModel(nn.Module):
             p_ema.mul_(decay).add_(p, alpha=1.0 - decay)
 
     def rollout(self, tokens: torch.Tensor, lengths: torch.Tensor, max_steps: int) -> dict[str, torch.Tensor]:
-        """Roll latent state z_0 -> z_1 -> ... -> z_T through the unified backbone + step predictor."""
-        z = self.backbone.encode_tokens(tokens, lengths)
+        """Roll latent steps z_1..z_T through the unified causal backbone attending over the prompt."""
+        base_emb = self.backbone.tok_emb(tokens)  # [B, L, D]
+        B, L, D = base_emb.shape
+        # Start from the prompt's final token representation, then append each latent step token
+        # so subsequent steps attend directly over all prompt rules + prior latent steps.
+        h_prompt = self.backbone.forward_embeddings(base_emb)
+        idx = (lengths - 1).clamp(min=0).view(-1, 1, 1).expand(-1, 1, D)
+        z = h_prompt.gather(1, idx).squeeze(1)
+
+        seq = base_emb
         latents, halt_probs = [], []
         for _ in range(max_steps):
-            z = z + self.step_predictor(z)
+            step_in = (z + self.step_predictor(z)).unsqueeze(1)  # [B, 1, D]
+            seq = torch.cat([seq, step_in], dim=1)
+            h_all = self.backbone.forward_embeddings(seq)
+            z = h_all[:, -1, :]
             latents.append(z)
             halt_probs.append(torch.sigmoid(self.halt_head(z)).squeeze(-1))
         latents_t = torch.stack(latents, dim=1)  # [B, T, D]
