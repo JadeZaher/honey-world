@@ -13,7 +13,7 @@ import torch.nn.functional as F
 from .config import RunConfig, TaskConfig, TrainConfig
 from .model import StepJEPAConfig, StepJEPAModel
 from .probes import evaluate_mirrored_twins
-from .tasks import encode_bytes, generate_procedural_twins, generate_twins
+from .tasks import encode_texts, generate_procedural_twins, generate_twins
 
 
 def _make_twins(task: TaskConfig, split: str, count: int, hops: int, seed: int):
@@ -42,7 +42,7 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
         batch = [rng.choice(train_twins) for _ in range(tr.batch_size)]
         prompts = [t.prompt_a for t in batch] + [t.prompt_b for t in batch]
         labels = torch.tensor([t.label_a for t in batch] + [t.label_b for t in batch], device=device)
-        tokens, lengths = encode_bytes(prompts, max_len=cfg.model.max_seq_len)
+        tokens, lengths = encode_texts(prompts, tokenizer=tc.tokenizer, vocab_size=cfg.model.vocab_size, max_len=cfg.model.max_seq_len)
         out = model.rollout(tokens.to(device), lengths.to(device), max_steps=tc.hops)
 
         ans_loss = F.cross_entropy(out["logits"], labels)
@@ -50,7 +50,7 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
             step_toks, step_lens = [], []
             for k in range(tc.hops):
                 s_texts = [t.steps_a[k] for t in batch] + [t.steps_b[k] for t in batch]
-                st, sl = encode_bytes(s_texts, max_len=cfg.model.max_seq_len)
+                st, sl = encode_texts(s_texts, tokenizer=tc.tokenizer, vocab_size=cfg.model.vocab_size, max_len=cfg.model.max_seq_len)
                 step_toks.append(st.to(device))
                 step_lens.append(sl.to(device))
             j_loss = model.jepa_transition_loss(out["latents"], step_toks, step_lens, shuffle_control=tr.shuffle_control)
@@ -70,8 +70,8 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
             print(f"step={step:4d}/{tr.steps} | ans={last_ans:.4f} | jepa={last_jepa:.4f} | ctr={last_ctr:.4f}", flush=True)
 
     run_dir = out_dir or (Path("work/runs") / cfg.name)
-    res_id = evaluate_mirrored_twins(model, eval_id, max_steps=tc.hops, device=device, out_path=run_dir / "probe-id.json", tag=f"{cfg.name}-ID(h={tc.hops})")
-    res_ood = evaluate_mirrored_twins(model, eval_ood, max_steps=tc.hops + 1, device=device, out_path=run_dir / "probe-ood.json", tag=f"{cfg.name}-OOD(h={tc.hops+1})")
+    res_id = evaluate_mirrored_twins(model, eval_id, max_steps=tc.hops, device=device, out_path=run_dir / "probe-id.json", tag=f"{cfg.name}-ID(h={tc.hops})", tokenizer=tc.tokenizer)
+    res_ood = evaluate_mirrored_twins(model, eval_ood, max_steps=tc.hops + 1, device=device, out_path=run_dir / "probe-ood.json", tag=f"{cfg.name}-OOD(h={tc.hops+1})", tokenizer=tc.tokenizer)
 
     report = {
         "name": cfg.name,

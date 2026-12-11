@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from .model import StepJEPAModel
-from .tasks import MirroredTwin, encode_bytes
+from .tasks import MirroredTwin, encode_texts
 
 
 @torch.no_grad()
@@ -20,11 +20,12 @@ def evaluate_mirrored_twins(
     device: torch.device,
     out_path: Path | None = None,
     tag: str = "eval",
+    tokenizer: str = "byte",
 ) -> dict:
     """Score mirrored twins, persist JSON if `out_path` is given, and print a concise readout."""
     model.eval()
     prompts = [t.prompt_a for t in twins] + [t.prompt_b for t in twins]
-    tokens, lengths = encode_bytes(prompts, max_len=model.cfg.max_seq_len)
+    tokens, lengths = encode_texts(prompts, tokenizer=tokenizer, vocab_size=model.cfg.vocab_size, max_len=model.cfg.max_seq_len)
     out = model.rollout(tokens.to(device), lengths.to(device), max_steps=max_steps)
     log_probs = F.log_softmax(out["logits"], dim=-1).cpu()
     steps = out["expected_steps"].cpu()

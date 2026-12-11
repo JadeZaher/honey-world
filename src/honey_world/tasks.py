@@ -48,6 +48,30 @@ def encode_bytes(texts: list[str], max_len: int = 256) -> tuple[torch.Tensor, to
     return tensor, lengths
 
 
+def encode_symbols(texts: list[str], vocab_size: int = 4096, max_len: int = 256) -> tuple[torch.Tensor, torch.Tensor]:
+    """Deterministic word/symbol hashing tokenizer (1 token per symbol, 0 reserved for pad)."""
+    import hashlib
+
+    encoded = []
+    for t in texts:
+        toks = t.replace(".", " .").replace("?", " ?").split()[:max_len]
+        ids = [1 + (int.from_bytes(hashlib.blake2b(w.encode("utf-8"), digest_size=4).digest(), "little") % (vocab_size - 1)) for w in toks]
+        encoded.append(ids)
+    lengths = torch.tensor([max(1, len(ids)) for ids in encoded], dtype=torch.long)
+    width = int(lengths.max().item())
+    tensor = torch.zeros(len(texts), width, dtype=torch.long)
+    for i, ids in enumerate(encoded):
+        if ids:
+            tensor[i, : len(ids)] = torch.tensor(ids, dtype=torch.long)
+    return tensor, lengths
+
+
+def encode_texts(texts: list[str], tokenizer: str = "byte", vocab_size: int = 256, max_len: int = 256) -> tuple[torch.Tensor, torch.Tensor]:
+    if tokenizer == "symbol":
+        return encode_symbols(texts, vocab_size=vocab_size, max_len=max_len)
+    return encode_bytes(texts, max_len=max_len)
+
+
 def generate_twins(split: str, count: int, hops: int = 2, seed: int = 7) -> list[MirroredTwin]:
     """Generate `count` mirrored twin pairs requiring `hops` latent steps to bind entity -> class."""
     rng = random.Random(seed)

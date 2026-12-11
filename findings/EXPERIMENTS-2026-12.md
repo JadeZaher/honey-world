@@ -54,3 +54,23 @@ Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 | `arm5_proc_stepjepa_deep_h3` | `0.6531 / 0.5231 / 0.3505` | `48.4%` / `24/128` / `-0.008` | `46.1%` / `23/128` / `-0.000` |
 
 **Diagnosis:** Our MLP-only `step_predictor(z)` rolls `z_t -> z_{t+1}` without attending back to the prompt KV cache (`H_prompt`), so on unbounded procedural symbols it cannot look up the next hop rule (`chain[k] -> chain[k+1]`). Next architectural step in `honey-world`: feed each latent step token `z_t` **through the unified causal backbone attending over the prompt KV cache** (exact StepJEPA mechanism) + symbol-level tokenization.
+
+## 4b. Symbol-Level Procedural Queue (`arm6..arm8`, 1200 steps, vocab 4096)
+
+| Arm | Final `ans` | ID acc / both / eff | OOD (h=3) acc / both / eff | Halt ID / OOD |
+|---|---:|---|---|---:|
+| `arm6_sym_baseline` | 0.100 | 52.7% / 30 / +0.306±0.245 | 57.0% / 43 / +0.471±0.282 | 1.07 / 1.17 |
+| `arm7_sym_stepjepa` | 0.256 | 53.1% / 36 / +0.347±0.276 | 49.2% / 28 / -0.109±0.185 | 1.00 / 1.00 |
+| `arm8_sym_stepjepa_shuf` | 0.186 | 50.0% / 28 / +0.018±0.286 | 45.3% / 25 / -0.182±0.247 | 1.00 / 1.00 |
+
+**Verdict: PARTIAL.** Symbol tokens are the first procedural setting where training loss leaves chance (byte arms sat at 0.69). All cue effects are under 2σ, so no arm is a proven binder. StepJEPA beats its shuffled control on ID (+0.35 vs +0.02) but not the plain baseline on OOD. **Halting collapsed to 1.00 step** in both JEPA arms, so the second latent hop is never read out; the JEPA arm is effectively a one-step model. Next fix: a halting floor (min steps = hops) or a ponder prior, before judging StepJEPA on depth.
+
+## 5. Future Experiments & Iteration Lineup (5 Options)
+
+| # | Repo | Experiment | Hypothesis / Gate | Est. GPU Time |
+|---:|---|---|---|---|
+| **1** | `honey-world` | **Symbol-Level Procedural StepJEPA (`arm6..arm8`)** | 1 token per symbol (`vocab=4096`) + unified-backbone KV attention unlocks multi-hop variable binding (`ID` + `OOD h=3`) over byte-level tokenization. *(Running now)* | ~3 min |
+| **2** | `hexweave-gpu` | **Extend `log_spans` Verbatim Zone (`32 B → 64 B`)** | `honey-mix20-longgap` proved `4.4σ` transfer at `24 B` and a sharp cliff at exact byte `32`. Extending 1-byte verbatim rows to `64 B` (`+32` rows/window) directly tests unlocking `48 B` and `story-360-v5` without blowing the 512 MiB commit cap. | ~70 min |
+| **3** | `hexweave-gpu` | **Lighter Unpooled Pilot (`window: 95, log_spans: false`)** | Zero-code-change causal test of the 32 B pooling cliff that fits cleanly under the default 512 MiB `core_owner` commit cap while still covering 48–80 B gaps. | ~60 min |
+| **4** | `hexweave-gpu` | **Contrastive Long-Context Gain Emphasis (`g = s3 - min(s8, sc)`)** | Unlike raw `s4` (which up-weighted irreducible entropy and failed in Arm 3), weighting by `honey_emphasis_headroom.py`'s contrastive gain `g(t)` targets *only* long-context-decidable bytes in TinyStories. | ~70 min |
+| **5** | `honey-world` | **Step-Level Latent Decoder + OOD Depth Curriculum (`h=2..4 → h=6`)** | Add on-demand step decoding (`z_t → step_k` tokens) and curriculum depth scaling to test whether StepJEPA generalizes to unseen reasoning depths (`h=5, 6`) while keeping `both_correct` high on disjoint symbols. | ~10 min |

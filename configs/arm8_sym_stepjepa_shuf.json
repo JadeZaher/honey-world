@@ -1,0 +1,28 @@
+{
+  "name": "arm8_sym_stepjepa_shuf",
+  "model": {
+    "vocab_size": 4096,
+    "d_model": 128,
+    "n_heads": 4,
+    "n_layers": 4,
+    "ema_decay": 0.99
+  },
+  "task": {
+    "mode": "procedural",
+    "tokenizer": "symbol",
+    "hops": 2,
+    "train_pairs": 4096,
+    "eval_pairs": 128
+  },
+  "train": {
+    "steps": 1200,
+    "batch_size": 32,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "contrastive_weight": 0.0,
+    "device": "cuda",
+    "seed": 7,
+    "jepa_weight": 0.5,
+    "shuffle_control": true
+  }
+}
