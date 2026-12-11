@@ -31,6 +31,7 @@ Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 | `honey-mix5-cue-20261210` | `hexweave-gpu` (4.44% disjoint mix) | 98,304 | **2.2377** | 2.3127 | 199/360 (29/31/31/28/30) | `\|blind\|` 6.0→1.3 B; `gap_pronoun_048` 16/20+ | PARTIAL |
 | `honey-mix20-cue-20261210` | `hexweave-gpu` (21.86% disjoint mix) | 98,304 | 2.3324 | 1.9065 | 206/360 (31/29/33/30/30) | Unseen animal **`+0.40` bits (16/20+)**, pronoun `4/20 both` | **PARTIAL / PROMISING** |
 | `honey-mix20-cue-393k-20261210` | `hexweave-gpu` (21.86% mix, 4×) | 393,216 | **2.0295** | **1.6183** | 203/360 (31/30/31/29/27; `word_order 55`) | Unseen animal **`+1.337` (4 B, 17/20+)**, **`+1.007` (6 B)**; unseen pronoun **`+0.778` (6 B, 4/20 both)**, **`6/20 both` (11 B)**; drops to ~0 ≥48 B | **PROVEN (4–12 B transfer)** |
+| `honey-mix20-longgap-20261211` | `hexweave-gpu` (19.99% 40–75 B only) | 92,832 | 2.5017 (`a65k`) | 2.6117 (`a65k`) | 199/360 (32/29/31/30/30) | **`+0.210±0.048` (4.4σ) at 24 B**, **`7/20 both`** pronoun 4 B, **`15/20+`** at 22–24 B; drops to `~0` at **exact 32 B `log_spans` pooling boundary** | **PROVEN (24 B transfer + 32 B pooling cliff)** |
 
 ## 3. `honey-world` StepJEPA Benchmark Matrix (RTX 4060, 400 steps)
 
