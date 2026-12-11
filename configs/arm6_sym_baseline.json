@@ -9,6 +9,7 @@
   },
   "task": {
     "mode": "procedural",
+    "split": "disjoint",
     "tokenizer": "symbol",
     "hops": 2,
     "train_pairs": 4096,

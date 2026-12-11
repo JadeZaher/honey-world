@@ -27,6 +27,15 @@ def test_train_and_eval_vocabularies_are_strictly_disjoint() -> None:
     assert set(_symbol_pool("train")).isdisjoint(_symbol_pool("eval"))
 
 
+def test_shared_split_holds_out_combinations_not_symbols() -> None:
+    train = generate_procedural_twins("train", count=4096, hops=2, seed=7, split_mode="shared")
+    evals = generate_procedural_twins("eval", count=128, hops=2, seed=107, split_mode="shared")
+    words = lambda twins: {w for t in twins for p in (t.prompt_a, t.prompt_b) for w in p.replace(".", " .").replace("?", " ?").split()}
+    assert words(evals) <= words(train)  # every eval symbol has a trained embedding row
+    train_prompts = {p for t in train for p in (t.prompt_a, t.prompt_b)}
+    assert not any(p in train_prompts for t in evals for p in (t.prompt_a, t.prompt_b))
+
+
 def test_stepjepa_train_and_probe_flow_persists_json(tmp_path: Path) -> None:
     res = train_run(steps=4, hops=2, jepa_weight=0.5, device_name="cpu", seed=7, out_dir=tmp_path)
     id_file = tmp_path / "probe-id.json"

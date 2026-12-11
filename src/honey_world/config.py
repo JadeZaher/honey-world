@@ -11,6 +11,7 @@ from .model import StepJEPAConfig
 @dataclass(frozen=True)
 class TaskConfig:
     mode: str = "procedural"  # "natural" | "procedural"
+    split: str = "shared"  # procedural only: "shared" (hold out combinations) | "disjoint" (hold out symbols)
     tokenizer: str = "byte"  # "byte" | "symbol"
     hops: int = 2
     train_pairs: int = 2048

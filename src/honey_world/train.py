@@ -18,7 +18,7 @@ from .tasks import encode_texts, generate_procedural_twins, generate_twins
 
 def _make_twins(task: TaskConfig, split: str, count: int, hops: int, seed: int):
     if task.mode == "procedural":
-        return generate_procedural_twins(split=split, count=count, hops=hops, seed=seed)
+        return generate_procedural_twins(split=split, count=count, hops=hops, seed=seed, split_mode=task.split)
     return generate_twins(split=split, count=count, hops=hops, seed=seed)
 
 

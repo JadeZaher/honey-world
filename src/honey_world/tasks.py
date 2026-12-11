@@ -121,18 +121,41 @@ def _symbol_pool(split: str) -> list[str]:
     vowels = "aeiou"
     all_syms = [f"{c1}{v}{c2}" for c1 in consonants for v in vowels for c2 in consonants]
     # Even indices -> train (~1000 symbols), odd indices -> eval (~1000 symbols), zero overlap.
+    if split == "all":
+        return all_syms
     return all_syms[0::2] if split == "train" else all_syms[1::2]
 
 
-def generate_procedural_twins(split: str, count: int, hops: int = 2, seed: int = 7) -> list[MirroredTwin]:
-    """Procedural random-symbol multi-hop chains where lexical memorization is impossible."""
+def _combo_split(syms: list[str]) -> str:
+    """Route a sampled (entity, chain_a, chain_b) tuple to train or eval by blake2b hash parity."""
+    import hashlib
+
+    return "train" if hashlib.blake2b("|".join(syms).encode("utf-8"), digest_size=1).digest()[0] % 2 == 0 else "eval"
+
+
+def _sample_symbols(rng: random.Random, split: str, split_mode: str, needed: int) -> list[str]:
+    """Draw one symbol tuple: from a split-private pool (disjoint) or the shared pool filtered by combination hash."""
+    if split_mode == "disjoint":
+        return rng.sample(_symbol_pool(split), needed)
+    pool = _symbol_pool("all")
+    while True:
+        syms = rng.sample(pool, needed)
+        if _combo_split(syms) == split:
+            return syms
+
+
+def generate_procedural_twins(
+    split: str, count: int, hops: int = 2, seed: int = 7, split_mode: str = "shared"
+) -> list[MirroredTwin]:
+    """Procedural random-symbol multi-hop chains; `shared` holds out combinations, `disjoint` holds out symbols."""
+    if split_mode not in ("shared", "disjoint"):
+        raise ValueError(f"unknown split_mode {split_mode!r}")
     rng = random.Random(seed)
-    pool = _symbol_pool(split)
     twins: list[MirroredTwin] = []
     for idx in range(count):
         # Sample distinct entity + two disjoint hop chains of length `hops`
         needed = 1 + 2 * hops
-        syms = rng.sample(pool, needed)
+        syms = _sample_symbols(rng, split, split_mode, needed)
         ent = syms[0]
         chain_a = syms[1 : 1 + hops]
         chain_b = syms[1 + hops :]

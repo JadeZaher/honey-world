@@ -8,6 +8,7 @@
   },
   "task": {
     "mode": "procedural",
+    "split": "disjoint",
     "hops": 2,
     "train_pairs": 4096,
     "eval_pairs": 128
