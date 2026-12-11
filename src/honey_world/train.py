@@ -1,15 +1,89 @@
-"""Bounded StepJEPA trainer with matched shuffle-control and mandatory mirrored-twin probes."""
+"""Bounded StepJEPA trainer with config-driven execution, matched controls, and mandatory probes."""
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
+import json
 from pathlib import Path
 import random
+import time
 import torch
 import torch.nn.functional as F
 
+from .config import RunConfig, TaskConfig, TrainConfig
 from .model import StepJEPAConfig, StepJEPAModel
 from .probes import evaluate_mirrored_twins
-from .tasks import encode_bytes, generate_twins
+from .tasks import encode_bytes, generate_procedural_twins, generate_twins
+
+
+def _make_twins(task: TaskConfig, split: str, count: int, hops: int, seed: int):
+    if task.mode == "procedural":
+        return generate_procedural_twins(split=split, count=count, hops=hops, seed=seed)
+    return generate_twins(split=split, count=count, hops=hops, seed=seed)
+
+
+def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
+    """Execute one RunConfig end-to-end, persist report.json + ID/OOD probes, and print results."""
+    t0 = time.time()
+    tc, tr = cfg.task, cfg.train
+    torch.manual_seed(tr.seed)
+    device = torch.device(tr.device)
+    model = StepJEPAModel(cfg.model).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=tr.lr, weight_decay=tr.weight_decay)
+
+    train_twins = _make_twins(tc, "train", count=tc.train_pairs, hops=tc.hops, seed=tr.seed)
+    eval_id = _make_twins(tc, "eval", count=tc.eval_pairs, hops=tc.hops, seed=tr.seed + 100)
+    eval_ood = _make_twins(tc, "eval", count=tc.eval_pairs, hops=tc.hops + 1, seed=tr.seed + 200)
+
+    rng = random.Random(tr.seed)
+    model.train()
+    last_ans, last_jepa, last_ctr = 0.0, 0.0, 0.0
+    for step in range(1, tr.steps + 1):
+        batch = [rng.choice(train_twins) for _ in range(tr.batch_size)]
+        prompts = [t.prompt_a for t in batch] + [t.prompt_b for t in batch]
+        labels = torch.tensor([t.label_a for t in batch] + [t.label_b for t in batch], device=device)
+        tokens, lengths = encode_bytes(prompts, max_len=cfg.model.max_seq_len)
+        out = model.rollout(tokens.to(device), lengths.to(device), max_steps=tc.hops)
+
+        ans_loss = F.cross_entropy(out["logits"], labels)
+        if tr.jepa_weight > 0.0:
+            step_toks, step_lens = [], []
+            for k in range(tc.hops):
+                s_texts = [t.steps_a[k] for t in batch] + [t.steps_b[k] for t in batch]
+                st, sl = encode_bytes(s_texts, max_len=cfg.model.max_seq_len)
+                step_toks.append(st.to(device))
+                step_lens.append(sl.to(device))
+            j_loss = model.jepa_transition_loss(out["latents"], step_toks, step_lens, shuffle_control=tr.shuffle_control)
+        else:
+            j_loss = torch.tensor(0.0, device=device)
+
+        c_loss = model.contrastive_twin_loss(out["latents"]) if tr.contrastive_weight > 0.0 else torch.tensor(0.0, device=device)
+        loss = ans_loss + tr.jepa_weight * j_loss + tr.contrastive_weight * c_loss
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        model.update_ema()
+
+        last_ans, last_jepa, last_ctr = ans_loss.item(), j_loss.item(), c_loss.item()
+        if step == 1 or step % max(1, tr.steps // 4) == 0:
+            print(f"step={step:4d}/{tr.steps} | ans={last_ans:.4f} | jepa={last_jepa:.4f} | ctr={last_ctr:.4f}", flush=True)
+
+    run_dir = out_dir or (Path("work/runs") / cfg.name)
+    res_id = evaluate_mirrored_twins(model, eval_id, max_steps=tc.hops, device=device, out_path=run_dir / "probe-id.json", tag=f"{cfg.name}-ID(h={tc.hops})")
+    res_ood = evaluate_mirrored_twins(model, eval_ood, max_steps=tc.hops + 1, device=device, out_path=run_dir / "probe-ood.json", tag=f"{cfg.name}-OOD(h={tc.hops+1})")
+
+    report = {
+        "name": cfg.name,
+        "elapsed_seconds": round(time.time() - t0, 2),
+        "final_loss": {"ans": round(last_ans, 5), "jepa": round(last_jepa, 5), "contrastive": round(last_ctr, 5)},
+        "config": asdict(cfg),
+        "id": res_id,
+        "ood": res_ood,
+    }
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report
 
 
 def train_run(
@@ -20,71 +94,51 @@ def train_run(
     device_name: str = "cpu",
     seed: int = 7,
     out_dir: Path = Path("work/probes"),
+    mode: str = "natural",
+    contrastive_weight: float = 0.0,
 ) -> dict:
-    torch.manual_seed(seed)
-    device = torch.device(device_name)
-    cfg = StepJEPAConfig()
-    model = StepJEPAModel(cfg).to(device)
-    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
-
-    train_twins = generate_twins("train", count=256, hops=hops, seed=seed)
-    eval_id = generate_twins("eval", count=64, hops=hops, seed=seed + 100)
-    eval_ood = generate_twins("eval", count=64, hops=hops + 1, seed=seed + 200)
-
-    rng = random.Random(seed)
-    model.train()
-    for step in range(1, steps + 1):
-        batch = [rng.choice(train_twins) for _ in range(16)]
-        prompts = [t.prompt_a for t in batch] + [t.prompt_b for t in batch]
-        labels = torch.tensor([t.label_a for t in batch] + [t.label_b for t in batch], device=device)
-        tokens, lengths = encode_bytes(prompts, max_len=cfg.max_seq_len)
-        out = model.rollout(tokens.to(device), lengths.to(device), max_steps=hops)
-
-        ans_loss = F.cross_entropy(out["logits"], labels)
-        if jepa_weight > 0.0:
-            step_toks, step_lens = [], []
-            for k in range(hops):
-                s_texts = [t.steps_a[k] for t in batch] + [t.steps_b[k] for t in batch]
-                st, sl = encode_bytes(s_texts, max_len=cfg.max_seq_len)
-                step_toks.append(st.to(device))
-                step_lens.append(sl.to(device))
-            j_loss = model.jepa_transition_loss(out["latents"], step_toks, step_lens, shuffle_control=shuffle_control)
-        else:
-            j_loss = torch.tensor(0.0, device=device)
-
-        loss = ans_loss + jepa_weight * j_loss
-        opt.zero_grad()
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
-        model.update_ema()
-
-        if step == 1 or step % max(1, steps // 4) == 0:
-            print(f"step={step:4d}/{steps} | ans={ans_loss.item():.4f} | jepa={j_loss.item():.4f}", flush=True)
-
     tag = "stepjepa-shuf" if shuffle_control else ("stepjepa" if jepa_weight > 0 else "baseline-no-jepa")
-    res_id = evaluate_mirrored_twins(model, eval_id, max_steps=hops, device=device, out_path=out_dir / f"{tag}-id.json", tag=f"{tag}-ID(h={hops})")
-    res_ood = evaluate_mirrored_twins(model, eval_ood, max_steps=hops + 1, device=device, out_path=out_dir / f"{tag}-ood.json", tag=f"{tag}-OOD(h={hops+1})")
-    return {"id": res_id, "ood": res_ood}
+    cfg = RunConfig(
+        name=tag,
+        model=StepJEPAConfig(),
+        task=TaskConfig(mode=mode, hops=hops, train_pairs=256, eval_pairs=64),
+        train=TrainConfig(
+            steps=steps,
+            jepa_weight=jepa_weight,
+            contrastive_weight=contrastive_weight,
+            shuffle_control=shuffle_control,
+            device=device_name,
+            seed=seed,
+        ),
+    )
+    return run_from_config(cfg, out_dir=out_dir)
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Train StepJEPA and run mirrored-twin probes.")
+    p = argparse.ArgumentParser(description="Train StepJEPA from a JSON config or CLI flags.")
+    p.add_argument("--config", type=Path, default=None)
     p.add_argument("--steps", type=int, default=200)
     p.add_argument("--hops", type=int, default=2)
+    p.add_argument("--mode", choices=["natural", "procedural"], default="procedural")
     p.add_argument("--jepa-weight", type=float, default=0.5)
+    p.add_argument("--contrastive-weight", type=float, default=0.0)
     p.add_argument("--shuffle-control", action="store_true")
     p.add_argument("--device", default="cpu")
     p.add_argument("--seed", type=int, default=7)
     args = p.parse_args()
-    train_run(
-        steps=args.steps,
-        hops=args.hops,
-        jepa_weight=args.jepa_weight,
-        shuffle_control=args.shuffle_control,
-        device_name=args.device,
-        seed=args.seed,
-    )
+    if args.config is not None:
+        run_from_config(RunConfig.from_json(args.config))
+    else:
+        train_run(
+            steps=args.steps,
+            hops=args.hops,
+            mode=args.mode,
+            jepa_weight=args.jepa_weight,
+            contrastive_weight=args.contrastive_weight,
+            shuffle_control=args.shuffle_control,
+            device_name=args.device,
+            seed=args.seed,
+        )
 
 
 if __name__ == "__main__":

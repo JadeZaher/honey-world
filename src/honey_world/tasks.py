@@ -89,3 +89,54 @@ def generate_twins(split: str, count: int, hops: int = 2, seed: int = 7) -> list
             )
         )
     return twins
+
+
+def _symbol_pool(split: str) -> list[str]:
+    """Strictly disjoint 3-letter pseudo-symbol pools for procedural variable binding."""
+    consonants = "bcdfghjklmnpqrstvwxz"
+    vowels = "aeiou"
+    all_syms = [f"{c1}{v}{c2}" for c1 in consonants for v in vowels for c2 in consonants]
+    # Even indices -> train (~1000 symbols), odd indices -> eval (~1000 symbols), zero overlap.
+    return all_syms[0::2] if split == "train" else all_syms[1::2]
+
+
+def generate_procedural_twins(split: str, count: int, hops: int = 2, seed: int = 7) -> list[MirroredTwin]:
+    """Procedural random-symbol multi-hop chains where lexical memorization is impossible."""
+    rng = random.Random(seed)
+    pool = _symbol_pool(split)
+    twins: list[MirroredTwin] = []
+    for idx in range(count):
+        # Sample distinct entity + two disjoint hop chains of length `hops`
+        needed = 1 + 2 * hops
+        syms = rng.sample(pool, needed)
+        ent = syms[0]
+        chain_a = syms[1 : 1 + hops]
+        chain_b = syms[1 + hops :]
+
+        rules_a = [f"{ent} is {chain_a[0]}."] + [f"{chain_a[k]} -> {chain_a[k+1]}." for k in range(hops - 1)]
+        rules_b = [f"{ent} is {chain_b[0]}."] + [f"{chain_b[k]} -> {chain_b[k+1]}." for k in range(hops - 1)]
+        # Include the opposite chain's rules as distractors so both target symbols appear in both prompts
+        distract_a = [f"{chain_b[k]} -> {chain_b[k+1]}." for k in range(hops - 1)]
+        distract_b = [f"{chain_a[k]} -> {chain_a[k+1]}." for k in range(hops - 1)]
+
+        query = f"Q: {ent} -> {chain_a[-1]}?"
+        body_a = rules_a + distract_a
+        body_b = rules_b + distract_b
+        rng.shuffle(body_a)
+        rng.shuffle(body_b)
+
+        steps_a = [f"{ent} -> {chain_a[k]}" for k in range(hops)]
+        steps_b = [f"{ent} -> {chain_b[k]}" for k in range(hops)]
+        twins.append(
+            MirroredTwin(
+                pair_id=f"proc-{split}-h{hops}-{idx:04d}",
+                hops=hops,
+                prompt_a=" ".join(body_a + [query]),
+                steps_a=steps_a,
+                label_a=1,
+                prompt_b=" ".join(body_b + [query]),
+                steps_b=steps_b,
+                label_b=0,
+            )
+        )
+    return twins

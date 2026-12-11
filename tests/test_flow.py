@@ -3,9 +3,19 @@ from pathlib import Path
 import json
 import torch
 
+from honey_world.config import RunConfig, TaskConfig, TrainConfig
 from honey_world.model import StepJEPAConfig, StepJEPAModel
 from honey_world.probes import evaluate_mirrored_twins
-from honey_world.tasks import EVAL_CHAINS, EVAL_ENTITIES, TRAIN_CHAINS, TRAIN_ENTITIES, generate_twins
+from honey_world.queue import run_queue
+from honey_world.tasks import (
+    EVAL_CHAINS,
+    EVAL_ENTITIES,
+    TRAIN_CHAINS,
+    TRAIN_ENTITIES,
+    _symbol_pool,
+    generate_procedural_twins,
+    generate_twins,
+)
 from honey_world.train import train_run
 
 
@@ -14,18 +24,37 @@ def test_train_and_eval_vocabularies_are_strictly_disjoint() -> None:
     train_words = {w for chain in TRAIN_CHAINS for w in chain}
     eval_words = {w for chain in EVAL_CHAINS for w in chain}
     assert train_words.isdisjoint(eval_words)
+    assert set(_symbol_pool("train")).isdisjoint(_symbol_pool("eval"))
 
 
 def test_stepjepa_train_and_probe_flow_persists_json(tmp_path: Path) -> None:
     res = train_run(steps=4, hops=2, jepa_weight=0.5, device_name="cpu", seed=7, out_dir=tmp_path)
-    id_file = tmp_path / "stepjepa-id.json"
-    ood_file = tmp_path / "stepjepa-ood.json"
-    assert id_file.is_file() and ood_file.is_file()
+    id_file = tmp_path / "probe-id.json"
+    ood_file = tmp_path / "probe-ood.json"
+    report_file = tmp_path / "report.json"
+    assert id_file.is_file() and ood_file.is_file() and report_file.is_file()
     saved = json.loads(id_file.read_text(encoding="utf-8"))
     assert saved["pairs"] == 64
     assert 0.0 <= saved["accuracy"] <= 1.0
     assert saved["mean_halt_steps"] >= 1.0
     assert res["ood"]["max_steps"] == 3
+
+
+def test_config_driven_queue_runs_procedural_and_skips_completed(tmp_path: Path) -> None:
+    cfg = RunConfig(
+        name="smoke-proc",
+        model=StepJEPAConfig(d_model=32, n_heads=2, n_layers=1),
+        task=TaskConfig(mode="procedural", hops=2, train_pairs=16, eval_pairs=8),
+        train=TrainConfig(steps=3, batch_size=4, jepa_weight=0.5, contrastive_weight=0.5, device="cpu"),
+    )
+    cfg_path = tmp_path / "smoke.json"
+    cfg.to_json(cfg_path)
+    runs_dir = tmp_path / "runs"
+    rep1 = run_queue([cfg_path], out_root=runs_dir)
+    assert len(rep1) == 1 and (runs_dir / "smoke-proc" / "report.json").is_file()
+    # Second invocation skips already-completed run cleanly
+    rep2 = run_queue([cfg_path], out_root=runs_dir)
+    assert rep2[0]["elapsed_seconds"] == rep1[0]["elapsed_seconds"]
 
 
 def test_ema_target_encoder_stays_frozen_during_backward() -> None:

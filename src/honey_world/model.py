@@ -144,3 +144,11 @@ class StepJEPAModel(nn.Module):
             var_loss = F.relu(1.0 - std).mean()
             losses.append(cos_loss + 0.1 * var_loss)
         return torch.stack(losses).mean()
+
+    def contrastive_twin_loss(self, pred_latents: torch.Tensor, margin: float = 0.2) -> torch.Tensor:
+        """Push mirrored twin latent trajectories (first half vs second half of batch) apart."""
+        half = pred_latents.size(0) // 2
+        z_a = F.normalize(pred_latents[:half], dim=-1)
+        z_b = F.normalize(pred_latents[half : 2 * half], dim=-1)
+        sim = (z_a * z_b).sum(dim=-1)  # [B/2, T]
+        return F.relu(sim - margin).mean()

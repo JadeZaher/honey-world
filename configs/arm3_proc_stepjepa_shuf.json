@@ -1,0 +1,26 @@
+{
+  "name": "arm3_proc_stepjepa_shuf",
+  "model": {
+    "d_model": 128,
+    "n_heads": 4,
+    "n_layers": 4,
+    "ema_decay": 0.99
+  },
+  "task": {
+    "mode": "procedural",
+    "hops": 2,
+    "train_pairs": 4096,
+    "eval_pairs": 128
+  },
+  "train": {
+    "steps": 800,
+    "batch_size": 16,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "device": "cuda",
+    "seed": 7,
+    "jepa_weight": 0.5,
+    "contrastive_weight": 0.0,
+    "shuffle_control": true
+  }
+}
