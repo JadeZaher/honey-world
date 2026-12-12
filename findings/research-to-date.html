@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Honey research to date</title>
+<meta name="claude:search" content="A scorecard of a byte-level language model research program and a small latent-step world model, as of December 2026. Shows a capability ladder with pass and fail rungs, the measured cue effects by distance and seed, retracted claims, the controls adopted, and the experiments now queued. Reads like a project status report or research scorecard.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mist:light-dark(#eafaf2,#0e2419);--g:#00a862;--r:#e2483d;--a:#c98a00;--soft:light-dark(#5b6360,#9db3a7);--line:light-dark(#d9e6df,#1f3a2c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",sans-serif;line-height:1.08;margin:0 0 .45em}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:18px;font-weight:500}
+p,li{max-width:72ch}.soft{color:var(--soft)}
+.hero{background:var(--g);color:#04170d}.hero .soft{color:#0b3a22}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:32px;align-items:start}
+.score{font:700 clamp(80px,14vw,150px)/.9 "Space Grotesk",sans-serif;letter-spacing:-.02em}
+.score small{font-size:.32em;font-weight:500}
+.sub{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:16px;list-style:none;padding:0}
+.sub b{display:block;font:700 30px/1 "Space Grotesk",sans-serif}
+.mist{background:var(--mist)}
+.ladder{display:grid;gap:8px;margin-top:8px}
+.rung{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:14px;align-items:start;padding:12px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.pill{font:600 13px/1 Inter;padding:6px 8px;border-radius:12px;text-align:center;color:#fff}
+.pass{background:var(--g)}.part{background:var(--a)}.fail{background:var(--r)}.wait{background:#6b7280}
+.rung p{margin:2px 0 0;font-size:15px;color:var(--soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.neg{color:var(--r)}.pos{color:var(--g);font-weight:600}
+ul.x li{margin-bottom:8px}
+code{font-size:14px;background:var(--mist);padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+</style></head><body>
+
+<section class="band hero"><div class="in grid">
+<div>
+<h1>The machinery works; no long-range skill is proven yet</h1>
+<p>The core path trains reliably for hours under memory guards, and every claim now has to pass seeds and controls. Measured honestly, though, nothing yet shows a cue used beyond about 10 bytes, or the world model binding a new combination. Two days of queued arms now test the owner's two levers: several passes per anchor, and multi-source "flower" corpora.</p>
+<p class="soft">Data cut-off 12 Dec 2026, 13:20. Sources: honey-world findings ledger and research plan, hexweave-gpu probe files.</p>
+</div>
+<div>
+<div class="score">2.5<small> / 8</small></div>
+<p style="margin:6px 0 0">Capability rungs passed. Full = 1, partial = ½.</p>
+<ul class="sub">
+<li><b>9 / 10</b><span class="soft">method score</span></li>
+<li><b>4</b><span class="soft">claims retracted</span></li>
+<li><b>15</b><span class="soft">arms queued</span></li>
+</ul>
+</div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Capability ladder: each rung needs 2 seeds and a matched control</h2>
+<div class="ladder" id="ladder"></div>
+</div></section>
+
+<section class="band mist"><div class="in grid">
+<div>
+<h2>Cue use is seed noise past the first few bytes</h2>
+<p>Animal-cue effect in bits from 60 mirrored pairs per gap, after 393k anchors. Values are means ± standard error.</p>
+<div class="scroll"><table>
+<thead><tr><th>run</th><th>4 B</th><th>6 B</th><th>10 B</th><th>24 B</th><th>48 B</th></tr></thead>
+<tbody id="cue"></tbody></table></div>
+<p class="soft" style="font-size:14px">Plain seed 11 shows the same 6 B dip as mix20 seed 11, so the dip comes from the training stream, not the mix. Seed 7 plain was scored at 20 pairs only: +0.24, −0.06, +0.05, −0.12.</p>
+</div>
+<div>
+<h2>World model stays at chance</h2>
+<p>honey-world, accuracy on held-out symbol combinations (chance is 50%). Arms 14–17 run after the layout fix, on 2 seeds.</p>
+<div class="scroll"><table>
+<thead><tr><th>arm</th><th>seed</th><th>ID acc</th><th>OOD acc (3 hops)</th></tr></thead>
+<tbody id="hw"></tbody></table></div>
+<p class="soft" style="font-size:14px">Training answer loss drops to 0.1–0.2 while held-out accuracy stays flat, so the model memorises the combinations it has seen. The byte-head arms (16–17) are training now.</p>
+</div>
+</div></section>
+
+<section class="band"><div class="in grid">
+<div>
+<h2>Retracted or downgraded</h2>
+<ul class="x">
+<li><b>"mix20 teaches cues, 3–5× jump."</b> That was measured against the wrong baseline. The unpaired control matched the paired mix, and seed 11 did not replicate it.</li>
+<li><b>"Synthetic cue transfer."</b> The held-out sentences were the training sentences, so the probe measured recall.</li>
+<li><b>"Pooling causes the 32 B cliff."</b> Falsified: the unpooled run still fell to about 0 past 32 B.</li>
+<li><b>honey-world arms 6–8.</b> Not interpretable: the eval symbols were never trained, because the symbol pools were disjoint.</li>
+</ul>
+</div>
+<div>
+<h2>Method score 9 / 10: what earned it</h2>
+<ul class="x">
+<li>Every claim needs 2 seeds, a matched-exposure baseline and a shuffle or unpaired control.</li>
+<li>The probe went from 20 to 60 pairs per cell after seed spread proved to be about 1.5 bits.</li>
+<li>The Rust change got an independent review, which caught a label leak through trace memory before any run used it.</li>
+<li>Paper 1 was corrected before publication. Papers 2 and 3 are held for missing sources.</li>
+<li>The lost point: the run queue was killed twice by host process reapers before launches were moved to Task Scheduler.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band mist"><div class="in">
+<h2>Queued: the owner's two levers, on 2 seeds</h2>
+<div class="scroll"><table>
+<thead><tr><th>arm</th><th>question</th><th>status</th></tr></thead>
+<tbody>
+<tr><td>K=4 pilot, 16k</td><td>Do multi-pass waves run on the GPU? The last pass gets the same batch's loss from 2.63 to 1.97.</td><td>finishing</td></tr>
+<tr><td>flower K=1 / K=1 with 4× rate / K=4, 98k</td><td>Do extra passes per anchor help beyond a larger learning rate?</td><td>seed 7, then seed 11</td></tr>
+<tr><td>flower vs flower-unpaired, 393k</td><td>Do cross-pollinated cues from several sources teach use at 48–128 B?</td><td>seed 7, then seed 11</td></tr>
+<tr><td>honey-world arms 16–17</td><td>Does a next-byte loss let the world model bind and generate text?</td><td>training</td></tr>
+</tbody></table></div>
+<p class="soft" style="font-size:14px">The K=4 loss drop is in-sample: those are the same targets after three fits. It shows the passes work, not that they generalise. Pass bar, fixed in advance: on both seeds, the 48 and 80 B cue effect beats plain and the unpaired twin by more than twice the seed spread, with no loss at 4–24 B.</p>
+</div></section>
+
+<script>
+{
+const L=[
+['pass','Trains at production scale','393k-anchor runs complete under the owner, with a 512 MiB commit cap, memory-stop recovery and pinned binaries. Throughput is about 26 anchors/s.'],
+['part','Near-range language modelling','Paper 1: bits per byte is no worse than the matched bigram within eval noise, and at or above a byte trigram. Single-source TinyStories only.'],
+['pass','Honest evaluation harness','Mirrored-twin cue probes at 60 pairs, a story-360 pairs probe, matched controls and seed replicates are all in place and committed.'],
+['fail','Reliable cue use at 4–10 B','Seed dependent: mix20 animal 6 B is +0.96 on seed 7 and −0.51 on seed 11. Pronoun cues are about 0.'],
+['fail','Cue use at 32–128 B','No run is above noise past 32 B. Seed 11 has one 48 B cell at +0.15, not replicated.'],
+['fail','Story-level reference (story-360)','At chance in every run: 203–206 of 360.'],
+['fail','World model binds held-out combinations','Arms 9–15 are at 45–55% on both splits and both seeds.'],
+['wait','World model generates text','Byte head and latent-step decoding are built and pass tests. The first post-fix arms are training.']];
+const name={pass:'pass',part:'partial',fail:'not yet',wait:'testing'};
+document.getElementById('ladder').innerHTML=L.map(([k,t,d])=>`<div class="rung"><span class="pill ${k}">${name[k]}</span><div><b>${t}</b><p>${d}</p></div></div>`).join('');
+const C=[['plain, seed 11',[.10,-.58,.11,.06,-.04]],['mix20, seed 7',[1.32,.96,.27,.15,-.05]],['mix20, seed 11',[.41,-.51,-.39,.11,.15]],['mix20 unpaired, seed 7',[.92,.78,.70,.34,-.02]]];
+const f=v=>`<td class="n ${v<=-.2?'neg':v>=.3?'pos':''}">${v>0?'+':''}${v.toFixed(2)}</td>`;
+document.getElementById('cue').innerHTML=C.map(([n,v])=>`<tr><td>${n}</td>${v.map(f).join('')}</tr>`).join('');
+const H=[['14 baseline',7,45.3,48.4],['14 baseline',11,45.7,46.5],['15 StepJEPA',7,52.0,52.0],['15 StepJEPA',11,48.8,44.9]];
+document.getElementById('hw').innerHTML=H.map(([a,s,i,o])=>`<tr><td>${a}</td><td class="n">${s}</td><td class="n">${i.toFixed(1)}%</td><td class="n">${o.toFixed(1)}%</td></tr>`).join('');
+}
+</script>
+</body></html>
