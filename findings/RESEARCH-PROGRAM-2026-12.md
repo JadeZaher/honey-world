@@ -40,6 +40,11 @@ animal 6 B is +0.96±0.17 (s7) vs −0.51±0.18 (s11); 10 B +0.27 vs −0.39. Se
 A 2-seed bar is therefore the minimum; arms that differ by less than ~1 bit at 4–10 B are indistinguishable.
 (Plain hz-follow 60-pair probe failed to locate a file; plain-s2 will supply the baseline.)
 
+**Plain s11 (60 pairs):** animal 4 B +0.10±0.13, **6 B −0.58±0.09**, 10 B +0.11±0.07, ≥24 B ≈0; pronoun ≈0
+everywhere. The 6 B dip seen in cue s11 (−0.51) is a property of the seed-11 training stream, not of the mix.
+Seed-matched paired-minus-plain, animal 4/6/10 B: s11 +0.31/+0.07/−0.50; s7 (plain at 20 pairs) +1.08/+1.02/+0.22.
+**Phase A verdict:** mix20 does not reliably teach cue use; any gain is seed-dependent and confined to ≤10 B.
+
 ## Phase A2 — owner direction 2026-12-12: more steps per anchor + flower corpora
 - **Gap found:** sweep training takes exactly one local step per tile per anchor; `replay` is refused
   under sweep (`connected_route.rs:74`) and in any case averages into one step.
