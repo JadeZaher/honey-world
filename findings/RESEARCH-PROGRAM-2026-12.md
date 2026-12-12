@@ -34,6 +34,23 @@ between-arm difference measured so far, including the exposure effect. Consequen
 - Phase C keeps the no-training diagnostics first (far-row masking at eval, attention mass by distance),
   since they are measured on fixed checkpoints and do not depend on seed noise in training.
 
+**60-pair re-probe (2026-12-12):** the seed gap is training variance, not probe noise. At 60 pairs/cell,
+animal 6 B is +0.96±0.17 (s7) vs −0.51±0.18 (s11); 10 B +0.27 vs −0.39. Seed 11 shows a small positive
+48 B cell (+0.15±0.03, 38/60) that seed 7 lacks (−0.05±0.02). The unpaired s7 profile matches paired s7.
+A 2-seed bar is therefore the minimum; arms that differ by less than ~1 bit at 4–10 B are indistinguishable.
+(Plain hz-follow 60-pair probe failed to locate a file; plain-s2 will supply the baseline.)
+
+## Phase A2 — owner direction 2026-12-12: more steps per anchor + flower corpora
+- **Gap found:** sweep training takes exactly one local step per tile per anchor; `replay` is refused
+  under sweep (`connected_route.rs:74`) and in any case averages into one step.
+- **wave_passes K** (being built): repeat each tile-order wave's forward/backward K times on the same
+  windows, later passes reading weights updated by earlier ones. Arms: K=1 vs K=4 at equal anchors,
+  plus K=4 at 393k/4 anchors (equal compute), 2 seeds each.
+- **Flower corpora** (being built): tinystories + wiki + 4 synthetic cue families, gaps log-uniform
+  8–512 B, cross-pollinated (cue in one source's span, decision in another's; re-reference across
+  episodes), with an unpaired twin. Arms: flower-cross vs flower-cross-unpaired, K=1 and K=4.
+- Read-out: cue-gap at 60 pairs/cell vs plain and unpaired; pass bar unchanged.
+
 ## Phase B — honey-world arms 9–11 (shared-symbol split)
 Baseline / StepJEPA / StepJEPA-shuffled. Gate: StepJEPA beats both on held-out combinations over 2 seeds.
 
