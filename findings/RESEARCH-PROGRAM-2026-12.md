@@ -20,6 +20,12 @@ Queue `hexweave-gpu/work/core-runs/queue-20261211.ps1`: unpaired s7 → cue s11 
 Gate: cue beats plain AND unpaired at 4–6 B animal on both seeds by >2× spread → mix20 claim CONFIRMED;
 else retract to "exposure effect" or "noise".
 
+**Result 2026-12-12 (unpaired s7):** unpaired ≈ paired at every gap (animal 4 B +0.92 vs +1.34,
+10 B +0.79 vs +0.42, 24 B +0.36 vs +0.14). The "mix20 teaches cues" claim is **retracted**: the gain over
+plain comes from extra exposure to the probe words, not from paired cue→target examples. cue-s2/plain-s2 still run
+to measure seed spread. Consequence for C: the near-range effect is real vs plain but not caused by pairing, so
+Phase C arms must beat an unpaired control, not just plain.
+
 ## Phase B — honey-world arms 9–11 (shared-symbol split)
 Baseline / StepJEPA / StepJEPA-shuffled. Gate: StepJEPA beats both on held-out combinations over 2 seeds.
 
