@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Far lookup brief</title>
+<meta name="claude:search" content="A technical brief on how training signal passes through a 19-tile hexagonal byte-level language model and a small JEPA step model, and why far-context gains taper off past 32 bytes. Shows the hex sweep, the landmark rows of the context window, the shared memory reach and measured cue effects by gap, then proposes depth-scaled memory and paging with experiments.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mist:light-dark(#eafaf2,#0e2419);--g:#00a862;--soft:light-dark(#5b6360,#9db3a7);--line:light-dark(#d9e6df,#1f3a2c);--warn:#e2483d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",sans-serif;line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px);font-weight:700}h2{font-size:clamp(24px,3vw,34px);font-weight:700}h3{font-size:19px;font-weight:500}
+p,li{max-width:70ch}.soft{color:var(--soft)}
+.hero{background:var(--g);color:#04170d}.hero .soft{color:#0b3a22}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px;align-items:start}
+.mist{background:var(--mist)}
+svg{max-width:100%;height:auto;display:block}
+figure{margin:0}figcaption{font-size:14px;color:var(--soft);margin-top:8px;max-width:70ch}
+.figs{display:flex;flex-wrap:wrap;gap:12px 40px;margin:18px 0 0;padding:0;list-style:none}
+.figs b{display:block;font:700 clamp(28px,4vw,40px)/1 "Space Grotesk",sans-serif}
+.bars{display:grid;gap:6px;margin-top:10px}
+.row{display:grid;grid-template-columns:4.5em minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;font-size:14px}
+.row span.b{height:14px;background:var(--g);border-radius:2px;display:block}
+.row span.n{height:14px;background:var(--warn);border-radius:2px;display:block;opacity:.8}
+.row .c{display:flex;align-items:center;gap:6px}
+.hdr{font-weight:600;color:var(--soft)}
+code{font-size:14px;background:var(--mist);padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+.steps{counter-reset:s;display:grid;gap:14px;padding:0;list-style:none}
+.steps li{border-left:3px solid var(--g);padding-left:14px}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:10px;background:var(--mist);margin-left:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+</style></head><body>
+
+<section class="band hero"><div class="in grid">
+<div>
+<h1>Far lookup is wired in but nothing trains it, so cue use dies at 32 bytes</h1>
+<p>Hexweave can see 4,095 bytes back, and the cue probes show real cue use at 4–24 B. But every source of training signal is local. Credit comes from one byte's loss, and shared memory only reaches about 2 positions back. Paging also pays no attention to how far back anything is. Past the 32 B verbatim zone the model has the rows but no reason to use them. The unpaired control shows that the near-range gain comes from seeing the words more often, not from learning cue→target pairs.</p>
+<ul class="figs">
+<li><b>32 B</b><span class="soft">where the cue effect hits zero</span></li>
+<li><b>~1.7</b><span class="soft">positions of history in shared memory</span></li>
+<li><b>4 / 19</b><span class="soft">tiles resident, paged by visit heat</span></li>
+</ul>
+</div>
+<figure><svg id="hex" viewBox="0 0 420 380" role="img" aria-label="Nineteen hexagonal tiles visited centre first, then inner ring, then outer ring, forward then backward each wave"></svg>
+<figcaption>One training wave: 32 anchors go forward along the sweep path (centre → inner 6 → outer 12), then backward along the reversed path. Each visited tile takes one exact-gradient step. Only the 4 tiles shown highlighted are resident at a time.</figcaption></figure>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>How a training byte passes through hexweave</h2>
+<div class="grid">
+<ol class="steps">
+<li><h3>1. Window</h3>Each anchor position builds a 4,095-byte window as about 95 landmark rows. The newest 32 bytes are one row each. Further back, a row covers <code>max(1, dist/16)</code> bytes, so at 1 KB back one row averages 64 bytes. <span class="soft">connected_landmark.rs:93–97</span></li>
+<li><h3>2. Forward along the sweep</h3>The residual stream passes tile to tile along a fixed path through adjacent tiles. Each tile runs attention over the window rows plus an FFN. Memory retrieved from the shared region enters as a <code>history</code> input. <span class="soft">connected_sweep.rs:49; CONNECTED.md:941–962</span></li>
+<li><h3>3. Exact local credit</h3>Under <code>anchor_exact</code>, each visited tile takes one Adam step on the true gradient of that anchor's next-byte loss. The loss is one byte. Credit reaches a far row only if that row changed that byte's prediction. <span class="soft">CONNECTED.md:496–499</span></li>
+<li><h3>4. Publish memory</h3>Each position writes 19 correction records into a 32-record FIFO. Reads weight records by <code>exp(3·sim)·locality/(1+age)</code>. <span class="soft">connected_retrieval.rs:108</span></li>
+<li><h3>5. Page</h3>Whole tile bundles (about 3.7 MB with optimizer state) move in and out, 4 resident at a time. The coldest bundle by decayed checkout count is evicted first. Ring, depth and distance play no part. <span class="soft">connected_store_paging.rs:78–89</span></li>
+</ol>
+<figure><svg id="win" viewBox="0 0 600 260" role="img" aria-label="Context window rows: one byte per row for the newest 32 bytes, then rows widening with distance; cue effect is positive only inside the verbatim zone"></svg>
+<figcaption>The green ticks are row boundaries; each row covers more bytes the further back it sits. The bars show the measured animal-cue effect (mix20 unpaired run, bits). The effect is strong inside the verbatim zone and gone by 48 B, although rows exist all the way out to 4 KB.</figcaption></figure>
+</div>
+</div></section>
+
+<section class="band mist"><div class="in grid">
+<div>
+<h2>The gain is real near the cue and comes from exposure</h2>
+<p>Animal-cue effect in bits, by gap between cue and decision, after 393k anchors each.</p>
+<div class="bars" id="bars"></div>
+<p class="soft" style="font-size:14px;margin-top:10px">Each row is a gap. Columns left to right are plain, mix20 paired and mix20 unpaired, all seed 7. Red bars are negative. Probe: 20 mirrored pairs per gap.</p>
+</div>
+<div>
+<h3>What this rules in and out</h3>
+<ul>
+<li><b>Not pooling.</b> The nopool95 run kept every byte verbatim and still fell to about +0.1 at 32–80 B.</li>
+<li><b>Not pairing.</b> Shuffling cue and target left the effect unchanged, and at 10–24 B it was larger.</li>
+<li><b>Exposure helps near range.</b> More cue words in the data give the model more near-range use of context.</li>
+<li><b>Nothing extends it.</b> No run has shown an effect past 32 B above noise. Story-360 pairs stay at chance (206/360).</li>
+</ul>
+<p>The working hypothesis is that far rows exist but get almost no gradient. A far byte decides a TinyStories next byte only rarely. Shared memory holds about 1.7 positions, so it can't carry a cue forward either. Paging has no notion of distance, so it can't specialise tiles for far context.</p>
+</div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Proposal: memory and paging that scale with depth</h2>
+<div class="grid">
+<figure><svg id="tier" viewBox="0 0 520 300" role="img" aria-label="Proposed tiers: centre ring reads recent bytes, inner ring reads word summaries kept longer, outer ring reads phrase summaries kept longest, with retention doubling per tier"></svg>
+<figcaption>Ring distance becomes temporal depth. Each ring has its own memory tier, with retention doubling per level and record granularity coarsening to match. The outer ring's tiles are the far-context specialists, and paging keeps them pinned while far rows are active. This builds out HONEY-GROUPS.md §2.4, which is specified but not built.</figcaption></figure>
+<div>
+<h3>Why this should not taper</h3>
+<p>Today the reach of every mechanism is fixed: 32 records, 1-byte credit, heat-only paging. A geometric tier ladder grows the reach to about <code>2^k</code> positions at k levels at constant cost per level. Added depth then buys reach on a log scale. Each extra level should keep the effect curve going instead of falling off a cliff at one fixed distance.</p>
+<h3>Paging rule</h3>
+<p>Score each bundle by heat × <code>(1 + ring)</code> × far-row attention mass in the last wave. Pin one tile per ring. Outer-ring tiles then stay resident exactly when the window's far rows are in use, instead of being evicted as cold.</p>
+<h3>Pass condition, fixed in advance</h3>
+<p>On 2 seeds, the cue effect at 48 and 80 B beats both the plain and the unpaired control by more than twice the seed spread. The 4–24 B effect must not drop.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band mist"><div class="in">
+<h2>First find what causes the gain, then extend it</h2>
+<div class="scroll"><table>
+<thead><tr><th>Step</th><th>What it measures</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>A. Row ablation at eval</td><td>Mask window rows beyond k ∈ {32, 64, 256, 1024} B and re-probe. If the score doesn't change, far rows contribute nothing even now.</td><td>Minutes, no training</td></tr>
+<tr><td>B. Attention mass by distance</td><td>Record per-tile attention weight on each row bucket for the cue items. This shows which ring, if any, already looks far.</td><td>Small instrument, no training</td></tr>
+<tr><td>C. Memory reach</td><td>Raise <code>memory_capacity</code> 32 → 64 (the admitted maximum) and turn on <code>deep_rows</code>. This shows whether more history changes the 32 B cliff.</td><td>One 393k arm + seed</td></tr>
+<tr><td>D. Far-credit corpus</td><td>Cue gaps spread uniformly from 8 to 256 B, with an unpaired twin. This shows whether gradient through far rows is the missing input.</td><td>Two arms + seeds</td></tr>
+<tr><td>E. Tiered memory + depth paging</td><td>The proposal above. Run it only if A–D show that far rows can be used once they get signal.</td><td>Rust core change + review</td></tr>
+</tbody></table></div>
+<h3 style="margin-top:28px">honey-world, the other model</h3>
+<p>honey-world has no hex geometry. It is a 4-layer byte transformer (d 128) that reasons in latent steps. It encodes the prompt, then for each hop appends <code>z + predictor(z)</code> and re-runs the backbone; a halt head decides when to stop. The JEPA loss pulls each step toward an EMA encoding of the true step text. Its depth is the number of hops, not distance in bytes. It tests the same question in miniature: does a far symbol survive more steps when the model is trained to predict its own intermediate states? Arms 9–11 (shared-symbol split, StepJEPA vs baseline vs shuffled) are next on the GPU. <span class="soft">model.py:104–133</span></p>
+</div></section>
+
+<script>
+{
+const ns='http://www.w3.org/2000/svg';
+const el=(t,a,p)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
+// hex sweep
+const hx=document.getElementById('hex'),R=34,cx=210,cy=190;
+const cells=[];for(let q=-2;q<=2;q++)for(let r=-2;r<=2;r++){const s=-q-r;if(Math.abs(s)<=2)cells.push({q,r,ring:Math.max(Math.abs(q),Math.abs(r),Math.abs(s))})}
+const pos=c=>({x:cx+R*1.5*c.q,y:cy+R*Math.sqrt(3)*(c.r+c.q/2)});
+cells.forEach(c=>{const a=Math.atan2(pos(c).y-cy,pos(c).x-cx);c.a=(a+2*Math.PI+0.01)%(2*Math.PI)});
+cells.sort((a,b)=>a.ring-b.ring||a.a-b.a);
+const res=new Set([0,1,2,3]);
+const poly=(x,y,r)=>[0,1,2,3,4,5].map(i=>{const t=Math.PI/3*i;return (x+r*Math.cos(t)).toFixed(1)+','+(y+r*Math.sin(t)).toFixed(1)}).join(' ');
+cells.forEach((c,i)=>{const p=pos(c);el('polygon',{points:poly(p.x,p.y,R-2),fill:res.has(i)?'#04170d':'none',stroke:'#04170d','stroke-width':2,opacity:c.ring==2?.75:1},hx);const t=el('text',{x:p.x,y:p.y+5,'text-anchor':'middle','font-size':14,'font-family':'Space Grotesk',fill:res.has(i)?'#b8f5d0':'#04170d'},hx);t.textContent=i+1});
+const pts=cells.map(c=>{const p=pos(c);return p.x+','+p.y}).join(' ');
+el('polyline',{points:pts,fill:'none',stroke:'#fff','stroke-width':2,'stroke-dasharray':'4 4',opacity:.9},hx);
+[['centre',cx,cy-R*0.0-48],['ring 1',cx+R*2.2,cy-R*2.6],['ring 2',cx+R*3.6,cy-R*3.4]].forEach(([s,x,y])=>{const t=el('text',{x:x,y:Math.max(14,y),'font-size':13,fill:'#04170d','text-anchor':'middle'},hx);t.textContent=s});
+// window rows
+const w=document.getElementById('win');let d=0,bounds=[];while(d<4095){bounds.push(d);d+=Math.max(1,Math.floor(d/16))}
+const X=v=>40+520*Math.log2(v+1)/Math.log2(4096);
+el('rect',{x:X(0),y:40,width:X(32)-X(0),height:30,fill:'var(--g)',opacity:.18},w);
+bounds.forEach(b=>el('line',{x1:X(b),x2:X(b),y1:44,y2:66,stroke:'var(--g)','stroke-width':1},w));
+const lab=(s,x,y,a)=>{const t=el('text',{x,y,'font-size':12,fill:'currentColor','text-anchor':a||'middle'},w);t.textContent=s};
+lab('verbatim 32 B',X(5),32);lab(bounds.length+' rows to 4,095 B',X(600),32);
+[1,4,32,256,1024,4095].forEach(v=>{el('line',{x1:X(v),x2:X(v),y1:230,y2:236,stroke:'currentColor'},w);lab(v+' B',X(v),250)});
+el('line',{x1:40,x2:560,y1:200,y2:200,stroke:'currentColor',opacity:.4},w);
+const un=[[4,.92],[6,.86],[10,.79],[24,.36],[32,.09],[49,-.03],[80,-.02],[128,.01]];
+un.forEach(([g,e])=>{const h=e*110;el('rect',{x:X(g)-6,y:e>0?200-h:200,width:12,height:Math.abs(h)+1,fill:e>0?'var(--g)':'var(--warn)'},w)});
+lab('cue effect, bits',44,92,'start');lab('+0.9',X(4),82);
+el('line',{x1:X(32),x2:X(32),y1:70,y2:200,stroke:'var(--warn)','stroke-dasharray':'3 3'},w);
+// bars
+const g=[4,6,10,24,32],P=[.24,-.06,.05,-.12,0],M=[1.34,1.01,.42,.14,.06],U=[.92,.86,.79,.36,.09];
+const cell=v=>`<span class="c"><span class="${v<0?'n':'b'}" style="width:${Math.max(2,Math.abs(v)/1.4*100)}%"></span>${v>0?'+':''}${v.toFixed(2)}</span>`;
+document.getElementById('bars').innerHTML='<div class="row hdr"><span>gap</span><span>plain</span><span>paired</span><span>unpaired</span></div>'+g.map((x,i)=>`<div class="row"><span>${x} B</span>${cell(P[i])}${cell(M[i])}${cell(U[i])}</div>`).join('');
+// tiers
+const t=document.getElementById('tier');
+const tiers=[['centre · bytes','keep 32 records · 1 pos','#00a862',1],['ring 1 · words','keep 64 · ~2^4 pos','#00a862',.7],['ring 2 · phrases','keep 128 · ~2^8 pos','#00a862',.45]];
+tiers.forEach(([a,b,c,o],i)=>{const y=30+i*88;el('rect',{x:20+i*40,y,width:480-i*80,height:66,rx:8,fill:c,opacity:o},t);const s=el('text',{x:40+i*40,y:y+28,'font-size':16,'font-family':'Space Grotesk',fill:'#04170d'},t);s.textContent=a;const s2=el('text',{x:40+i*40,y:y+50,'font-size':13,fill:'#04170d'},t);s2.textContent=b});
+el('line',{x1:505,x2:505,y1:30,y2:270,stroke:'currentColor','marker-end':'url(#ar)'},t);
+const df=el('defs',{},t),m=el('marker',{id:'ar',markerWidth:8,markerHeight:8,refX:4,refY:4,orient:'auto'},df);el('path',{d:'M0,0 L8,4 L0,8 z',fill:'currentColor'},m);
+const tt=el('text',{x:498,y:290,'font-size':12,fill:'currentColor','text-anchor':'end'},t);tt.textContent='further back in time';
+}
+</script>
+</body></html>
