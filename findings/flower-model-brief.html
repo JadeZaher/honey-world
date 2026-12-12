@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Flower model brief</title>
+<meta name="claude:search" content="A working brief on a research model of multi-source training for a byte-level language model: flowers as source distributions with their own memory regions, gain-driven interleaving, and anchor time as optimiser updates applied to weights. Shows a flow diagram, formal definitions, predictions stated before running, and open questions still being worked out.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mist:light-dark(#eafaf2,#0e2419);--g:#00a862;--soft:light-dark(#5b6360,#9db3a7);--line:light-dark(#d9e6df,#1f3a2c);--r:#e2483d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",sans-serif;line-height:1.08;margin:0 0 .45em}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(23px,3vw,32px)}h3{font-size:18px;font-weight:500;margin-top:0}
+p,li{max-width:72ch}.soft{color:var(--soft)}
+.hero{background:var(--g);color:#04170d}.hero .soft{color:#0b3a22}
+.mist{background:var(--mist)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:28px;align-items:start}
+svg{max-width:100%;height:auto;display:block}
+figcaption{font-size:14px;color:var(--soft);margin-top:8px;max-width:72ch}
+figure{margin:0}
+.def{border-top:2px solid var(--g);padding-top:12px}
+pre{background:var(--mist);padding:12px 14px;border-radius:6px;overflow-x:auto;font-size:14px;line-height:1.5}
+.band.mist pre{background:var(--bg)}
+code{font-size:14px;overflow-wrap:anywhere}
+.lin{display:grid;gap:6px}
+.st{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;font-size:15px;padding:8px 0;border-bottom:1px solid var(--line)}
+.st b{font-family:"Space Grotesk",sans-serif}
+.lost{color:var(--r);font-weight:600}
+ol.q li{margin-bottom:10px}
+.tag{font-size:13px;padding:2px 8px;border-radius:10px;background:var(--mist);white-space:nowrap}
+</style></head><body>
+
+<section class="band hero"><div class="in grid">
+<div>
+<h1>Split the signal across sources, give each its own memory, and measure reach and retention</h1>
+<p>This is the working model as of 12 Dec 2026. Training draws anchors from several flowers. Each flower writes only to its own memory region, and every anchor reads from all of them. A bandit shifts sampling toward the flowers still teaching. Success is a cue effect at 48–512 B that doesn't fade as other flowers train.</p>
+<p class="soft">The theory is still being developed: anything marked "open" below needs the owner's decision before it is built. Spec: honey-world findings/FLOWER-SPEC.md. Lineage: findings/LINEAGE.md.</p>
+</div>
+<figure><svg id="flow" viewBox="0 0 560 360" role="img" aria-label="Flowers D1 to D3 are sampled with weights pi into an anchor batch; per-source gradients weighted by lambda drive K Adam steps on the tile weights; each source writes only its own memory region and every anchor reads all regions"></svg>
+<figcaption>One training step. The sampling weight π and the gradient weight λ are separate controls. Writes go only to the source's own region (solid); reads come from every region (dashed).</figcaption></figure>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Four definitions, each a quantity</h2>
+<div class="grid">
+<div class="def"><h3>D1 · Flower</h3>
+<pre>F_i = (D_i, M_i),  i = 1..S
+D_i : byte windows of source i, with cue families C_i
+M_i : FIFO memory region of capacity C_i
+write(anchor ~ D_i) → M_i only
+read  h = Σ_j β_j · Read(M_j, q),  β_j = 1/S at first</pre>
+<p>Training tells the model the source of each byte span; evaluation does not.</p></div>
+<div class="def"><h3>D2 · Gain-driven interleaving</h3>
+<pre>anchors ~ Σ_i π_i(t) · D_i
+every T anchors:
+π_i ∝ max(ε, L_i(t−T) − L_i(t))</pre>
+<p>A bandit over sources, driven by held-out gain on each flower's dev split. The floor ε means no source starves. The control is a fixed π_i = 1/S.</p></div>
+<div class="def"><h3>D3 · Anchor time on the weights</h3>
+<pre>w ← w − η · Adam( Σ_i λ_i · g_i )   × K per batch</pre>
+<p>This is the optimiser's transformation, applied to the trained weights and carrying each source's byte signal. Adam divides by √v̂, so only the ratios λ_i/λ_j matter, never their common scale. K passes move a tile about K·η per batch, so a K=1 run at K·η is always the control.</p></div>
+<div class="def"><h3>D4 · Success</h3>
+<pre>Reach      E(d), d ∈ {48, 80, 128, 256, 512} B
+Retention  R_i = E_i(after own) − E_i(after others)</pre>
+<p>Cue words are unseen in training. Each result needs 2 seeds, plain and unpaired controls, and a margin above twice the seed spread. Continual learning means R_i ≈ 0 while E(d) rises.</p></div>
+</div>
+</div></section>
+
+<section class="band mist"><div class="in grid">
+<div>
+<h2>Where this comes from</h2>
+<div class="lin" id="lin"></div>
+<p class="soft" style="font-size:14px">Only the first stage has theorems: a three-state operator algebra, a 3^k capacity bound, and dispatch without interference. The flower model inherits none of them unless D1's regions recover a real ternary read and write rule.</p>
+</div>
+<div>
+<h2>Predictions written before any run</h2>
+<ol class="q">
+<li><b>Capacity.</b> If per-source regions add capacity, the knee in E(d) moves out about S× (S = number of flowers). If it doesn't move, the memory is not the far-lookup path.</li>
+<li><b>Recall, not averaging.</b> Log the effective records per read, (Σa)²/Σa². Regions help only if it is far below the region size. Today's kernel bounds the target's share at about 93% against 31 distractors, and it drops toward 1/32 when similarities are flat.</li>
+<li><b>Dilution.</b> log_spans averages about d/16 bytes per row, so the cue signal should fall roughly as 16/d. A fitted exponent near −1 confirms it.</li>
+<li><b>Bandit.</b> Gain-driven π should raise the worst flower's E(d), not only the mean.</li>
+<li><b>Anchor time.</b> K=4 beats K=1 at 4·η on dev and E(d), or the extra passes are just a larger step.</li>
+</ol>
+</div>
+</div></section>
+
+<section class="band"><div class="in grid">
+<div>
+<h2>Open: decide before building</h2>
+<ol class="q">
+<li><b>Source gate β.</b> Fixed 1/S, or learned from the query? A learned gate can route around the memory it should be testing. <span class="tag">open</span></li>
+<li><b>What sets λ_i.</b> Gain, forgetting, or a condition such as cue present in the batch? It must differ from π's rule, or the two controls collapse into one. <span class="tag">open</span></li>
+<li><b>Source id at inference.</b> Is the model never told the source, or told it when known? This decides whether D1 is a routing aid or a crutch. <span class="tag">open</span></li>
+<li><b>Ternary link.</b> Should M_i records be ternary under the old counter rule, so that the S0 capacity theorem applies to them? <span class="tag">open</span></li>
+<li><b>Lexame.</b> Read for now as the unified suite combining the inference- and GPU-efficiency mechanisms. It is out of scope until D1–D4 have a passing arm. <span class="tag">assumed</span></li>
+</ol>
+</div>
+<div>
+<h2>Build order</h2>
+<ol class="q">
+<li>Source id per span in the flower corpora. The builder already knows each span's source. <span class="tag">no GPU</span></li>
+<li>An instrument for effective records per read and the trit reversal ratio, run on existing checkpoints. <span class="tag">no GPU</span></li>
+<li>Per-source memory regions in the Rust core (HONEY-GROUPS §2.4: Vec&lt;Memory&gt; plus a checkpoint change), with independent review.</li>
+<li>The gain-driven sampler (D2) and per-source λ (D3).</li>
+</ol>
+<p class="soft" style="font-size:14px">Running now and unchanged: the fixed-π flower arms, K=1, K=1 at 4·η and K=4, with an unpaired twin, on seeds 7 and 11. They are the D2 and D3 controls.</p>
+</div>
+</div></section>
+
+<script>
+{
+const ns='http://www.w3.org/2000/svg',s=document.getElementById('flow');
+const el=(t,a)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);s.appendChild(e);return e};
+const tx=(x,y,t,o={})=>{const e=el('text',{x,y,'font-size':o.size||13,'text-anchor':o.a||'middle',fill:o.fill||'#04170d','font-family':o.f||'Inter'});e.textContent=t};
+const df=el('defs',{});df.innerHTML='<marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#04170d"/></marker>';
+const ys=[50,150,250];
+ys.forEach((y,i)=>{el('circle',{cx:50,cy:y+20,r:28,fill:'#04170d'});tx(50,y+25,'D'+(i+1),{fill:'#b8f5d0',size:15,f:'Space Grotesk'});
+el('line',{x1:80,y1:y+20,x2:178,y2:180,stroke:'#04170d','stroke-width':1.5,'marker-end':'url(#ah)'});tx(130,y+(i==0?75:i==1?40:-10),'π'+(i+1),{size:13});
+el('rect',{x:440,y:y-2,width:100,height:44,rx:8,fill:'none',stroke:'#04170d','stroke-width':2});tx(490,y+25,'M'+(i+1),{size:15,f:'Space Grotesk'});});
+el('rect',{x:182,y:150,width:96,height:60,rx:8,fill:'#04170d'});tx(230,177,'anchor',{fill:'#b8f5d0'});tx(230,195,'batch',{fill:'#b8f5d0'});
+el('line',{x1:278,y1:180,x2:318,y2:180,stroke:'#04170d','stroke-width':2,'marker-end':'url(#ah)'});tx(298,170,'λ·g');
+el('rect',{x:320,y:140,width:96,height:80,rx:8,fill:'#fff',stroke:'#04170d','stroke-width':2});tx(368,170,'Adam ×K',{size:13});tx(368,192,'tile weights',{size:12});tx(368,208,'w',{size:13,f:'Space Grotesk'});
+el('path',{d:'M416,160 C430,120 430,80 438,70',fill:'none',stroke:'#04170d','stroke-width':2,'marker-end':'url(#ah)'});tx(410,110,'write own',{a:'end',size:12});
+ys.forEach(y=>el('path',{d:`M440,${y+30} C400,${y+40} 300,240 280,205`,fill:'none',stroke:'#04170d','stroke-width':1.2,'stroke-dasharray':'4 4'}));
+tx(330,300,'read all regions · β',{size:12});
+}
+const L=[['Sep 14','trits-memory-inference','three-state algebra, 3^k bound, no interference',''],['Sep 16','ternary-memory-research','trit becomes a number format (BitNet rounding)','theorems dropped'],['Oct','hexweave','capped sign counter flips trits at a threshold','last true ternary memory'],['Nov 4','hexweave-gpu','FP32 masters + Adam, forward reads FP32 or FP4','trits vestigial'],['Dec','flowers','D1–D4 above','being formalised']];
+document.getElementById('lin').innerHTML=L.map(([d,r,m,l])=>`<div class="st"><b>${d}</b><span><b>${r}</b> · ${m}${l?` · <span class="lost">${l}</span>`:''}</span></div>`).join('');
+</script>
+</body></html>
