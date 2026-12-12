@@ -60,12 +60,24 @@ class Backbone(nn.Module):
         self.pos_emb = nn.Embedding(cfg.max_seq_len, cfg.d_model)
         self.blocks = nn.ModuleList(CausalBlock(cfg.d_model, cfg.n_heads) for _ in range(cfg.n_layers))
         self.norm = RMSNorm(cfg.d_model)
+        self.n_heads = cfg.n_heads
 
-    def forward_embeddings(self, x: torch.Tensor) -> torch.Tensor:
-        seq_len = x.size(1)
-        pos = torch.arange(seq_len, device=x.device)
-        h = x + self.pos_emb(pos).unsqueeze(0)
-        mask = torch.triu(torch.ones(seq_len, seq_len, device=x.device, dtype=torch.bool), diagonal=1)
+    def forward_embeddings(self, x: torch.Tensor, pad_count: torch.Tensor | None = None) -> torch.Tensor:
+        """Causal encode; `pad_count` [B] = leading pad slots, never attended and excluded from positions."""
+        batch, seq_len = x.size(0), x.size(1)
+        slots = torch.arange(seq_len, device=x.device)
+        if pad_count is None:
+            pos = slots.unsqueeze(0).expand(batch, -1)
+            mask = torch.triu(torch.ones(seq_len, seq_len, device=x.device, dtype=torch.bool), diagonal=1)
+        else:
+            pos = (slots.unsqueeze(0) - pad_count.unsqueeze(1)).clamp(min=0)  # positions count real tokens only
+            is_pad = slots.unsqueeze(0) < pad_count.unsqueeze(1)  # [B, S]
+            causal = torch.triu(torch.ones(seq_len, seq_len, device=x.device, dtype=torch.bool), diagonal=1)
+            eye = torch.eye(seq_len, device=x.device, dtype=torch.bool)
+            # pad queries keep a self-edge so their (unused) rows are not all -inf
+            mask = (causal.unsqueeze(0) | is_pad.unsqueeze(1)) & ~eye.unsqueeze(0)
+            mask = mask.repeat_interleave(self.n_heads, dim=0)
+        h = x + self.pos_emb(pos)
         for block in self.blocks:
             h = block(h, mask)
         return self.norm(h)
@@ -74,6 +86,15 @@ class Backbone(nn.Module):
         h = self.forward_embeddings(self.tok_emb(tokens))
         idx = (lengths - 1).clamp(min=0).view(-1, 1, 1).expand(-1, 1, h.size(-1))
         return h.gather(1, idx).squeeze(1)
+
+
+def left_align(tokens: torch.Tensor, lengths: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Turn right-padded [B, L] prompts into left-padded ones; returns (tokens, pad_count [B])."""
+    width = tokens.size(1)
+    pad_count = width - lengths
+    src = torch.arange(width, device=tokens.device).unsqueeze(0) - pad_count.unsqueeze(1)
+    left = tokens.gather(1, src.clamp(min=0))
+    return left.masked_fill(src < 0, 0), pad_count
 
 
 class StepJEPAModel(nn.Module):
@@ -104,13 +125,13 @@ class StepJEPAModel(nn.Module):
 
     def rollout(self, tokens: torch.Tensor, lengths: torch.Tensor, max_steps: int) -> dict[str, torch.Tensor]:
         """Roll latent steps z_1..z_T through the unified causal backbone attending over the prompt."""
-        base_emb = self.backbone.tok_emb(tokens)  # [B, L, D]
+        left, pad_count = left_align(tokens, lengths)  # every real prompt ends at slot L-1
+        base_emb = self.backbone.tok_emb(left)  # [B, L, D]
         B, L, D = base_emb.shape
         # Start from the prompt's final token representation, then append each latent step token
         # so subsequent steps attend directly over all prompt rules + prior latent steps.
-        h_prompt = self.backbone.forward_embeddings(base_emb)
-        idx = (lengths - 1).clamp(min=0).view(-1, 1, 1).expand(-1, 1, D)
-        z = h_prompt.gather(1, idx).squeeze(1)
+        h_prompt = self.backbone.forward_embeddings(base_emb, pad_count)
+        z = h_prompt[:, -1, :]
 
         seq = base_emb
         latents, halt_probs, step_inputs = [], [], []
@@ -118,7 +139,7 @@ class StepJEPAModel(nn.Module):
             step_in = (z + self.step_predictor(z)).unsqueeze(1)  # [B, 1, D]
             step_inputs.append(step_in)
             seq = torch.cat([seq, step_in], dim=1)
-            h_all = self.backbone.forward_embeddings(seq)
+            h_all = self.backbone.forward_embeddings(seq, pad_count)
             z = h_all[:, -1, :]
             latents.append(z)
             halt_probs.append(torch.sigmoid(self.halt_head(z)).squeeze(-1))
@@ -138,7 +159,9 @@ class StepJEPAModel(nn.Module):
             "logits": logits,
             "expected_steps": expected_steps,
             "step_inputs": torch.cat(step_inputs, dim=1),  # [B, T, D] embeddings fed after the prompt
-            "prompt_hidden": h_prompt,  # [B, L, D] for the prompt LM loss
+            "prompt_hidden": h_prompt,  # [B, L, D] left-aligned, for the prompt LM loss
+            "prompt_tokens": left,  # [B, L] left-padded prompt ids
+            "pad_count": pad_count,  # [B] leading pad slots
         }
 
     # ---- optional tied LM head (cfg.lm_head) -------------------------------------------------
@@ -160,23 +183,22 @@ class StepJEPAModel(nn.Module):
     def lm_loss(
         self,
         out: dict[str, torch.Tensor],
-        tokens: torch.Tensor,
-        lengths: torch.Tensor,
         step_tokens: list[torch.Tensor],
         step_lengths: list[torch.Tensor],
     ) -> torch.Tensor:
         """Prompt next-token CE + mean step-text CE, each step text conditioned on [prompt, z_1..z_k]."""
         self._require_lm()
+        tokens, pad_count = out["prompt_tokens"], out["pad_count"]
         L = tokens.size(1)
-        pos = torch.arange(1, L, device=tokens.device).unsqueeze(0)
-        prompt_ce = self._masked_ce(out["prompt_hidden"][:, :-1], tokens[:, 1:], pos < lengths.unsqueeze(1))
+        real = torch.arange(L, device=tokens.device).unsqueeze(0) >= pad_count.unsqueeze(1)
+        prompt_ce = self._masked_ce(out["prompt_hidden"][:, :-1], tokens[:, 1:], real[:, :-1] & real[:, 1:])
         base_emb = self.backbone.tok_emb(tokens)
         step_losses = []
         for k, (toks, lens) in enumerate(zip(step_tokens, step_lengths)):
             S = toks.size(1)
             # The hidden at step position k (= z_{k+1}) predicts the first step token; teacher-force the rest.
             seq = torch.cat([base_emb, out["step_inputs"][:, : k + 1], self.backbone.tok_emb(toks[:, : S - 1])], dim=1)
-            h = self.backbone.forward_embeddings(seq)[:, L + k : L + k + S]
+            h = self.backbone.forward_embeddings(seq, pad_count)[:, L + k : L + k + S]
             valid = torch.arange(S, device=toks.device).unsqueeze(0) < lens.unsqueeze(1)
             step_losses.append(self._masked_ce(h, toks, valid))
         return prompt_ce + torch.stack(step_losses).mean()
@@ -202,27 +224,43 @@ class StepJEPAModel(nn.Module):
         return torch.stack(new, dim=1)
 
     @torch.no_grad()
+    def decode_latent_steps_batch(
+        self,
+        tokens: torch.Tensor,
+        lengths: torch.Tensor,
+        max_steps: int,
+        max_tokens: int = 8,
+        temperature: float = 0.0,
+    ) -> list[list[list[int]]]:
+        """Decode every latent step of each right-padded prompt as text; returns [B][steps][ids]."""
+        self._require_lm()
+        out = self.rollout(tokens, lengths, max_steps=max_steps)
+        base_emb = self.backbone.tok_emb(out["prompt_tokens"])
+        pad_count = out["pad_count"]
+        longest = int(lengths.max().item())
+        decoded: list[list[list[int]]] = [[] for _ in range(tokens.size(0))]
+        for t in range(max_steps):
+            seq = torch.cat([base_emb, out["step_inputs"][:, : t + 1]], dim=1)
+            room = max(0, self.cfg.max_seq_len - (longest + t + 1) + 1)
+            ids = []
+            for _ in range(min(max_tokens, room)):
+                h = self.backbone.forward_embeddings(seq, pad_count)
+                nxt = self._sample(h[:, -1], temperature)  # first call reads z_{t+1} itself
+                ids.append(nxt)
+                seq = torch.cat([seq, self.backbone.tok_emb(nxt).unsqueeze(1)], dim=1)
+            stacked = torch.stack(ids, dim=1).tolist() if ids else [[] for _ in decoded]
+            for b, row in enumerate(stacked):
+                decoded[b].append(row)
+        return decoded
+
+    @torch.no_grad()
     def decode_latent_steps(
         self, tokens: torch.Tensor, max_steps: int, max_tokens: int = 8, temperature: float = 0.0
     ) -> list[list[int]]:
-        """Read each latent step z_t as text: decode up to max_tokens conditioned on [prompt, z_1..z_t]."""
-        self._require_lm()
+        """Read each latent step z_t of one unpadded prompt as text, conditioned on [prompt, z_1..z_t]."""
         seq0 = tokens.unsqueeze(0) if tokens.dim() == 1 else tokens
         lengths = torch.full((seq0.size(0),), seq0.size(1), device=seq0.device)
-        out = self.rollout(seq0, lengths, max_steps=max_steps)
-        base_emb = self.backbone.tok_emb(seq0)
-        decoded = []
-        for t in range(max_steps):
-            seq = torch.cat([base_emb, out["step_inputs"][:, : t + 1]], dim=1)
-            room = max(0, self.cfg.max_seq_len - seq.size(1) + 1)
-            ids: list[int] = []
-            for _ in range(min(max_tokens, room)):
-                h = self.backbone.forward_embeddings(seq)
-                nxt = self._sample(h[:, -1], temperature)  # first call reads z_{t+1} itself
-                ids.append(int(nxt[0].item()))
-                seq = torch.cat([seq, self.backbone.tok_emb(nxt).unsqueeze(1)], dim=1)
-            decoded.append(ids)
-        return decoded
+        return self.decode_latent_steps_batch(seq0, lengths, max_steps, max_tokens, temperature)[0]
 
     def jepa_transition_loss(
         self,

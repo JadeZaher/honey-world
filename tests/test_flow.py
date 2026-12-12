@@ -102,3 +102,22 @@ def test_tied_lm_head_trains_saves_and_generates(tmp_path: Path) -> None:
     assert [len(s) for s in steps] == [3, 3]
     off = run_from_config(build(False), out_dir=tmp_path / "off")
     assert "lm" not in off["final_loss"] and not (tmp_path / "off" / "model.pt").exists()
+
+
+def test_prompt_layout_is_identical_alone_batched_and_decoded() -> None:
+    torch.manual_seed(0)
+    model = StepJEPAModel(StepJEPAConfig(vocab_size=64, d_model=32, n_heads=2, n_layers=2, lm_head=True)).eval()
+    short, long = torch.tensor([5, 6, 7, 8]), torch.tensor([9, 10, 11, 12, 13, 14, 15, 16, 17])
+    batch = torch.zeros(2, 9, dtype=torch.long)
+    batch[0, :4], batch[1] = short, long
+    lengths = torch.tensor([4, 9])
+    with torch.no_grad():
+        alone = model.rollout(short.unsqueeze(0), torch.tensor([4]), max_steps=3)
+        both = model.rollout(batch, lengths, max_steps=3)
+    for key in ("latents", "halt_probs", "logits", "step_inputs"):
+        assert torch.allclose(alone[key][0], both[key][0], atol=1e-5), key
+    lm = lambda o: model.lm_logits(o["latents"])
+    assert torch.allclose(lm(alone)[0], lm(both)[0], atol=1e-5)
+    batched = model.decode_latent_steps_batch(batch, lengths, max_steps=3, max_tokens=4)
+    assert batched[0] == model.decode_latent_steps(short, max_steps=3, max_tokens=4)
+    assert batched[1] == model.decode_latent_steps(long, max_steps=3, max_tokens=4)

@@ -60,7 +60,7 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
             j_loss = torch.tensor(0.0, device=device)
 
         c_loss = model.contrastive_twin_loss(out["latents"]) if tr.contrastive_weight > 0.0 else torch.tensor(0.0, device=device)
-        lm_loss = model.lm_loss(out, tokens.to(device), lengths.to(device), step_toks, step_lens) if use_lm else torch.tensor(0.0, device=device)
+        lm_loss = model.lm_loss(out, step_toks, step_lens) if use_lm else torch.tensor(0.0, device=device)
         loss = ans_loss + tr.jepa_weight * j_loss + tr.contrastive_weight * c_loss + tr.lm_weight * lm_loss
         opt.zero_grad()
         loss.backward()

@@ -28,3 +28,7 @@ python -m honey_world.train --steps 200 --device cpu
 - `src/honey_world/probes.py` — Mirrored-twin cue-effect, `|blind|` prior, and halting-depth evaluator (persists JSON + prints)
 - `src/honey_world/train.py` — Bounded trainer with matched `--shuffle-control` support
 - `tests/test_flow.py` — End-to-end flow tests through public seams
+
+## Layout fix (prompt padding)
+
+Before commit "consistent prompt layout", batches right-padded prompts and appended latent steps after the padding, so train saw (prompt, PAD..., z_1..z_t) while decode saw (prompt, z_1..z_t). Now prompts are left-aligned (`left_align` in `src/honey_world/model.py`), pad slots are masked from attention, positions count real tokens only, and pads are excluded from the prompt LM loss and z_0. This changes training numerics for every arm; arm results recorded earlier are pre-fix and not directly comparable.
