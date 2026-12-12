@@ -1,0 +1,30 @@
+{
+  "name": "arm14_fix_baseline_s11",
+  "model": {
+    "vocab_size": 4096,
+    "d_model": 128,
+    "n_heads": 4,
+    "n_layers": 4,
+    "ema_decay": 0.99
+  },
+  "task": {
+    "mode": "procedural",
+    "split": "shared",
+    "tokenizer": "symbol",
+    "hops": 2,
+    "train_pairs": 4096,
+    "eval_pairs": 128
+  },
+  "train": {
+    "steps": 1200,
+    "batch_size": 32,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "contrastive_weight": 0.0,
+    "device": "cuda",
+    "seed": 11,
+    "jepa_weight": 0.0,
+    "shuffle_control": false,
+    "save": true
+  }
+}
