@@ -27,6 +27,8 @@ class TrainConfig:
     jepa_weight: float = 0.5
     contrastive_weight: float = 0.0
     shuffle_control: bool = False
+    lm_weight: float = 0.0  # weight of the tied-LM next-token loss (needs model.lm_head)
+    save: bool = False  # write model.pt (state + config) into the run dir
     device: str = "cuda"
     seed: int = 7
 
@@ -40,7 +42,10 @@ class RunConfig:
 
     @classmethod
     def from_json(cls, path: Path) -> "RunConfig":
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "RunConfig":
         return cls(
             name=raw["name"],
             model=StepJEPAConfig(**raw.get("model", {})),

@@ -72,6 +72,27 @@ def encode_texts(texts: list[str], tokenizer: str = "byte", vocab_size: int = 25
     return encode_bytes(texts, max_len=max_len)
 
 
+def symbol_id(word: str, vocab_size: int) -> int:
+    import hashlib
+
+    return 1 + (int.from_bytes(hashlib.blake2b(word.encode("utf-8"), digest_size=4).digest(), "little") % (vocab_size - 1))
+
+
+def decode_tokens(ids: list[int], tokenizer: str, table: dict[int, str] | None = None) -> str:
+    """Render ids as text; symbol ids go through a id->word table built from known texts (collisions: first wins)."""
+    if tokenizer == "symbol":
+        return " ".join((table or {}).get(i, f"<{i}>") for i in ids if i != 0)
+    return bytes(i for i in ids if 0 < i < 256).decode("utf-8", errors="replace")
+
+
+def symbol_table(texts: list[str], vocab_size: int) -> dict[int, str]:
+    table: dict[int, str] = {}
+    for t in texts:
+        for w in t.replace(".", " .").replace("?", " ?").split():
+            table.setdefault(symbol_id(w, vocab_size), w)
+    return table
+
+
 def generate_twins(split: str, count: int, hops: int = 2, seed: int = 7) -> list[MirroredTwin]:
     """Generate `count` mirrored twin pairs requiring `hops` latent steps to bind entity -> class."""
     rng = random.Random(seed)

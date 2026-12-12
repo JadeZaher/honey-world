@@ -37,7 +37,7 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
 
     rng = random.Random(tr.seed)
     model.train()
-    last_ans, last_jepa, last_ctr = 0.0, 0.0, 0.0
+    last_ans, last_jepa, last_ctr, last_lm = 0.0, 0.0, 0.0, 0.0
     for step in range(1, tr.steps + 1):
         batch = [rng.choice(train_twins) for _ in range(tr.batch_size)]
         prompts = [t.prompt_a for t in batch] + [t.prompt_b for t in batch]
@@ -46,28 +46,31 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
         out = model.rollout(tokens.to(device), lengths.to(device), max_steps=tc.hops)
 
         ans_loss = F.cross_entropy(out["logits"], labels)
-        if tr.jepa_weight > 0.0:
-            step_toks, step_lens = [], []
+        use_lm = tr.lm_weight > 0.0 and cfg.model.lm_head
+        step_toks, step_lens = [], []
+        if tr.jepa_weight > 0.0 or use_lm:
             for k in range(tc.hops):
                 s_texts = [t.steps_a[k] for t in batch] + [t.steps_b[k] for t in batch]
                 st, sl = encode_texts(s_texts, tokenizer=tc.tokenizer, vocab_size=cfg.model.vocab_size, max_len=cfg.model.max_seq_len)
                 step_toks.append(st.to(device))
                 step_lens.append(sl.to(device))
+        if tr.jepa_weight > 0.0:
             j_loss = model.jepa_transition_loss(out["latents"], step_toks, step_lens, shuffle_control=tr.shuffle_control)
         else:
             j_loss = torch.tensor(0.0, device=device)
 
         c_loss = model.contrastive_twin_loss(out["latents"]) if tr.contrastive_weight > 0.0 else torch.tensor(0.0, device=device)
-        loss = ans_loss + tr.jepa_weight * j_loss + tr.contrastive_weight * c_loss
+        lm_loss = model.lm_loss(out, tokens.to(device), lengths.to(device), step_toks, step_lens) if use_lm else torch.tensor(0.0, device=device)
+        loss = ans_loss + tr.jepa_weight * j_loss + tr.contrastive_weight * c_loss + tr.lm_weight * lm_loss
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         model.update_ema()
 
-        last_ans, last_jepa, last_ctr = ans_loss.item(), j_loss.item(), c_loss.item()
+        last_ans, last_jepa, last_ctr, last_lm = ans_loss.item(), j_loss.item(), c_loss.item(), lm_loss.item()
         if step == 1 or step % max(1, tr.steps // 4) == 0:
-            print(f"step={step:4d}/{tr.steps} | ans={last_ans:.4f} | jepa={last_jepa:.4f} | ctr={last_ctr:.4f}", flush=True)
+            print(f"step={step:4d}/{tr.steps} | ans={last_ans:.4f} | jepa={last_jepa:.4f} | ctr={last_ctr:.4f}" + (f" | lm={last_lm:.4f}" if use_lm else ""), flush=True)
 
     run_dir = out_dir or (Path("work/runs") / cfg.name)
     res_id = evaluate_mirrored_twins(model, eval_id, max_steps=tc.hops, device=device, out_path=run_dir / "probe-id.json", tag=f"{cfg.name}-ID(h={tc.hops})", tokenizer=tc.tokenizer)
@@ -81,7 +84,11 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
         "id": res_id,
         "ood": res_ood,
     }
+    if cfg.model.lm_head:
+        report["final_loss"]["lm"] = round(last_lm, 5)
     run_dir.mkdir(parents=True, exist_ok=True)
+    if tr.save:
+        torch.save({"state_dict": model.state_dict(), "config": asdict(cfg)}, run_dir / "model.pt")
     (run_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 

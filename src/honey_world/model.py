@@ -18,6 +18,7 @@ class StepJEPAConfig:
     num_classes: int = 2
     ema_decay: float = 0.99
     halt_threshold: float = 0.8
+    lm_head: bool = False  # opt-in tied byte/symbol LM head (logits = h @ tok_emb.T)
 
 
 class RMSNorm(nn.Module):
@@ -112,9 +113,10 @@ class StepJEPAModel(nn.Module):
         z = h_prompt.gather(1, idx).squeeze(1)
 
         seq = base_emb
-        latents, halt_probs = [], []
+        latents, halt_probs, step_inputs = [], [], []
         for _ in range(max_steps):
             step_in = (z + self.step_predictor(z)).unsqueeze(1)  # [B, 1, D]
+            step_inputs.append(step_in)
             seq = torch.cat([seq, step_in], dim=1)
             h_all = self.backbone.forward_embeddings(seq)
             z = h_all[:, -1, :]
@@ -130,7 +132,97 @@ class StepJEPAModel(nn.Module):
         z_final = (latents_t * weights.unsqueeze(-1)).sum(dim=1)
         logits = self.answer_head(z_final)
         expected_steps = (weights * torch.arange(1, max_steps + 1, device=z.device, dtype=z.dtype)).sum(dim=1)
-        return {"latents": latents_t, "halt_probs": halt_t, "logits": logits, "expected_steps": expected_steps}
+        return {
+            "latents": latents_t,
+            "halt_probs": halt_t,
+            "logits": logits,
+            "expected_steps": expected_steps,
+            "step_inputs": torch.cat(step_inputs, dim=1),  # [B, T, D] embeddings fed after the prompt
+            "prompt_hidden": h_prompt,  # [B, L, D] for the prompt LM loss
+        }
+
+    # ---- optional tied LM head (cfg.lm_head) -------------------------------------------------
+
+    def _require_lm(self) -> None:
+        if not self.cfg.lm_head:
+            raise RuntimeError("model was built with lm_head=False")
+
+    def lm_logits(self, hidden: torch.Tensor) -> torch.Tensor:
+        """Tied-embedding logits; 1/sqrt(d) keeps initial logits O(1) for unit-variance embeddings."""
+        return hidden @ self.backbone.tok_emb.weight.T * self.cfg.d_model ** -0.5
+
+    def _masked_ce(self, hidden: torch.Tensor, targets: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
+        logits = self.lm_logits(hidden)
+        ce = F.cross_entropy(logits.reshape(-1, logits.size(-1)), targets.reshape(-1), reduction="none")
+        mask = valid.reshape(-1).to(ce.dtype)
+        return (ce * mask).sum() / mask.sum().clamp(min=1.0)
+
+    def lm_loss(
+        self,
+        out: dict[str, torch.Tensor],
+        tokens: torch.Tensor,
+        lengths: torch.Tensor,
+        step_tokens: list[torch.Tensor],
+        step_lengths: list[torch.Tensor],
+    ) -> torch.Tensor:
+        """Prompt next-token CE + mean step-text CE, each step text conditioned on [prompt, z_1..z_k]."""
+        self._require_lm()
+        L = tokens.size(1)
+        pos = torch.arange(1, L, device=tokens.device).unsqueeze(0)
+        prompt_ce = self._masked_ce(out["prompt_hidden"][:, :-1], tokens[:, 1:], pos < lengths.unsqueeze(1))
+        base_emb = self.backbone.tok_emb(tokens)
+        step_losses = []
+        for k, (toks, lens) in enumerate(zip(step_tokens, step_lengths)):
+            S = toks.size(1)
+            # The hidden at step position k (= z_{k+1}) predicts the first step token; teacher-force the rest.
+            seq = torch.cat([base_emb, out["step_inputs"][:, : k + 1], self.backbone.tok_emb(toks[:, : S - 1])], dim=1)
+            h = self.backbone.forward_embeddings(seq)[:, L + k : L + k + S]
+            valid = torch.arange(S, device=toks.device).unsqueeze(0) < lens.unsqueeze(1)
+            step_losses.append(self._masked_ce(h, toks, valid))
+        return prompt_ce + torch.stack(step_losses).mean()
+
+    def _sample(self, hidden_last: torch.Tensor, temperature: float) -> torch.Tensor:
+        logits = self.lm_logits(hidden_last)
+        if temperature <= 0.0:
+            return logits.argmax(dim=-1)
+        return torch.multinomial(F.softmax(logits / temperature, dim=-1), 1).squeeze(-1)
+
+    @torch.no_grad()
+    def generate(self, tokens: torch.Tensor, max_new: int, temperature: float = 0.0) -> torch.Tensor:
+        """Autoregressive sampling from an unpadded prompt [B, L] (or [L]); returns [B, max_new] new tokens."""
+        self._require_lm()
+        seq = tokens.unsqueeze(0) if tokens.dim() == 1 else tokens
+        new = []
+        for _ in range(max_new):
+            window = seq[:, -self.cfg.max_seq_len :]
+            h = self.backbone.forward_embeddings(self.backbone.tok_emb(window))
+            nxt = self._sample(h[:, -1], temperature)
+            new.append(nxt)
+            seq = torch.cat([seq, nxt.unsqueeze(1)], dim=1)
+        return torch.stack(new, dim=1)
+
+    @torch.no_grad()
+    def decode_latent_steps(
+        self, tokens: torch.Tensor, max_steps: int, max_tokens: int = 8, temperature: float = 0.0
+    ) -> list[list[int]]:
+        """Read each latent step z_t as text: decode up to max_tokens conditioned on [prompt, z_1..z_t]."""
+        self._require_lm()
+        seq0 = tokens.unsqueeze(0) if tokens.dim() == 1 else tokens
+        lengths = torch.full((seq0.size(0),), seq0.size(1), device=seq0.device)
+        out = self.rollout(seq0, lengths, max_steps=max_steps)
+        base_emb = self.backbone.tok_emb(seq0)
+        decoded = []
+        for t in range(max_steps):
+            seq = torch.cat([base_emb, out["step_inputs"][:, : t + 1]], dim=1)
+            room = max(0, self.cfg.max_seq_len - seq.size(1) + 1)
+            ids: list[int] = []
+            for _ in range(min(max_tokens, room)):
+                h = self.backbone.forward_embeddings(seq)
+                nxt = self._sample(h[:, -1], temperature)  # first call reads z_{t+1} itself
+                ids.append(int(nxt[0].item()))
+                seq = torch.cat([seq, self.backbone.tok_emb(nxt).unsqueeze(1)], dim=1)
+            decoded.append(ids)
+        return decoded
 
     def jepa_transition_loss(
         self,

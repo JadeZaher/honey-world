@@ -73,3 +73,32 @@ def test_ema_target_encoder_stays_frozen_during_backward() -> None:
     out = evaluate_mirrored_twins(model, twins, max_steps=2, device=torch.device("cpu"))
     assert out["pairs"] == 4
     assert all(not p.requires_grad for p in model.target_encoder.parameters())
+
+
+def test_tied_lm_head_trains_saves_and_generates(tmp_path: Path) -> None:
+    from honey_world.generate import load_run
+
+    def build(lm: bool) -> RunConfig:
+        return RunConfig(
+            name="lm-smoke",
+            model=StepJEPAConfig(vocab_size=512, d_model=32, n_heads=2, n_layers=1, lm_head=lm),
+            task=TaskConfig(mode="procedural", tokenizer="symbol", hops=2, train_pairs=16, eval_pairs=8),
+            train=TrainConfig(steps=3, batch_size=4, jepa_weight=0.5, lm_weight=1.0 if lm else 0.0, save=lm, device="cpu"),
+        )
+
+    torch.manual_seed(0)
+    assert sum(p.numel() for p in StepJEPAModel(build(True).model).parameters()) == sum(
+        p.numel() for p in StepJEPAModel(build(False).model).parameters()
+    )  # tied head adds no parameters
+    from honey_world.train import run_from_config
+
+    rep = run_from_config(build(True), out_dir=tmp_path)
+    assert 0.0 < rep["final_loss"]["lm"] < 100.0
+    assert (tmp_path / "model.pt").is_file()
+    _, model = load_run(tmp_path)
+    prompt = torch.tensor([[5, 6, 7, 8]])
+    assert model.generate(prompt, max_new=5, temperature=1.0).shape == (1, 5)
+    steps = model.decode_latent_steps(prompt, max_steps=2, max_tokens=3)
+    assert [len(s) for s in steps] == [3, 3]
+    off = run_from_config(build(False), out_dir=tmp_path / "off")
+    assert "lm" not in off["final_loss"] and not (tmp_path / "off" / "model.pt").exists()
