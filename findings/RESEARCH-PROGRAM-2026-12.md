@@ -56,6 +56,16 @@ Seed-matched paired-minus-plain, animal 4/6/10 B: s11 +0.31/+0.07/−0.50; s7 (p
   episodes), with an unpaired twin. Arms: flower-cross vs flower-cross-unpaired, K=1 and K=4.
 - Read-out: cue-gap at 60 pairs/cell vs plain and unpaired; pass bar unchanged.
 
+## Phase B result (2026-12-12): arms 9–11, shared-symbol split
+| arm | ID acc / both / eff | OOD h=3 acc / both / eff |
+|---|---|---|
+| arm9 baseline | 49.2% / 32 / −0.17 | 54.7% / 39 / +0.23 |
+| arm10 StepJEPA | 48.0% / 22 / −0.14 | 46.1% / 18 / −0.25 |
+| arm11 StepJEPA shuffled | 48.0% / 23 / −0.35 | 50.4% / 33 / −0.10 |
+Train answer loss falls to ~0.11 while held-out combinations stay at chance: the model memorises seen
+combinations and does not bind variables. StepJEPA adds nothing over baseline. Next: a byte LM head
+(text generation + next-byte loss) as arm12, since the answer-only loss gives too little signal.
+
 ## Phase B — honey-world arms 9–11 (shared-symbol split)
 Baseline / StepJEPA / StepJEPA-shuffled. Gate: StepJEPA beats both on held-out combinations over 2 seeds.
 
