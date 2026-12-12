@@ -26,6 +26,14 @@ plain comes from extra exposure to the probe words, not from paired cue→target
 to measure seed spread. Consequence for C: the near-range effect is real vs plain but not caused by pairing, so
 Phase C arms must beat an unpaired control, not just plain.
 
+**Result 2026-12-12 (cue s11):** the paired mix on seed 11 gives animal 4 B +0.47, 6 B −0.57, 10 B −0.44,
+against +1.34 / +1.01 / +0.42 on seed 7. Seed-to-seed spread at 4–10 B is about 1 bit, which swamps every
+between-arm difference measured so far, including the exposure effect. Consequences:
+- 20 pairs per gap cell is too few; cue-gap needs ≥60 pairs/cell or more seeds before any near-range claim.
+- No mix20 claim of any kind passes the evidence bar. Plain s11 (running) gives the baseline spread.
+- Phase C keeps the no-training diagnostics first (far-row masking at eval, attention mass by distance),
+  since they are measured on fixed checkpoints and do not depend on seed noise in training.
+
 ## Phase B — honey-world arms 9–11 (shared-symbol split)
 Baseline / StepJEPA / StepJEPA-shuffled. Gate: StepJEPA beats both on held-out combinations over 2 seeds.
 
