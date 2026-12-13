@@ -70,7 +70,9 @@ if |c_k| ≥ θ:  e_k ← clip(e_k + sign(c_k), −1, 1);  c_k ← 0            
 - **Predictions:** (a) trit reversal ratio for E falls well below ½ (today's rule should sit near ½);
   (b) far cue effect E(48–128) rises with γ>0 against γ=0 at matched step count;
   (c) with decay on, R_i (retention) beats reset-each-step.
-- **Open:** credit signal for f_θ's knots; whether γ is fixed (1) or learned; ρ values per ring.
+- **Decided 2026-12-12:** f_θ knots train on delayed held-out loss change (T anchors after a step)
+  plus a reversal penalty (shrink drive where a step is undone within T); γ fixed at 1 (arms γ∈{0,1});
+  ρ_r = the producing tile's existing trust_k (CONNECTED.md:188).
 
 ## Derived bounds (from code, no runs needed) — 2026-12-12
 - **B1 memory reach.** Sweep publishes 19 records per position (one per tile) into a FIFO of C=32,
