@@ -47,6 +47,24 @@ Pass bar unchanged: beats both controls by more than 2× seed spread, no loss at
   regions only help if it falls well below the region size.
 - D2 vs fixed π: gain-driven sampling should raise the worst-flower `E(d)`, not the mean.
 
+## Derived bounds (from code, no runs needed) — 2026-12-12
+- **B1 memory reach.** Sweep publishes 19 records per position (one per tile) into a FIFO of C=32,
+  so memory holds ⌈32/19⌉ = 2 positions. Logs agree exactly: `mean_lag 1.4`, `lag_max 2`. Memory
+  cannot carry a cue past 2 positions in any current run. D1 regions at C=32 inherit the same bound
+  (each region still holds 2 positions of its own source), so **D1 must change the write rate
+  (e.g. 1 record per position or per word) or the capacity**, or prediction P1 is false by construction.
+- **B2 retrieval share.** `a_j = exp(3 s_j)`, s ∈ [−1,1] ⇒ target share ≤ e⁶/(e⁶+31) ≈ 0.93 against 31
+  distractors, → 1/32 as similarities flatten.
+- **B3 row dilution.** A log_spans row at distance d mean-pools w = max(1,⌊d/16⌋) bytes, so the
+  gradient reaching any single byte of that row is 1/w of the row gradient (linearity of the mean):
+  1/3 at 48 B, 1/5 at 80 B, 1/8 at 128 B, 1/32 at 512 B.
+- **B4 embedding update.** E is not trained by Adam. `Shared::apply` (`hexweave-gpu/src/causal/shared.rs:287`)
+  calls the ternary evidence rule with a fresh counter and threshold 1 (`src/ternary.rs:157-195`):
+  `e_k ← clip(e_k − sign(g_k), −1, 1)` for every coordinate with g_k ≠ 0, with no rate, no magnitude, and no memory
+  of earlier evidence. Tiles use FP32 masters + Adam; E uses magnitude-free sign steps.
+- **Power.** Seed spread is ~1.5 bits at 4–10 B but cells at ≥48 B have SE 0.01–0.03 bits, so a far
+  effect ≥ 0.1 bits is detectable with 2 seeds × 60 pairs. The planned runs are underpowered for near-range claims, not for reach.
+
 ## Assumption
 "Lexame" is the owner's name for the unified model suite that will combine the inference-efficiency
 and GPU-efficiency mechanisms. It is out of scope until D1–D4 have a passing arm.
