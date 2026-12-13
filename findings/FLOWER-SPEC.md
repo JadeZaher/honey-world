@@ -47,6 +47,31 @@ Pass bar unchanged: beats both controls by more than 2× seed spread, no loss at
   regions only help if it falls well below the region size.
 - D2 vs fixed π: gain-driven sampling should raise the worst-flower `E(d)`, not the mean.
 
+## D5. Evidence-stepped application (owner grilling 2026-12-12)
+Applies to the shared embedding E and to memory records r ∈ M_i. Tiles keep Adam (D3).
+For each ternary coordinate k (embedding entry or record entry), per anchor:
+```
+s_k = Σ_{b ∈ bytes} λ_{src(b)} · ρ_{ring(b)} · w(d_b)^γ · (−g_{k,b}) / σ_g     combined signal
+c_k ← (1 − 1/(16+age_k)) · c_k + G_tile · f_θ(s_k)                              persistent evidence
+if |c_k| ≥ θ:  e_k ← clip(e_k + sign(c_k), −1, 1);  c_k ← 0                     trit step
+```
+- **Axes:** gradient magnitude |g| (dropped by today's sign rule), distance correction w(d)^γ
+  (γ=1 exactly undoes the B3 dilution 1/w), source weight λ_i (D3), ring weight ρ_r (tile/ring of
+  origin). σ_g = running RMS of g, needed because, unlike Adam, nothing here is scale-free.
+- **Decay:** the Lambert age decay `1+age/16` (CONNECTED.md:154) as the counter's forgetting rate.
+- **Curve f_θ:** a learned monotone piecewise-linear map (arm-F curve lineage), f(0)=0, odd.
+  Its knots are fitted to the held-out loss change after steps (credit signal still to be fixed: open).
+- **G_tile:** the existing Lambert gain `clip(exp(sign(u)·W0|u|), 0.25, 4)` of the tile that produced the gradient.
+- **Control is a special case:** f = sign, G = 1, γ = 0, λ = ρ = 1, no decay, reset each step, θ = 1
+  reproduces today's `Shared::apply` exactly (shared.rs:287, ternary.rs:157). A parity test must check this.
+- **Ternary records:** making M_i entries trits under D5 puts memory in scope of the S0 capacity
+  theorem: N records of k trits store ≤ 3^k distinct values each, and S0's dispatch result gives zero
+  interference between disjoint regions. That is a provable statement about D1, not a hoped-for one.
+- **Predictions:** (a) trit reversal ratio for E falls well below ½ (today's rule should sit near ½);
+  (b) far cue effect E(48–128) rises with γ>0 against γ=0 at matched step count;
+  (c) with decay on, R_i (retention) beats reset-each-step.
+- **Open:** credit signal for f_θ's knots; whether γ is fixed (1) or learned; ρ values per ring.
+
 ## Derived bounds (from code, no runs needed) — 2026-12-12
 - **B1 memory reach.** Sweep publishes 19 records per position (one per tile) into a FIFO of C=32,
   so memory holds ⌈32/19⌉ = 2 positions. Logs agree exactly: `mean_lag 1.4`, `lag_max 2`. Memory
