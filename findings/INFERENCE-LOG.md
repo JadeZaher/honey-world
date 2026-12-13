@@ -22,3 +22,16 @@ yes/no answer. This agrees with the chance-level probe accuracy for the same che
 ## Pending
 - Flower runs (8 finished, seeds 7 and 11): cue-gap 60-pair probes running, then `sample_quality`
   (`hexweave-gpu/work/probes/inference-<run>-<checkpoint>.json`).
+
+## 2026-12-13 honey-flower-cross-393k-20261213 (seed 7), checkpoint a000000393216, manual view
+Raw: `hexweave-gpu/work/probes/view/honey-flower-cross-393k-20261213-long-{greedy,nucleus}.json`.
+Prompt: first 700 bytes of the run's public `flower-cross/train.txt` (in-sample; ends
+`...It was a gift for Tessa. The two complimented Shiba`). 240 new bytes.
+
+- Greedy: `ll and said, <bad byte>he little girl and the girl was very happy.\nThe little girl was very happy and something and something and something and something ...`
+- Nucleus (top-p 0.9, T 0.8, seed 1): `l everyone with smiled and the girl on Sue. He was very happy and something have a wift for animals.\nSo, gave a small with the park, and they dinnow. The little girl smiled and something down he how the stopped on Tim's passon the picken wi`
+
+Verdict: local story-like word sequences; greedy falls into an "and something" loop within about 100
+bytes; nucleus avoids the loop but invents non-words (`wift`, `dinnow`, `passon`). Neither continues the
+prompt's entities (Tessa, Shiba, the telescope, the staff). One greedy byte is invalid UTF-8.
+The standard `sample_quality` record for this run is still pending.
