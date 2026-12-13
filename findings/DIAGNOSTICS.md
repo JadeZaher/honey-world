@@ -299,3 +299,10 @@ checkpoints (~1 day Rust, ~2 GPU h). 4. Arm 2 seed 11. 5. Arm 4 (ii). 6. Arm 2 A
    or port only the fold/stats files?
 3. Extend honey_cue_gap to 256/512 B natural-text items, or accept planted twins as the d > 128 readout?
 4. Arm 2 window: 1024 (cheaper, fits 512) vs the flower run's 4095 (matched geometry, ~4x cost).
+
+## Owner decisions 2026-12-12 (evening)
+- Planted-corpus arm approved: paired and unpaired twins, seeds 7 and 11, 98,304 anchors each, window 1023,
+  otherwise identical to `honey-flower-cross-k1-98k-20261213` (fp32, sweep, anchor_exact, binary 7431e344).
+  Queue `hexweave-gpu/work/core-runs/queue-20261215.ps1` (Task Scheduler `hexweave-queue-20261215`), chained after queue-20261214.
+- Arm 4: port only the measurement files from `exp/interfere`, not the whole branch.
+- Keep a context-dependent routing arm (learned-route config) so dispatch can be measured at all.
