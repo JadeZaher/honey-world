@@ -32,3 +32,6 @@ python -m honey_world.train --steps 200 --device cpu
 ## Layout fix (prompt padding)
 
 Before commit "consistent prompt layout", batches right-padded prompts and appended latent steps after the padding, so train saw (prompt, PAD..., z_1..z_t) while decode saw (prompt, z_1..z_t). Now prompts are left-aligned (`left_align` in `src/honey_world/model.py`), pad slots are masked from attention, positions count real tokens only, and pads are excluded from the prompt LM loss and z_0. This changes training numerics for every arm; arm results recorded earlier are pre-fix and not directly comparable.
+
+## Byte-text runs (2026-12-13)
+See `findings/WORLD-TEXT-SPEC.md`. Smoke: `PYTHONPATH=src python -m honey_world.text_train --config configs/text_stepjepa_lm_cross_s7.json --steps 300`. All 8 runs: `powershell -File workun-text.ps1`.

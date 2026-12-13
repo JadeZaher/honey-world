@@ -34,11 +34,26 @@ class TrainConfig:
 
 
 @dataclass(frozen=True)
+class TextConfig:
+    """Byte-LM data and latent-chunk geometry (findings/WORLD-TEXT-SPEC.md)."""
+
+    path: str = ""  # train.txt; the last dev_fraction is the dev split and is never sampled
+    window: int = 256  # bytes per training window
+    chunk: int = 16  # K: bytes per JEPA target chunk
+    rollout_steps: int = 2  # T: latent steps, each predicting the next chunk
+    dev_fraction: float = 0.02
+    dev_windows: int = 128
+    probe_pairs: int = 60  # cue-gap twin pairs per gap cell
+    max_new: int = 200  # bytes generated per inference prompt
+
+
+@dataclass(frozen=True)
 class RunConfig:
     name: str
     model: StepJEPAConfig = field(default_factory=StepJEPAConfig)
     task: TaskConfig = field(default_factory=TaskConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
+    text: TextConfig | None = None  # set => byte-text run (honey_world.text_train)
 
     @classmethod
     def from_json(cls, path: Path) -> "RunConfig":
@@ -51,6 +66,7 @@ class RunConfig:
             model=StepJEPAConfig(**raw.get("model", {})),
             task=TaskConfig(**raw.get("task", {})),
             train=TrainConfig(**raw.get("train", {})),
+            text=TextConfig(**raw["text"]) if raw.get("text") else None,
         )
 
     def to_json(self, path: Path) -> None:

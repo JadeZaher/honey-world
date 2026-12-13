@@ -35,3 +35,17 @@ Verdict: local story-like word sequences; greedy falls into an "and something" l
 bytes; nucleus avoids the loop but invents non-words (`wift`, `dinnow`, `passon`). Neither continues the
 prompt's entities (Tessa, Shiba, the telescope, the staff). One greedy byte is invalid UTF-8.
 The standard `sample_quality` record for this run is still pending.
+
+## 2026-12-13 smoke-text-stepjepa-cross-s7 (300 steps, CPU, pipeline check only)
+Raw: `honey-world/work/probes/inference-smoke-text-stepjepa-cross-s7.json`. d_model 256, 6 layers, W 256, StepJEPA + LM, flower-cross train text.
+Metrics: dev bpb 3.450; 60-pair cue-gap effects within 0.02 bits of zero at every gap, both-right 0/60 in every cell (|blind| 3.6-4.8 bits).
+
+| prompt | greedy (start) | nucleus (start) |
+|---|---|---|
+| `Once upon a time` | ` the the the the the the ...` | ` te bin s ane cowapo towe arerst thered bo fulie ad her ...` |
+| `One day, a little girl named Lily` | ` and and and and and and and the and the the ...` | ` atha plise waithened sured ard the big so fitean ...` |
+| `Tom and his dog went to the` | ` the the the the ...` | ` te we tras belainen towe astom thes. Sher lliso ...` |
+| `The sun was` | ` the the the the ...` | ` te bind sane ime or tof t ar rind d toulind, win ...` |
+
+Verdict: byte-level phonotactics only (frequent-word loop under greedy, near-words under nucleus); no entities carried. Expected at 300 steps; not evidence about JEPA vs baseline.
+

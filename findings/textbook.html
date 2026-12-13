@@ -282,6 +282,10 @@ f_θ: learned monotone piecewise-linear, odd, f(0) = 0</span>
 </div><aside class="m">honey-world work/runs/arm16_fix_lm_s{7,11}/probe-{id,ood}.json<br>arm17_fix_stepjepa_lm_s{7,11}/probe-{id,ood}.json</aside></div>
 
 <div class="row"><div>
+<p><b>Update, 13 Dec 2026: a byte-text path now exists.</b> <span class="tag">implemented</span> honey-world can train on the public flower-corpus train text (byte windows, W = 256, dev = last 2% never sampled). Loss L = L_LM + λ·L_J, where the context is the first W−T·K bytes, T = 2 latent steps each regress the EMA encoder state of the next K = 16-byte chunk, and the baseline sets λ = 0. A 300-step CPU smoke reached dev 3.45 bits per byte (unigram floor 4.414, bigram bar 3.31) with all cue effects within 0.02 bits of zero and degenerate samples ("the the the" greedy). That is a pipeline check, not a result. Spec: WORLD-TEXT-SPEC.md; samples: INFERENCE-LOG.md. The eight comparison runs are queued, not run.</p>
+</div><aside class="m">honey_world/text_train.py:text_losses<br>findings/WORLD-TEXT-SPEC.md section 2</aside></div>
+
+<div class="row"><div>
 <p><b>Goal.</b> Understand the second model: a small FP32 byte transformer that reasons in latent steps, and why its results so far are chance.</p>
 <p><b>Intuition.</b> Encode the prompt, then for each hop append a "step token" (the latent plus a predicted change) and re-run the backbone. A halting head decides when to stop. A JEPA loss pulls each latent step toward an EMA encoder's view of the true step text.</p>
 <span class="eq">z₀ = B(e(prompt))_last;   u_t = z_t + P(z_t);   z_{t+1} = B([e(prompt), u₀..u_t])_last
