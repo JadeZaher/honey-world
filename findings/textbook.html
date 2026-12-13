@@ -273,6 +273,15 @@ f_θ: learned monotone piecewise-linear, odd, f(0) = 0</span>
 <!-- ===================== 10 ===================== -->
 <h2 id="ch10">10. The world model (honey-world) and text generation <span class="tag impl">S9</span></h2>
 <div class="row"><div>
+<p><b>Update, 13 Dec 2026: the byte-head arms are also at chance.</b> <span class="tag">implemented</span> Arms 16 (LM head) and 17 (StepJEPA + LM head), after the layout fix, on 128 mirrored pairs per split:</p>
+<ul>
+<li>Arm 16: seed 7 accuracy 52.0% ID / 50.0% OOD, cue effect +0.26 ± 0.24 / −0.12 ± 0.13 bits; seed 11 51.2% / 52.0%, −0.05 ± 0.31 / +0.04 ± 0.24.</li>
+<li>Arm 17: seed 7 48.4% / 52.0%, −0.22 ± 0.21 / +0.03 ± 0.13; seed 11 43.8% / 48.0%, −0.39 ± 0.28 / +0.04 ± 0.20.</li>
+</ul>
+<p>No cue effect exceeds two standard errors on either seed. Adding a next-byte loss did not produce binding of held-out combinations. Text generation from these checkpoints has not been sampled yet.</p>
+</div><aside class="m">honey-world work/runs/arm16_fix_lm_s{7,11}/probe-{id,ood}.json<br>arm17_fix_stepjepa_lm_s{7,11}/probe-{id,ood}.json</aside></div>
+
+<div class="row"><div>
 <p><b>Goal.</b> Understand the second model: a small FP32 byte transformer that reasons in latent steps, and why its results so far are chance.</p>
 <p><b>Intuition.</b> Encode the prompt, then for each hop append a "step token" (the latent plus a predicted change) and re-run the backbone. A halting head decides when to stop. A JEPA loss pulls each latent step toward an EMA encoder's view of the true step text.</p>
 <span class="eq">z₀ = B(e(prompt))_last;   u_t = z_t + P(z_t);   z_{t+1} = B([e(prompt), u₀..u_t])_last

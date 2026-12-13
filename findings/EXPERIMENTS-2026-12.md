@@ -79,3 +79,13 @@ Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 | **3** | `hexweave-gpu` | **Lighter Unpooled Pilot (`window: 95, log_spans: false`)** | Zero-code-change causal test of the 32 B pooling cliff that fits cleanly under the default 512 MiB `core_owner` commit cap while still covering 48–80 B gaps. | ~60 min |
 | **4** | `hexweave-gpu` | **Contrastive Long-Context Gain Emphasis (`g = s3 - min(s8, sc)`)** | Unlike raw `s4` (which up-weighted irreducible entropy and failed in Arm 3), weighting by `honey_emphasis_headroom.py`'s contrastive gain `g(t)` targets *only* long-context-decidable bytes in TinyStories. | ~70 min |
 | **5** | `honey-world` | **Step-Level Latent Decoder + OOD Depth Curriculum (`h=2..4 → h=6`)** | Add on-demand step decoding (`z_t → step_k` tokens) and curriculum depth scaling to test whether StepJEPA generalizes to unseen reasoning depths (`h=5, 6`) while keeping `both_correct` high on disjoint symbols. | ~10 min |
+
+## 2026-12-13 honey-world arms 16-17 (post layout fix, LM head)
+| arm | seed | ID acc | OOD acc | ID cue effect (bits) | OOD cue effect (bits) |
+|---|---|---|---|---|---|
+| 16 fix_lm | 7 | 52.0% | 50.0% | +0.26 ± 0.24 | -0.12 ± 0.13 |
+| 16 fix_lm | 11 | 51.2% | 52.0% | -0.05 ± 0.31 | +0.04 ± 0.24 |
+| 17 fix_stepjepa_lm | 7 | 48.4% | 52.0% | -0.22 ± 0.21 | +0.03 ± 0.13 |
+| 17 fix_stepjepa_lm | 11 | 43.8% | 48.0% | -0.39 ± 0.28 | +0.04 ± 0.20 |
+
+Verdict: chance on both splits and seeds; the next-byte loss does not produce held-out binding. Source: work/runs/<arm>_<seed>/probe-{id,ood}.json (128 pairs each).
