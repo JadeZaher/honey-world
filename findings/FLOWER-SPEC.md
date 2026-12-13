@@ -85,7 +85,13 @@ if |c_k| ≥ θ:  e_k ← clip(e_k + sign(c_k), −1, 1);  c_k ← 0            
 - **B3 row dilution.** A log_spans row at distance d mean-pools w = max(1,⌊d/16⌋) bytes, so the
   gradient reaching any single byte of that row is 1/w of the row gradient (linearity of the mean):
   1/3 at 48 B, 1/5 at 80 B, 1/8 at 128 B, 1/32 at 512 B.
-- **B4 embedding update.** E is not trained by Adam. `Shared::apply` (`hexweave-gpu/src/causal/shared.rs:287`)
+- **B4 CORRECTION 2026-12-13 (found while implementing D5, hexweave-gpu 2b26026):** the text below
+  is true only of the core/legacy path (`credit::apply_shared`). On the connected path, which every
+  current run uses, E is trained by an FP32 Adam master rounded to trits
+  (`connected_update::apply_embedding`). So "today's rule" for D5 comparisons is Adam, the sign rule
+  is the D5 parity reference only, and prediction (a)'s "today sits near ½" is unverified until the
+  reversal-ratio instrument reports.
+- **B4 embedding update (legacy path only).** E is not trained by Adam. `Shared::apply` (`hexweave-gpu/src/causal/shared.rs:287`)
   calls the ternary evidence rule with a fresh counter and threshold 1 (`src/ternary.rs:157-195`):
   `e_k ← clip(e_k − sign(g_k), −1, 1)` for every coordinate with g_k ≠ 0, with no rate, no magnitude, and no memory
   of earlier evidence. Tiles use FP32 masters + Adam; E uses magnitude-free sign steps.
