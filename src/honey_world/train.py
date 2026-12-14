@@ -61,7 +61,9 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
 
         c_loss = model.contrastive_twin_loss(out["latents"]) if tr.contrastive_weight > 0.0 else torch.tensor(0.0, device=device)
         lm_loss = model.lm_loss(out, step_toks, step_lens) if use_lm else torch.tensor(0.0, device=device)
-        loss = ans_loss + tr.jepa_weight * j_loss + tr.contrastive_weight * c_loss + tr.lm_weight * lm_loss
+        sadl_loss = model.sadl_supply_loss(out["latents"]) if cfg.model.sadl_weight > 0.0 else torch.tensor(0.0, device=device)
+        int_loss = model.intent_loss(out["latents"], step_toks, step_lens) if cfg.model.intent_weight > 0.0 and tr.jepa_weight > 0.0 else torch.tensor(0.0, device=device)
+        loss = ans_loss + tr.jepa_weight * j_loss + tr.contrastive_weight * c_loss + tr.lm_weight * lm_loss + cfg.model.sadl_weight * sadl_loss + cfg.model.intent_weight * int_loss
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -69,8 +71,14 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
         model.update_ema()
 
         last_ans, last_jepa, last_ctr, last_lm = ans_loss.item(), j_loss.item(), c_loss.item(), lm_loss.item()
+        last_sadl, last_intent = sadl_loss.item(), int_loss.item()
         if step == 1 or step % max(1, tr.steps // 4) == 0:
-            print(f"step={step:4d}/{tr.steps} | ans={last_ans:.4f} | jepa={last_jepa:.4f} | ctr={last_ctr:.4f}" + (f" | lm={last_lm:.4f}" if use_lm else ""), flush=True)
+            extras = f" | lm={last_lm:.4f}" if use_lm else ""
+            if cfg.model.sadl_weight > 0.0:
+                extras += f" | sadl={last_sadl:.4f}"
+            if cfg.model.intent_weight > 0.0:
+                extras += f" | intent={last_intent:.4f}"
+            print(f"step={step:4d}/{tr.steps} | ans={last_ans:.4f} | jepa={last_jepa:.4f} | ctr={last_ctr:.4f}{extras}", flush=True)
 
     run_dir = out_dir or (Path("work/runs") / cfg.name)
     res_id = evaluate_mirrored_twins(model, eval_id, max_steps=tc.hops, device=device, out_path=run_dir / "probe-id.json", tag=f"{cfg.name}-ID(h={tc.hops})", tokenizer=tc.tokenizer)
@@ -86,6 +94,10 @@ def run_from_config(cfg: RunConfig, out_dir: Path | None = None) -> dict:
     }
     if cfg.model.lm_head:
         report["final_loss"]["lm"] = round(last_lm, 5)
+    if cfg.model.sadl_weight > 0.0:
+        report["final_loss"]["sadl"] = round(last_sadl, 5)
+    if cfg.model.intent_weight > 0.0:
+        report["final_loss"]["intent"] = round(last_intent, 5)
     run_dir.mkdir(parents=True, exist_ok=True)
     if tr.save:
         torch.save({"state_dict": model.state_dict(), "config": asdict(cfg)}, run_dir / "model.pt")

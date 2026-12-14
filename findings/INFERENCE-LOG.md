@@ -127,3 +127,17 @@ Metrics: dev bpb 3.450; 60-pair cue-gap effects within 0.02 bits of zero at ever
 
 Verdict: byte-level phonotactics only (frequent-word loop under greedy, near-words under nucleus); no entities carried. Expected at 300 steps; not evidence about JEPA vs baseline.
 
+
+## 2026-12-14 honey-world arms 18-19 (SADL supply regularizer + INTACT intent)
+Raw: `honey-world/work/runs/<arm>/model.pt`. Command: `python -m honey_world.generate work/runs/<arm> --samples 3 --max-new 80`.
+
+| run | prompt | output (start) | verdict |
+|---|---|---|---|
+| arm18_sadl_stepjepa_lm_s7 | `hag is qom. qom -> pun. tom -> zup. Q: hag -> pun?` | `hag hag -> qom qom qom -> hag hag hag hag...` | echoes first binding, loops on `hag`; no answer |
+| arm18_sadl_stepjepa_lm_s11 | `vus is zid. xuj -> zen. zid -> get. Q: vus -> get?` | `vus . . -> zen -> is vus vus . . Q: Q: Q:...` | echoes binding, loops on Q:; no answer |
+| arm19_sadl_intent_stepjepa_lm_s7 | same as arm18 s7 | `hag hag -> qom . Q: -> mog mog mog mog -> pun pun -> -> -> mog ? ?...` | **navigates to correct answer `pun`** mid-output before looping; step-2: `hag -> pun ?` |
+| arm19_sadl_intent_stepjepa_lm_s11 | same as arm18 s11 | `vus vus -> zid zid -> -> vus vus is is... fuz fuz... ? ? ?...` | echoes binding, loops; step-2 decode contains `vus -> get` (correct) once |
+
+arm19 s7 is the first honey-world model that produces the correct answer (`pun`) in its generated output.
+The INTACT intent loss appears to shape the latent geometry toward answer-relevant directions, but the
+model still cannot halt and emit a clean answer. Halting collapsed to 1.00 steps in all four runs.

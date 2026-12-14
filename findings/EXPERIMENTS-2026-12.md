@@ -151,3 +151,38 @@ Verdict: planted signal too weak at 98k; paired-unpaired difference within noise
 K=4 s7 near-range signal (+0.85 at 6B) not replicated on s11 (-0.19). All runs ≤ 0 at ≥48B except
 K=4 s7 which is +0.14 at 48B (SE 0.12, not significant). No far-gap binding in any run.
 Verdict: flower corpus + K passes do not produce far cue use.
+
+## 6. `honey-world` SADL + INTACT Arms (2026-12-14)
+
+### SADL supply regularizer (arXiv 2611.21596)
+One-sided Supply Regularizer: S(H, sg(Z)) = [log((q+eps)/(k+eps))]²₊ where q = demand capacity (endpoint
+variance), k = min(excitation, transmission) of the encoder output H. Prevents the encoder's shared
+component from dominating and entering the projector null space — root cause of representation collapse.
+
+### INTACT intent-to-action (arXiv 2607.26056)
+Both successor intent (z_{t+1} - z_t, training) and goal intent (sg(z_g) - z_t, deployment) use the same
+typed predictor graph (`intent_predictor`). Intent loss: cosine alignment between successor and goal
+intent directions per step, ensuring the representation is isomorphic between training and deployment.
+
+### Arm 18-19 results (procedural, symbol-level, shared vocab, 1200 steps, RTX 4060)
+
+| arm | seed | ans / jepa / sadl / intent | ID acc / both / eff±se / blind | OOD acc / both / eff±se / blind |
+|---|---|---|---|---|
+| 18 SADL | 7 | 0.232 / 0.459 / 0.171 / 0 | 52.3% / 32/128 / +0.044±0.247 / 2.71 | 48.0% / 24/128 / -0.250±0.167 / 1.92 |
+| 18 SADL | 11 | 0.123 / 0.417 / 0.102 / 0 | 48.0% / 31/128 / -0.110±0.286 / 2.23 | 49.6% / 26/128 / +0.033±0.151 / 1.50 |
+| 19 SADL+INTACT | 7 | 0.345 / 0.449 / 0.133 / 0.067 | 48.0% / 24/128 / -0.168±0.261 / 2.79 | **58.6%** / **40/128** / **+0.554±0.186** / 2.26 |
+| 19 SADL+INTACT | 11 | 0.285 / 0.428 / 0.110 / 0.056 | 48.0% / 24/128 / -0.211±0.211 / 2.35 | 48.4% / 22/128 / +0.067±0.198 / 2.13 |
+
+### Inference (arm18 s7, arm19 s7+s11)
+- arm18 s7: `hag -> qom qom qom -> hag hag hag...` — echoes first binding, loops.
+- arm19 s7: `hag -> qom . Q: -> mog mog mog mog -> pun pun -> -> -> mog ? ?` — navigates to correct
+  answer `pun` in the middle of the output before looping. Step-2 decode: `hag -> pun ?`.
+- arm19 s11: step-2 decode contains `vus -> get` (correct) once; generated text loops after.
+
+### Verdict
+arm19 s7 OOD result (58.6% acc, 40/128 both, +0.554 bits) is the first above-chance signal in any
+honey-world arm. However, **seed 11 fails to replicate** (48.4%, 22/128, +0.067 bits). Halting still
+collapsed to 1.00 steps in all arms. The INTACT intent loss reduces the OOD blind prior (2.26 vs 1.92
+for SADL-only), suggesting it shapes the representation geometry, but the effect is seed-dependent.
+SADL does not prevent halting collapse on its own. Next: halting floor (min_steps = hops) + stronger
+intent signal before judging SADL+INTACT on depth.
