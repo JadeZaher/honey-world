@@ -343,6 +343,15 @@ L_C = relu(cos(z_a, z_b) − 0.2);   AdamW</span>
 <li>Does the 32-record memory have any capacity or interference bound against the needed reach of up to 2,800 B? <span class="src">LINEAGE.md:283-284</span></li>
 <li>Is any log_spans constant, retrieval constant, heat half-life or Lambert law derivable? <span class="src">LINEAGE.md:285-286</span></li>
 <li>Do routed tiles reach more distinct functions than one wide tile at matched trits? <span class="src">LINEAGE.md:257-260</span></li>
+<li><b>Conjecture (owner, 14 Dec 2026): knowledge and its expression are a product of geometry and information.</b> <span class="tag spec">speculative</span> <span class="tag">measured once</span>
+Working readings: geometry = how spread the final hidden state is over dev windows (SADL excitation score, and effective rank of its covariance); information = dev bits per byte; knowledge and expression = the animal cue-gap effect in bits. One comparison so far: honey-world byte-text model, plain next-byte loss, 1,000 against 40,000 steps, 256 dev windows, seeds 7 and 11.
+<ul>
+<li>Geometry: excitation score 0.26 to 0.53, effective rank 23-24 to 61-67 of 256 (random initialisation 0.18, 19).</li>
+<li>Information: 2.08 to 1.06 bits per byte.</li>
+<li>Expression: cue effect at 4 B +0.16 / +0.50 to +1.60 / +3.01 bits (both twins right 0 to 10 of 60); at 128 B +0.02 / +0.01 to +0.32 / +0.66 bits.</li>
+</ul>
+<p>All three rose together, which is consistent with the conjecture and does not test it: two training times cannot say whether geometry causes expression or only accompanies training. The product form (zero in either factor gives zero knowledge) has no supporting measurement. Two earlier results limit a simple reading: in hexweave-gpu runs dev loss fell while binding stayed at chance (geometry not measured there), and the symbol model trained with the StepJEPA loss had a less spread representation than the plain model (0.60 against 0.72) with the same chance-level binding. Unpaired 40,000-step controls are not run yet, so the rise in expression may be an exposure effect.
+<span class="src">honey-world work/probes/text_geometry.py, text_geometry.txt<br>work/runs/text_lm_baseline_cross_s{7,11}/report.json<br>work/runs/text40k_lm_cross_s{7,11}/report.json<br>EXPERIMENTS-2026-12.md:203-209</span></li>
 </ul>
 <h3>Next falsifiable tests</h3>
 <div class="scroll"><table><thead><tr><th>Test</th><th>Prediction</th><th>Falsifier</th><th>Source</th></tr></thead><tbody>

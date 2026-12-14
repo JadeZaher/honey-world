@@ -221,3 +221,29 @@ step 1.
 Verdict: the floor makes the model use step 2 (halt steps 2.00 on ID, 2.3-2.4 on OOD), and binding is still at
 chance on both seeds, with and without the StepJEPA loss. So halting at one step is not the reason the arms sit
 at chance. With the floor, StepJEPA+LM and LM differ by less than the seed spread.
+
+## 2026-12-14 text arms: first results, and the geometry comparison
+**Plain next-byte loss at 40,000 steps (control arm), both seeds finished.** Raw: `work/runs/text40k_lm_cross_s{7,11}`
+(`report.json`, inference `work/probes/inference-text40k_lm_cross_s{7,11}.json`). 66 minutes each on the GPU with two runs in parallel.
+
+| run | steps | dev bpb | excitation | effective rank of 256 | cue effect 4 B (both-right) | 48 B | 128 B |
+|---|---:|---:|---:|---:|---|---|---|
+| text_lm_baseline_cross_s7 | 1,000 | 2.083 | 0.257 | 24.1 | +0.16 (0/60) | +0.05 (0) | +0.02 (0) |
+| text_lm_baseline_cross_s11 | 1,000 | 2.080 | 0.264 | 23.3 | +0.50 (0/60) | 0.00 (0) | +0.01 (0) |
+| text40k_lm_cross_s7 | 40,000 | 1.063 | 0.536 | 66.6 | +1.60 (10/60) | +0.75 (4) | +0.32 (3) |
+| text40k_lm_cross_s11 | 40,000 | 1.062 | 0.526 | 61.0 | +3.01 (10/60) | +1.03 (6) | +0.66 (2) |
+
+Animal family, 60 pairs per cell. Geometry: final hidden state of 256 dev windows, `work/probes/text_geometry.py`
+(output `text_geometry.txt`); random initialisation scores 0.177 with effective rank 19.3.
+
+**Text.** Greedy continuations of the four fixed prompts are coherent story sentences that keep a named character
+across sentences (for example "Once upon a time, there was a little boy named Tim. Tim loved to play with his toy cars.
+One day, he saw a big tree with a hole in it."). They are formulaic (several prompts lead to "a big tree" and
+"too small"), repeat phrases within a passage, and do not reach an ending.
+
+**Reading.** Dev loss, the spread of the representation and the cue effect all rose together between 1,000 and 40,000
+steps. That is consistent with the owner's conjecture that knowledge is a product of geometry and information, and it
+does not test it, because two training times cannot separate cause from accompaniment. The cue effect is positive at
+every gap on both seeds, but the unpaired 40,000-step control has not been run, so the rise may be an exposure effect
+(section 2, `honey-mix20-unpaired-393k`). The dev bpb is not compared with hexweave-gpu runs: the dev text and scorer
+have not been checked to match. The StepJEPA + LM arm at 40,000 steps was still training when this was written.
