@@ -1,6 +1,7 @@
 """End-to-end flow tests through honey_world public seams."""
 from pathlib import Path
 import json
+import pytest
 import torch
 
 from honey_world.config import RunConfig, TaskConfig, TrainConfig
@@ -118,6 +119,17 @@ def test_prompt_layout_is_identical_alone_batched_and_decoded() -> None:
         assert torch.allclose(alone[key][0], both[key][0], atol=1e-5), key
     lm = lambda o: model.lm_logits(o["latents"])
     assert torch.allclose(lm(alone)[0], lm(both)[0], atol=1e-5)
+    # Halting floor: the same weights with floor 2 read out exactly the last latent; the default (1) is unchanged.
+    floor_tokens, floor_lengths = torch.randint(1, 64, (2, 6)), torch.tensor([4, 6])
+    with torch.no_grad():
+        outs = {floor: StepJEPAModel(StepJEPAConfig(vocab_size=64, d_model=32, n_heads=2, n_layers=2, min_steps=floor))
+                .eval().rollout(floor_tokens, floor_lengths, 2) for floor in (1, 2)}
+        readout = StepJEPAModel(StepJEPAConfig(vocab_size=64, d_model=32, n_heads=2, n_layers=2)).eval().answer_head
+    assert (outs[1]["expected_steps"] >= 1).all()
+    assert torch.equal(outs[2]["expected_steps"], torch.tensor([2.0, 2.0]))
+    assert not torch.allclose(outs[1]["logits"], readout(outs[1]["latents"][:, -1]))
+    with torch.no_grad(), pytest.raises(ValueError, match="min_steps"):
+        StepJEPAModel(StepJEPAConfig(vocab_size=64, d_model=32, min_steps=2)).rollout(floor_tokens, floor_lengths, 1)
     batched = model.decode_latent_steps_batch(batch, lengths, max_steps=3, max_tokens=4)
     assert batched[0] == model.decode_latent_steps(short, max_steps=3, max_tokens=4)
     assert batched[1] == model.decode_latent_steps(long, max_steps=3, max_tokens=4)

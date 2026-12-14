@@ -6,3 +6,5 @@ work/
 *.ckpt
 .env
 .env.*
+
+src/honey_world.egg-info/

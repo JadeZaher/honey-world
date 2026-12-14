@@ -145,3 +145,57 @@ All four runs echo symbols from the prompt and then loop; none emits a yes/no an
 **Correction 2026-12-14 (later session):** an earlier version called this "the first honey-world model that produces the correct answer".
 `pun` and `get` are in the prompts, so this is prompt echo and not evidence of binding or of the
 intent loss shaping the representation. Halting is 1.00 steps in all four runs.
+
+## 2026-12-14 honey-world arms 12-13: raw output now on disk
+Correction 2026-12-14 (later session): the first saved files were tracebacks (a renamed module had broken
+checkpoint loading; fixed). Raw is now `honey-world/work/probes/inference-<run>.txt` for arms 12, 13 and all
+arms below. Outputs are unchanged from the 2026-12-14 entry above: prompt echo and token loops, no answer.
+
+## 2026-12-14 honey-world arms 20-21 (halting floor, 2 steps minimum)
+Command: `python -m honey_world.generate work/runs/<run> --samples 3 --max-new 80`; the three samples agree.
+
+| run | prompt | output (start) | verdict |
+|---|---|---|---|
+| arm20_floor_lm_s7 | `hag is qom. qom -> pun. tom -> zup. Q: hag -> pun?` | `hag hag -> qom qom . qom qom . Q: Q: -> bav bav bav bav ... -> zup . Q: ... -> zup -> dor dor ...` | prompt echo, then loops; no answer |
+| arm20_floor_lm_s11 | `vus is zid. xuj -> zen. zid -> get. Q: vus -> get?` | `vus vus -> zid zid zid is vus vus is vus vus vus -> -> -> ... Q: Q: Q: ...` | prompt echo, then loops; no answer |
+| arm21_floor_stepjepa_lm_s7 | same as arm20 s7 | `hag . -> qom qom . . hag hag hag hag -> neg neg . Q: Q: -> fep fep ... Q: Q: ...` | prompt echo, then loops; no answer |
+| arm21_floor_stepjepa_lm_s11 | same as arm20 s11 | `vus . . -> get get . . vus . . vus vus vus ... -> bur . . . Q: Q: ...` | echoes both bindings from the prompt, then loops; no answer |
+
+Verdict: same behaviour as arms 16-17; using two latent steps did not change the generated output.
+
+## 2026-12-14 hexweave-gpu flower runs at 393k anchors (checkpoint a000000393216)
+Raw: `hexweave-gpu/work/probes/inference-honey-flower-cross-393k-s11-20261213-a000000393216.json` and the
+matching files for `flower-cross-393k`, `flower-cross-unpaired-393k` and `flower-cross-unpaired-393k-s11`
+(paired and unpaired, seeds 7 and 11). `sample_quality`, four fixed prompts, 16 samples each. Known words are
+92.5-94.2% of all samples; 25% of samples loop on paired s7 and 19% on unpaired s11; none on the other two.
+
+| run | greedy continuation of `Once upon a time` (start) | verdict |
+|---|---|---|
+| cross-393k s7 | `, there was a little girl with his and purple with her mom and Sue were something and something and ...` | word-level text; falls into "and something"; wrong pronouns |
+| cross-393k s11 | `, there was a little girl named Lily. The little girl named Lily was very happy and said, <bad byte> The little girl was very happy. ...` | short story sentences that repeat; no event |
+| unpaired-393k s7 | `, there was a little girl named Lucy. The little girl was very hugged and said, <bad byte> ... They loved to play with her ...` | short story sentences that repeat; "very hugged" |
+| unpaired-393k s11 | `, there was a little girl was very happy. The little girl was very happy and said, <bad byte> the little girl was very happy. ...` | sentence loop |
+
+Verdict: all four write short, grammatical story fragments that repeat within about 200 bytes and carry no
+characters or events across sentences. Paired and unpaired look alike. This is the best text quality measured
+in the program so far, and it is not full-story generation.
+
+## 2026-12-14 hexweave-gpu planted runs at 98k anchors: output is letter runs
+Correction 2026-12-14 (later session): the earlier entry said "word-loops; near-words". The saved records
+(`inference-honey-planted-*-98k-*-a000000098304.json`) show greedy continuations such as
+`gggggggggggggggggdfffffffccffffffdccccccfffdddd...` with 0-50% known words and mean word length about 190.
+These 98k models emit repeated single letters, not words. The small positive planted cue effects recorded for
+them should be read with that in mind. Nucleus samples are also non-words.
+
+## 2026-12-14 training queue (started, results pending)
+Chain: `hexweave-gpu/work/run-queues-20261214.ps1`, log `work/queue-chain.done`. Steps in order:
+1. finish inference probes for flower 393k seed 11 and the seven flower 98k and unpaired runs
+   (`work/probes/inference-finish.done`);
+2. honey-world byte-text arms at 40,000 steps: `text40k_lm_cross_s7` and `_s11` (control) and
+   `text40k_stepjepa_lm_cross_s7` and `_s11`, run in seed pairs (`honey-world/work/runs/run-text40k.done`);
+   each writes dev bits per byte, cue-gap and an inference record with 200-byte samples;
+3. hexweave-gpu flower corpus at 786k anchors: `honey-flower-cross-786k-s7-20261214`, `-s11`, and the unpaired
+   s7 control, through `scripts/honey_queue` with pinned binary `hexweave-7431e344.exe` (`scripts/queue.json`,
+   `scripts/queue.log`); about 6.4 GPU-hours each by the 393k timing (3.2 h);
+4. inference checks on the three 786k runs (`work/probes/inference-786k.done`).
+Nothing from steps 2-4 is measured yet; entries will be added when the runs finish.

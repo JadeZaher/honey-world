@@ -194,3 +194,30 @@ Halting is 1.00 steps in every arm, 12 through 19.
   quantity. The "intent" term has no action to predict and largely repeats the StepJEPA cosine loss.
 - Arms 18 and 19 both add the supply term, so no run isolates the intent term; arm 17 is the
   closest comparison, not a matched control.
+
+### Follow-up, 2026-12-14: losses removed, and the halting floor tested
+**Correction 2026-12-14 (later session).**
+- The `sadl_supply_loss` and `intent_loss` code has been removed from `src/honey_world/model.py` and `train.py`
+  (the `model.py` and `train.py` of commit `235d3c0`, plus the halting floor). Arm 18 and 19 checkpoints no
+  longer load with current code. Their numbers above stay as a record of runs whose losses were not the papers' methods.
+- **Why SADL was not ported.** Measured with the paper's excitation score, equation 3
+  (`work/probes/excitation-diagnostic.py`, output `excitation-diagnostic.txt`; 128 eval prompts; score checked
+  on an isotropic batch, 0.94, and a rank-one batch, 0.04). Share of latent energy that is sample variation:
+  random initialisation 3% (score 0.09); arms 16 s7/s11 91-93% (0.70-0.72); arms 17 s7/s11 59-65% (0.60-0.63);
+  arm 15 s7 50-55% (0.31-0.33). The shared-component collapse that SADL treats is present at initialisation
+  and is gone after 1,200 steps in every arm checked, so a supply regularizer has no measured deficit to fix here.
+- **INTACT not ported.** Its method maps a latent intent to an action, and this task has no actions.
+
+**Halting floor (`min_steps: 2`; controls are arms 16 and 17).** With the floor the readout puts no weight on
+step 1.
+
+| arm | seed | ID acc / both / eff±se / halt steps | OOD acc / both / eff±se / halt steps |
+|---|---|---|---|
+| arm20 LM | 7 | 45.3% / 19/128 / -0.163±0.236 / 2.00 | 46.9% / 1/128 / -0.185±0.132 / 2.32 |
+| arm20 LM | 11 | 46.1% / 29/128 / -0.462±0.298 / 2.00 | 50.0% / 6/128 / -0.103±0.202 / 2.35 |
+| arm21 StepJEPA+LM | 7 | 46.5% / 22/128 / -0.188±0.235 / 2.00 | 50.0% / 23/128 / -0.156±0.117 / 2.36 |
+| arm21 StepJEPA+LM | 11 | 51.2% / 41/128 / +0.149±0.354 / 2.00 | 52.7% / 33/128 / +0.033±0.187 / 2.39 |
+
+Verdict: the floor makes the model use step 2 (halt steps 2.00 on ID, 2.3-2.4 on OOD), and binding is still at
+chance on both seeds, with and without the StepJEPA loss. So halting at one step is not the reason the arms sit
+at chance. With the floor, StepJEPA+LM and LM differ by less than the seed spread.
