@@ -199,3 +199,11 @@ Chain: `hexweave-gpu/work/run-queues-20261214.ps1`, log `work/queue-chain.done`.
    `scripts/queue.log`); about 6.4 GPU-hours each by the 393k timing (3.2 h);
 4. inference checks on the three 786k runs (`work/probes/inference-786k.done`).
 Nothing from steps 2-4 is measured yet; entries will be added when the runs finish.
+
+## 2026-12-14 hexweave-gpu flower 393k, seed 11: cue-gap probe now run
+Raw: `hexweave-gpu/work/probes/cue-gap60-honey-flower-cross-393k-s11-20261213.json` and
+`cue-gap60-honey-flower-cross-unpaired-393k-s11-20261213.json` (60 pairs per cell, checkpoint a000000393216).
+Animal-family cue effect, paired: −0.236 ± 0.035 (20 B), −0.025 ± 0.022 (32 B), −0.004 ± 0.014 (48 B),
+−0.013 ± 0.008 (80 B), −0.012 ± 0.004 (128 B). Unpaired: −0.215 ± 0.026, −0.145 ± 0.022, −0.009 ± 0.014,
+−0.004 ± 0.006, +0.004 ± 0.004 at the same gaps. Verdict: no cue use at 48 B and beyond on either arm;
+paired and unpaired are alike, as on seed 7.
