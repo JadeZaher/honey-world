@@ -1,6 +1,6 @@
 # Cross-Repo Experiment Findings (December 2026)
 
-Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-gpu`, and `honey-world`.
+Updated: 2026-12-14 UTC. Tracks all measured runs across `hexweave`, `hexweave-gpu`, and `honey-world`.
 
 ## 1. Executive Summary
 
@@ -8,8 +8,9 @@ Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 
 - **Recall capability (not generalisation):** The 19-tile architecture can memorise content-keyed cue→word maps at 4–10 B (`synth-cue4`) and across 60 B pooled spans (`synth-cue48`). Both `heldout.txt` files reuse the training sentences, so these rule out a broken backward pass; they do not show transfer.
 - **Root Cause Isolated:** On natural TinyStories, uniform byte CE suffers ~200:1 **gradient dilution** (>98% locally predictable spelling/grammar vs <0.5% entity-binding bytes). Scaling pure TinyStories 10.6× to `1.05M` anchors drove `dev_bpb` down `-0.588` bpb (`2.2599 → 1.6721`) and collapsed pronoun `|blind|` to `0.77` bits, yet mirrored families remained at chance (`30/60`).
-- **Cross-entity transfer lead (animals only, one seed):** At matched 393k exposure, the 20% mixture vs plain TinyStories gives unseen-animal cue effect `+1.34±0.39` vs `+0.24±0.21` (4 B) and `+1.01±0.29` vs `−0.06±0.18` (6 B), about 2.5–3σ. Pronouns: `+0.47±0.20` vs `+0.34±0.16` at 4 B (no difference), `+0.78±0.33` vs `+0.10±0.12` at 6 B (~2σ). Plain TinyStories' own 393k positives reversed at 1M, so short-gap cells swing by ~±0.3 bits between checkpoints. Needs a second seed and an unpaired-mixture control. Cost: dev bpb 2.03 vs 1.97 at 393k.
-- **StepJEPA First Benchmark (`honey-world`):** On a 256-chain / 8-class synthetic dataset, `ans_loss` hit `0.0000` while disjoint-vocabulary eval caught lexical memorization (`acc=25.8%`). Even so, `stepjepa` halved `|blind|` (`2.945` vs `6.725` baseline) and beat `stepjepa-shuf` on OOD `both_correct` (`3/64` vs `0/64`).
+- **Cross-entity transfer lead (animals only, one seed):** At matched 393k exposure, the 20% mixture vs plain TinyStories gives unseen-animal cue effect `+1.34±0.39` vs `+0.24±0.21` (4 B) and `+1.01±0.29` vs `−0.06±0.18` (6 B), about 2.5–3σ. Pronouns: `+0.47±0.20` vs `+0.34±0.16` at 4 B (no difference), `+0.78±0.33` vs `+0.10±0.12` at 6 B (~2σ). Plain TinyStories' own 393k positives reversed at 1M, so short-gap cells swing by ~±0.3 bits between checkpoints. **Seed 11 fails to replicate** (4 B +1.34→+0.47, 6 B +1.01→−0.57); the mix20 lead is an **exposure effect** (unpaired control matches or beats paired at every gap).
+- **Planted runs (decisive arm):** Paired shows +0.01 to +0.05 bits at 8-48B vs ~0 for unpaired, but within SE. Both_right ≤ 2/60. No far-gap binding. Flower/K arms: K=4 s7 near-range signal not replicated on s11. No run produces binding at ≥48B.
+- **honey-world arms 12-17 + text runs:** All at chance across both seeds. StepJEPA halting collapsed to ~1 step. LM head text runs: dev_bpb 2.08-2.10; no StepJEPA vs baseline difference; no far-gap binding.
 
 ## 2. `hexweave-gpu` Experiment Matrix
 
@@ -89,3 +90,64 @@ Updated: 2026-12-11 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 | 17 fix_stepjepa_lm | 11 | 43.8% | 48.0% | -0.39 ± 0.28 | +0.04 ± 0.20 |
 
 Verdict: chance on both splits and seeds; the next-byte loss does not produce held-out binding. Source: work/runs/<arm>_<seed>/probe-{id,ood}.json (128 pairs each).
+
+## 2026-12-14 honey-world arms 12-15 (symbol-level, LM head ± StepJEPA)
+
+| arm | seed | ans / jepa | ID acc / both / eff±se / blind | OOD acc / both / eff±se / blind |
+|---|---|---|---|---|
+| 12 sym_shared_lm | 7 | 0.184 / 0.000 | 48.8% / 29/128 / +0.077±0.222 / 2.36 | 50.4% / 9/128 / -0.019±0.138 / 3.58 |
+| 13 sym_shared_stepjepa_lm | 7 | 0.220 / 0.374 | 46.9% / 25/128 / -0.209±0.222 / 2.55 | 50.8% / 11/128 / -0.012±0.129 / 2.58 |
+| 14 fix_baseline | 7 | 0.111 / 0.000 | 45.3% / 26/128 / -0.473±0.353 / 3.14 | 48.4% / 30/128 / -0.079±0.367 / 3.36 |
+| 14 fix_baseline | 11 | 0.144 / 0.000 | 45.7% / 25/128 / -0.400±0.296 / 2.87 | 46.5% / 30/128 / -0.353±0.362 / 3.34 |
+| 15 fix_stepjepa | 7 | 0.044 / 0.285 | 52.0% / 30/128 / +0.079±0.329 / 3.26 | 52.0% / 31/128 / -0.005±0.229 / 2.51 |
+| 15 fix_stepjepa | 11 | 0.209 / 0.187 | 48.8% / 28/128 / -0.144±0.259 / 3.04 | 44.9% / 17/128 / -0.232±0.217 / 2.65 |
+
+Verdict: chance across all arms and seeds. StepJEPA arms (13, 15) halting collapsed to ~1.00 steps,
+so the second latent hop is never used. No arm exceeds 2σ cue effect on either split.
+Arms 12-13 inference: token repetition loops; arm13 collapses to OOV token ids.
+Arms 14-15 (no LM head): cannot generate; probe-only inference.
+
+## 2026-12-14 honey-world text runs (8 configs, 1000 steps, window 256, flower-cross corpus)
+
+| run | dev_bpb | paired | StepJEPA |
+|---|---|---|---|
+| text_lm_baseline_cross_s7 | 2.083 | yes | no |
+| text_lm_baseline_cross_s11 | 2.080 | yes | no |
+| text_lm_baseline_unpaired_s7 | 2.105 | no | no |
+| text_lm_baseline_unpaired_s11 | 2.093 | no | no |
+| text_stepjepa_lm_cross_s7 | 2.091 | yes | yes |
+| text_stepjepa_lm_cross_s11 | 2.082 | yes | yes |
+| text_stepjepa_lm_unpaired_s7 | 2.076 | no | yes |
+| text_stepjepa_lm_unpaired_s11 | 2.087 | no | yes |
+
+Cue-gap: no paired-vs-unpaired separation at any gap. StepJEPA shows +0.05 to +0.43 at 4-12B on s7
+but zero at ≥20B; this does not replicate on s11. Both_right is 0-10/60 at all gaps. Inference:
+greedy word-loops; nucleus near-words; no entity continuation in any run.
+Verdict: StepJEPA does not improve far-gap binding over baseline on byte-level text.
+
+## 2026-12-14 hexweave-gpu planted runs (98k anchors, paired + unpaired × seeds 7,11)
+
+| run | 8B eff | 32B eff | 48B eff | 128B eff | 512B eff |
+|---|---|---|---|---|---|
+| planted-paired-s7 | +0.012 | +0.042 | +0.047 | +0.001 | +0.000 |
+| planted-paired-s11 | +0.020 | +0.023 | +0.032 | +0.000 | +0.000 |
+| planted-unpaired-s7 | +0.003 | +0.001 | -0.003 | -0.000 | -0.000 |
+| planted-unpaired-s11 | +0.001 | -0.002 | -0.004 | -0.000 | -0.000 |
+
+Paired shows +0.01 to +0.05 at 8-48B vs ~0 for unpaired, but within SE (0.001-0.004).
+Both_right ≤ 2/60 across all runs. Inference: greedy word-loops; nucleus near-words; no entities.
+Verdict: planted signal too weak at 98k; paired-unpaired difference within noise. No far-gap binding.
+
+## 2026-12-14 hexweave-gpu flower/K arms (7 runs, 60-pair cue-gap)
+
+| run | 6B eff | 48B eff | 128B eff | both_right (max) |
+|---|---|---|---|---|
+| flower-cross-393k | -0.144 | -0.010 | -0.001 | 0/60 |
+| flower-cross-k1-98k | -0.023 | -0.010 | -0.009 | 0/60 |
+| flower-cross-k4-98k-s7 | +0.853 | +0.140 | +0.145 | 10/60 (12B) |
+| flower-cross-k4-98k-s11 | -0.185 | -0.125 | +0.055 | 6/60 (6B) |
+| flower-cross-unpaired-393k | -0.090 | -0.002 | -0.006 | 0/60 |
+
+K=4 s7 near-range signal (+0.85 at 6B) not replicated on s11 (-0.19). All runs ≤ 0 at ≥48B except
+K=4 s7 which is +0.14 at 48B (SE 0.12, not significant). No far-gap binding in any run.
+Verdict: flower corpus + K passes do not produce far cue use.

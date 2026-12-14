@@ -19,9 +19,87 @@ All three samples per run are identical, so the default decode is effectively gr
 Reading: the models reproduce the first binding (`X -> Y`) from the prompt and then loop. None emits a
 yes/no answer. This agrees with the chance-level probe accuracy for the same checkpoints.
 
-## Pending
-- Flower runs (8 finished, seeds 7 and 11): cue-gap 60-pair probes running, then `sample_quality`
-  (`hexweave-gpu/work/probes/inference-<run>-<checkpoint>.json`).
+## 2026-12-14 honey-world arms 12-13 (symbol-level, LM head, 1200 steps)
+Raw: `honey-world/work/runs/<arm>/model.pt`. Command: `python -m honey_world.generate work/runs/<arm> --samples 3 --max-new 80`.
+
+| run | prompt | output (start) | verdict |
+|---|---|---|---|
+| arm12_sym_shared_lm | `hag is qom. qom -> pun. tom -> zup. Q: hag -> pun?` | `hag hag -> qom qom . Q: Q: Q: Q: ... -> zup zup . Q: -> gum -> toc toc toc ...` | echoes first binding then loops on one token; no answer |
+| arm13_sym_shared_stepjepa_lm | same | `hag -> -> qom qom . . hag hag hag hag -> neg . . hag hag -> <3347> <3347> ...` | step-1 decode echoes binding; collapses to OOV token id 3347; no answer |
+
+Step decode for arm13: step-1 `hag -> qom qom . . hag hag`; step-2 `hag -> zup zup -> xoj xoj xoj`. Step-2 contains
+the correct second hop (`hag -> zup`) but also spurious continuation; not reliable evidence.
+
+## 2026-12-14 honey-world arms 14-15 (fix baseline/StepJEPA, no LM head, 1200 steps)
+No LM head; cannot generate token sequences. Inference via probe report only.
+
+| run | ans / jepa | ID acc / both / eff±se / blind | OOD acc / both / eff±se / blind |
+|---|---|---|---|
+| arm14_fix_baseline_s7 | 0.111 / 0.000 | 45.3% / 26/128 / -0.473±0.353 / 3.14 | 48.4% / 30/128 / -0.079±0.367 / 3.36 |
+| arm14_fix_baseline_s11 | 0.144 / 0.000 | 45.7% / 25/128 / -0.400±0.296 / 2.87 | 46.5% / 30/128 / -0.353±0.362 / 3.34 |
+| arm15_fix_stepjepa_s7 | 0.044 / 0.285 | 52.0% / 30/128 / +0.079±0.329 / 3.26 | 52.0% / 31/128 / -0.005±0.229 / 2.51 |
+| arm15_fix_stepjepa_s11 | 0.209 / 0.187 | 48.8% / 28/128 / -0.144±0.259 / 3.04 | 44.9% / 17/128 / -0.232±0.217 / 2.65 |
+
+Verdict: chance on both seeds. StepJEPA arm halting collapsed to 1.00 steps (s7 and s11), so the second
+latent hop is never used; effectively one-step models. No arm exceeds 2σ cue effect.
+
+## 2026-12-14 honey-world text runs (8 configs, 1000 steps, window 256, flower-cross corpus)
+Raw: `honey-world/work/probes/inference-text_*.json`. Command: `text_infer.record_inference`.
+All 8 runs scored; dev_bpb 2.08-2.10; no bpb difference between StepJEPA+LM and LM baseline.
+
+| run | dev_bpb | greedy quality | nucleus quality |
+|---|---|---|---|
+| text_lm_baseline_cross_s7 | 2.0832 | word-loop (`big big bird`), no entities | near-words (`feeliend`), no entities |
+| text_lm_baseline_cross_s11 | 2.0800 | word-fragment loop, no entities | near-words (`pupplayed`), no entities |
+| text_lm_baseline_unpaired_s7 | 2.1045 | word-loop (`something and something`), no entities | near-words (`stay. They lived`), no entities |
+| text_lm_baseline_unpaired_s11 | 2.0931 | word-fragment loop, no entities | name fragments (`colle`), no entities |
+| text_stepjepa_lm_cross_s7 | 2.0910 | word-loop (`big big big boy back`), no entities | near-words (`froggle`), no entities |
+| text_stepjepa_lm_cross_s11 | 2.0817 | word-loop (`sad and said`), no entities | near-words (`flaster`), no entities |
+| text_stepjepa_lm_unpaired_s7 | 2.0762 | word-loop (`big big big big back`), no entities | near-words (`shout`), no entities |
+| text_stepjepa_lm_unpaired_s11 | 2.0869 | word-loop (`big big big box`), no entities | near-words (`cluff`), no entities |
+
+Cue-gap results (from s7 logs): paired cross s7 animal effects +0.053 to +0.160 bits at 48-128B with
+SE 0.011-0.015; StepJEPA+LM cross s7 animal +0.048 to +0.428 at 4-12B (SE 0.019-0.108) but near-zero
+at ≥20B. Pronoun effects are scattered. No paired-vs-unpaired separation at any gap.
+Verdict: StepJEPA does not improve far-gap binding over baseline on text; both are at chance for
+entity continuation.
+
+## 2026-12-14 hexweave-gpu planted runs (4 runs, 98k anchors, paired + unpaired × seeds 7,11)
+Raw: `hexweave-gpu/work/probes/cue-gap-planted-*.json` and `inference-planted-*.json`.
+Cue-gap effects at planted gaps 8/32/48/128/512:
+
+| run | 8B eff | 32B eff | 48B eff | 128B eff | 512B eff |
+|---|---|---|---|---|---|
+| planted-paired-s7 | +0.012 | +0.042 | +0.047 | +0.001 | +0.000 |
+| planted-paired-s11 | +0.020 | +0.023 | +0.032 | +0.000 | +0.000 |
+| planted-unpaired-s7 | +0.003 | +0.001 | -0.003 | -0.000 | -0.000 |
+| planted-unpaired-s11 | +0.001 | -0.002 | -0.004 | -0.000 | -0.000 |
+
+Paired runs show small positive effects at 8-48B (+0.01 to +0.05 bits) that vanish at ≥128B;
+unpaired runs are zero at all gaps. However the paired-unpaired difference at 8-48B is only
++0.01 to +0.05 bits, well within the SE (0.001-0.004), and the planted control (skipgram baseline)
+produced all-zero summaries. Both_right is 0-2/60 across all runs and gaps.
+Inference: greedy collapses to word-loops; nucleus produces near-words; no entity continuation.
+
+Verdict: the planted signal is too weak to detect at 98k anchors. The paired-unpaired difference
+is within measurement noise. No far-gap binding.
+
+## 2026-12-14 hexweave-gpu flower/K arms (7 runs, 60-pair cue-gap)
+Raw: `hexweave-gpu/work/probes/cue-gap60-honey-flower-*.json`.
+Key gap results (animal family, selected gaps):
+
+| run | 4B eff | 6B eff | 48B eff | 80B eff | 128B eff |
+|---|---|---|---|---|---|
+| flower-cross-393k | -0.537 | -0.144 | -0.010 | +0.002 | -0.001 |
+| flower-cross-k1-98k | +0.010 | -0.023 | -0.010 | -0.016 | -0.009 |
+| flower-cross-k4-98k-s7 | +0.079 | +0.853 | +0.140 | -0.170 | +0.145 |
+| flower-cross-k4-98k-s11 | -0.863 | -0.185 | -0.125 | +0.024 | +0.055 |
+| flower-cross-unpaired-393k | -0.331 | -0.090 | -0.002 | -0.011 | -0.006 |
+
+K=4 s7 shows +0.853 at 6B and +0.450 at 12B but s11 reverses both (-0.185, +0.003); not replicated.
+All other runs are within ±0.17 at all gaps. No run produces far-gap (>32B) binding.
+393k paired vs unpaired: no difference at any gap.
+Verdict: flower corpus + K passes do not produce far cue use. Near-range K=4 signal is seed-dependent.
 
 ## 2026-12-13 honey-flower-cross-393k-20261213 (seed 7), checkpoint a000000393216, manual view
 Raw: `hexweave-gpu/work/probes/view/honey-flower-cross-393k-20261213-long-{greedy,nucleus}.json`.
