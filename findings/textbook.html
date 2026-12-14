@@ -282,6 +282,20 @@ f_θ: learned monotone piecewise-linear, odd, f(0) = 0</span>
 </div><aside class="m">honey-world work/runs/arm16_fix_lm_s{7,11}/probe-{id,ood}.json<br>arm17_fix_stepjepa_lm_s{7,11}/probe-{id,ood}.json</aside></div>
 
 <div class="row"><div>
+<p><b>Update, 14 Dec 2026: forcing a second latent step does not give binding; text arms sampled.</b> <span class="tag">implemented</span> <span class="tag">measured</span></p>
+<p><b>Halting floor.</b> Arms 20 (LM head) and 21 (StepJEPA + LM head) use the same configs as arms 16 and 17 with the readout barred from step 1, so halting is at least 2.00 steps on the in-distribution probe. On 128 mirrored pairs per split:</p>
+<ul>
+<li>Arm 20: seed 7 accuracy 45.3% ID / 46.9% OOD, cue effect −0.163 ± 0.236 / −0.185 ± 0.132 bits; seed 11 46.1% / 50.0%, −0.462 ± 0.298 / −0.103 ± 0.202.</li>
+<li>Arm 21: seed 7 46.5% / 50.0%, −0.188 ± 0.235 / −0.156 ± 0.117; seed 11 51.2% / 52.7%, +0.149 ± 0.354 / +0.033 ± 0.187.</li>
+</ul>
+<p>No cue effect exceeds two standard errors on either seed. A model that now takes a second step still does not bind held-out combinations, so the one-step halting of the earlier arms was not the cause of the chance result.</p>
+<p><b>Correction, 14 Dec 2026.</b> The sentence above from 13 Dec, "Text generation from these checkpoints has not been sampled yet", is out of date. Arms 12, 13, 16, 17, 20 and 21 have been sampled: each echoes symbols from its prompt and then repeats tokens; none emits a yes/no answer.</p>
+<p><b>Text arms at 1,000 steps.</b> Eight byte-level runs on the flower-cross corpus (plain next-byte loss, and with the StepJEPA loss; each paired and unpaired; seeds 7 and 11) reach 2.08–2.10 bits per byte on dev. Samples are short word sequences that repeat; no run continues a named character across sentences.</p>
+<p><b>Retracted.</b> Two extra losses tried on 14 Dec (labelled after the SADL and INTACT papers) were not reproductions of those methods and have been removed from the code. One seed of one arm showed a cue effect of +0.554 ± 0.186 bits; the other seed gave +0.067, so it is not evidence.</p>
+<p><b>Planned.</b> Byte-text arms at 40,000 steps and hexweave-gpu flower runs at 786k anchors are queued; no result yet.</p>
+</div><aside class="m">honey-world work/runs/arm20_floor_lm_s{7,11}/report.json<br>arm21_floor_stepjepa_lm_s{7,11}/report.json<br>model.py:22,153-157 (halting floor)<br>EXPERIMENTS-2026-12.md:112-126,211-223<br>INFERENCE-LOG.md:46-62,108-122,191-199</aside></div>
+
+<div class="row"><div>
 <p><b>Update, 13 Dec 2026: a byte-text path now exists.</b> <span class="tag">implemented</span> honey-world can train on the public flower-corpus train text (byte windows, W = 256, dev = last 2% never sampled). Loss L = L_LM + λ·L_J, where the context is the first W−T·K bytes, T = 2 latent steps each regress the EMA encoder state of the next K = 16-byte chunk, and the baseline sets λ = 0. A 300-step CPU smoke reached dev 3.45 bits per byte (unigram floor 4.414, bigram bar 3.31) with all cue effects within 0.02 bits of zero and degenerate samples ("the the the" greedy). That is a pipeline check, not a result. Spec: WORLD-TEXT-SPEC.md; samples: INFERENCE-LOG.md. The eight comparison runs are queued, not run.</p>
 </div><aside class="m">honey_world/text_train.py:text_losses<br>findings/WORLD-TEXT-SPEC.md section 2</aside></div>
 
@@ -364,6 +378,7 @@ L_C = relu(cos(z_a, z_b) − 0.2);   AdamW</span>
 <dt>weight-swap</dt><dd>Owner forecast of swapping learned tile-set transformations across groups. <b>Undefined</b>: no equation, no code. <span class="src">LINEAGE.md:196</span></dd>
 <dt>far lookup / honest signal</dt><dd>Owner principle that accepted signal must reward far lookup. <b>Undefined</b> as a quantity; measured by probes. <span class="src">LINEAGE.md:204</span></dd>
 <dt>step token</dt><dd>honey-world's z + P(z). <span class="src">LINEAGE.md:205</span></dd>
+<dt>halting floor</dt><dd>Smallest latent step index that the answer readout may use; steps before it get zero weight. A floor of 1 is no floor (the original behaviour). <span class="src">honey-world model.py:22,153-157</span></dd>
 <dt>evidence / counter</dt><dd>Per-trit integer that accumulates gradient signs and moves the trit at |e| ≥ θ. <span class="src">ternary.rs:156-195</span></dd>
 <dt>Lexame</dt><dd>Owner's name for a future unified model suite; out of scope until D1–D4 pass. <span class="src">FLOWER-SPEC.md:95-97</span></dd>
 </dl>
