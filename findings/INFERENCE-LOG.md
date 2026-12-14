@@ -77,8 +77,11 @@ Cue-gap effects at planted gaps 8/32/48/128/512:
 
 Paired runs show small positive effects at 8-48B (+0.01 to +0.05 bits) that vanish at ≥128B;
 unpaired runs are zero at all gaps. However the paired-unpaired difference at 8-48B is only
-+0.01 to +0.05 bits, well within the SE (0.001-0.004), and the planted control (skipgram baseline)
-produced all-zero summaries. Both_right is 0-2/60 across all runs and gaps.
++0.01 to +0.05 bits (SE 0.001-0.004), small against a blind prior of about 1 bit. The skipgram
+control (about +0.13 to +0.17 bits) has not been read yet, so no comparison against it is made here.
+Both_right is 0-2/60 across all runs and gaps. **Correction 2026-12-14 (later session):** an earlier version said the difference was
+"within the SE" and that the skipgram control was "all-zero"; both were wrong (the control file was
+parsed with the wrong keys).
 Inference: greedy collapses to word-loops; nucleus produces near-words; no entity continuation.
 
 Verdict: the planted signal is too weak to detect at 98k anchors. The paired-unpaired difference
@@ -135,9 +138,10 @@ Raw: `honey-world/work/runs/<arm>/model.pt`. Command: `python -m honey_world.gen
 |---|---|---|---|
 | arm18_sadl_stepjepa_lm_s7 | `hag is qom. qom -> pun. tom -> zup. Q: hag -> pun?` | `hag hag -> qom qom qom -> hag hag hag hag...` | echoes first binding, loops on `hag`; no answer |
 | arm18_sadl_stepjepa_lm_s11 | `vus is zid. xuj -> zen. zid -> get. Q: vus -> get?` | `vus . . -> zen -> is vus vus . . Q: Q: Q:...` | echoes binding, loops on Q:; no answer |
-| arm19_sadl_intent_stepjepa_lm_s7 | same as arm18 s7 | `hag hag -> qom . Q: -> mog mog mog mog -> pun pun -> -> -> mog ? ?...` | **navigates to correct answer `pun`** mid-output before looping; step-2: `hag -> pun ?` |
+| arm19_sadl_intent_stepjepa_lm_s7 | same as arm18 s7 | `hag hag -> qom . Q: -> mog mog mog mog -> pun pun -> -> -> mog ? ?...` | echoes `pun` (already in the prompt), then loops; no answer |
 | arm19_sadl_intent_stepjepa_lm_s11 | same as arm18 s11 | `vus vus -> zid zid -> -> vus vus is is... fuz fuz... ? ? ?...` | echoes binding, loops; step-2 decode contains `vus -> get` (correct) once |
 
-arm19 s7 is the first honey-world model that produces the correct answer (`pun`) in its generated output.
-The INTACT intent loss appears to shape the latent geometry toward answer-relevant directions, but the
-model still cannot halt and emit a clean answer. Halting collapsed to 1.00 steps in all four runs.
+All four runs echo symbols from the prompt and then loop; none emits a yes/no answer.
+**Correction 2026-12-14 (later session):** an earlier version called this "the first honey-world model that produces the correct answer".
+`pun` and `get` are in the prompts, so this is prompt echo and not evidence of binding or of the
+intent loss shaping the representation. Halting is 1.00 steps in all four runs.

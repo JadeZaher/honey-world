@@ -11,6 +11,8 @@ Updated: 2026-12-14 UTC. Tracks all measured runs across `hexweave`, `hexweave-g
 - **Cross-entity transfer lead (animals only, one seed):** At matched 393k exposure, the 20% mixture vs plain TinyStories gives unseen-animal cue effect `+1.34±0.39` vs `+0.24±0.21` (4 B) and `+1.01±0.29` vs `−0.06±0.18` (6 B), about 2.5–3σ. Pronouns: `+0.47±0.20` vs `+0.34±0.16` at 4 B (no difference), `+0.78±0.33` vs `+0.10±0.12` at 6 B (~2σ). Plain TinyStories' own 393k positives reversed at 1M, so short-gap cells swing by ~±0.3 bits between checkpoints. **Seed 11 fails to replicate** (4 B +1.34→+0.47, 6 B +1.01→−0.57); the mix20 lead is an **exposure effect** (unpaired control matches or beats paired at every gap).
 - **Planted runs (decisive arm):** Paired shows +0.01 to +0.05 bits at 8-48B vs ~0 for unpaired, but within SE. Both_right ≤ 2/60. No far-gap binding. Flower/K arms: K=4 s7 near-range signal not replicated on s11. No run produces binding at ≥48B.
 - **honey-world arms 12-17 + text runs:** All at chance across both seeds. StepJEPA halting collapsed to ~1 step. LM head text runs: dev_bpb 2.08-2.10; no StepJEPA vs baseline difference; no far-gap binding.
+- **StepJEPA First Benchmark (`honey-world`):** On a 256-chain / 8-class synthetic dataset, `ans_loss` hit `0.0000` while disjoint-vocabulary eval caught lexical memorization (`acc=25.8%`). Even so, `stepjepa` halved `|blind|` (`2.945` vs `6.725` baseline) and beat `stepjepa-shuf` on OOD `both_correct` (`3/64` vs `0/64`).
+**Correction 2026-12-14 (later session):** the StepJEPA First Benchmark bullet above was deleted by a bad edit on 2026-12-14 and is restored verbatim.
 
 ## 2. `hexweave-gpu` Experiment Matrix
 
@@ -121,7 +123,7 @@ Arms 14-15 (no LM head): cannot generate; probe-only inference.
 | text_stepjepa_lm_unpaired_s11 | 2.087 | no | yes |
 
 Cue-gap: no paired-vs-unpaired separation at any gap. StepJEPA shows +0.05 to +0.43 at 4-12B on s7
-but zero at ≥20B; this does not replicate on s11. Both_right is 0-10/60 at all gaps. Inference:
+but zero at ≥20B on seed 7. No seed 11 cue-gap was recorded, so seed 11 is unmeasured. Both_right is 0-10/60 at all gaps. Inference:
 greedy word-loops; nucleus near-words; no entity continuation in any run.
 Verdict: StepJEPA does not improve far-gap binding over baseline on byte-level text.
 
@@ -170,19 +172,25 @@ intent directions per step, ensuring the representation is isomorphic between tr
 |---|---|---|---|---|
 | 18 SADL | 7 | 0.232 / 0.459 / 0.171 / 0 | 52.3% / 32/128 / +0.044±0.247 / 2.71 | 48.0% / 24/128 / -0.250±0.167 / 1.92 |
 | 18 SADL | 11 | 0.123 / 0.417 / 0.102 / 0 | 48.0% / 31/128 / -0.110±0.286 / 2.23 | 49.6% / 26/128 / +0.033±0.151 / 1.50 |
-| 19 SADL+INTACT | 7 | 0.345 / 0.449 / 0.133 / 0.067 | 48.0% / 24/128 / -0.168±0.261 / 2.79 | **58.6%** / **40/128** / **+0.554±0.186** / 2.26 |
+| 19 SADL+INTACT | 7 | 0.345 / 0.449 / 0.133 / 0.067 | 48.0% / 24/128 / -0.168±0.261 / 2.79 | 58.6% / 40/128 / +0.554±0.186 / 2.26 |
 | 19 SADL+INTACT | 11 | 0.285 / 0.428 / 0.110 / 0.056 | 48.0% / 24/128 / -0.211±0.211 / 2.35 | 48.4% / 22/128 / +0.067±0.198 / 2.13 |
 
 ### Inference (arm18 s7, arm19 s7+s11)
 - arm18 s7: `hag -> qom qom qom -> hag hag hag...` — echoes first binding, loops.
-- arm19 s7: `hag -> qom . Q: -> mog mog mog mog -> pun pun -> -> -> mog ? ?` — navigates to correct
-  answer `pun` in the middle of the output before looping. Step-2 decode: `hag -> pun ?`.
+- arm19 s7: `hag -> qom . Q: -> mog mog mog mog -> pun pun -> -> -> mog ? ?` — echoes `pun`, which is
+  already in the prompt, then loops. This is prompt echo, not evidence of binding.
 - arm19 s11: step-2 decode contains `vus -> get` (correct) once; generated text loops after.
 
 ### Verdict
-arm19 s7 OOD result (58.6% acc, 40/128 both, +0.554 bits) is the first above-chance signal in any
-honey-world arm. However, **seed 11 fails to replicate** (48.4%, 22/128, +0.067 bits). Halting still
-collapsed to 1.00 steps in all arms. The INTACT intent loss reduces the OOD blind prior (2.26 vs 1.92
-for SADL-only), suggesting it shapes the representation geometry, but the effect is seed-dependent.
-SADL does not prevent halting collapse on its own. Next: halting floor (min_steps = hops) + stronger
-intent signal before judging SADL+INTACT on depth.
+No arm shows a binding effect. Arm 19 seed 7 OOD (+0.554 ± 0.186 bits) is one positive cell of eight
+across the four runs; seed 11 gives +0.067 on the same split, and both ID effects are negative.
+The seed spread (about 0.49 bits) is as large as the effect, so it fails the two-seed evidence bar.
+Halting is 1.00 steps in every arm, 12 through 19.
+**Correction 2026-12-14 (later session):**
+- An earlier version of this section called the arm 19 seed 7 cell "the first above-chance signal".
+  It is not established; see above.
+- The two losses are not reproductions of the papers. The "supply" term's excitation, transmission
+  and demand are the author's guesses from a summary, and demand and supply are nearly the same
+  quantity. The "intent" term has no action to predict and largely repeats the StepJEPA cosine loss.
+- Arms 18 and 19 both add the supply term, so no run isolates the intent term; arm 17 is the
+  closest comparison, not a matched control.
