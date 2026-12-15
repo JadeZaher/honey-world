@@ -1,0 +1,12 @@
+{
+  "place_country": {
+    "cues": {"Paris": "France", "Rome": "Italy", "Oslo": "Norway", "Cairo": "Egypt", "Lima": "Peru", "Delhi": "India"},
+    "cue_templates": ["They planned a trip to {cue}.", "The postcard came from {cue}."],
+    "decision_templates": ["The passport was stamped for {answer}.", "Everyone spoke the language of {answer}."]
+  },
+  "instrument_sound": {
+    "cues": {"piano": "keys", "violin": "strings", "drum": "sticks", "flute": "breath"},
+    "cue_templates": ["The {cue} leaned in the corner.", "She carried a {cue}."],
+    "decision_templates": ["It made music with its {answer}.", "The sound came from its {answer}."]
+  }
+}
