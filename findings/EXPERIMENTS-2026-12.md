@@ -280,3 +280,41 @@ a big box on the table. He wanted to play with it, but he was too sm".
 owner from the wrong directory and all three launches failed with "No module named scripts.core_owner"; the same
 wrong root also made it ignore `wait_for_lock`. No core run started. Restarted at 17:20 from a copy at
 `work/queues/` (log `work/queues/queue.log`); the first run is training. No result yet.
+
+## 2026-12-15: bounded story and Wikipedia runs, 786k flower runs, and the tiled-core ladder
+**Story and Wikipedia text models, 40,000 steps, plain next-byte loss, under the 3.5 GiB cap.** Raw: `work/runs/text40k_lm_{stories,wiki}_s{7,11}`.
+- Stories: dev bits per byte 1.061 / 1.064 (seeds 7 / 11); peak commit 2.77 GiB; 27 minutes each.
+- Wikipedia (WikiText train split, 10.3 MB): 1.782 / 1.763. Greedy continuation of a short encyclopaedia prompt is
+  coherent ("... also known as the \" <unk> \" , and the \" <unk> \" . The south wall was a section of the church.").
+- **Free-running text breaks down as the context fills.** Story model, seed 7, prompt plus a repeated filler sentence:
+  141 bytes of context gives a coherent continuation; 291 bytes or more (the model sees the last 256) gives gibberish
+  that then repeats ("Frorore fofiroly strearchaboplaned athisftiesin animonaled"). The Wikipedia model shows the same:
+  clean from a 61-byte prompt, gibberish from a 304-byte one. Held-out loss on full 256-byte windows stays low, so the
+  model predicts real text at every position but cannot continue its own text near the end of its window. Every sample
+  in the brief is at most 200 bytes for this reason. Cause not established; the 256-byte window is the first suspect.
+- Not measured: held-out loss by position; runs with a longer window.
+
+**hexweave-gpu flower corpus at 786k anchors (pinned binary, about 6.4 GPU-hours each).** Raw: `hexweave-gpu/work/core-runs/honey-flower-cross-*786k*`, probes `work/probes/cue-gap60-*786k*`, `inference-*786k*`.
+
+| run | dev bits per byte | pronoun cue effect 6 / 48 / 128 B | animal cue effect 6 B |
+|---|---:|---|---|
+| paired s7 | 1.825 | +0.07 / +0.01 / +0.00 | +0.23 |
+| paired s11 | 1.801 | +0.05 / +0.01 / +0.00 | +0.29 |
+| unpaired s7 (control) | 1.817 | -0.17 / -0.03 / -0.00 | -0.33 |
+| paired 393k s7 (earlier) | 1.971 | not re-run | |
+
+Held-out loss improved with the doubled training; the cue effect did not move. Greedy text is still short story
+fragments that repeat ("there was a little giant named Spot. The looked at the giant and said, and the giant and said,").
+
+**Tiled-core scale ladder (`honey_world.tiles`), 300 steps, two tiles resident, one seed.** Raw: `work/runs/tiles-ladder-k*-s7`.
+
+| tiles | parameters | peak tiles resident | peak commit | 300 steps | dev bits per byte |
+|---:|---:|---:|---:|---:|---:|
+| 5 | 5.0 M | 2 | 2.60 GiB | 150 s | 3.91 |
+| 21 | 20.7 M | 2 | 2.71 GiB | 590 s | 3.92 |
+| 70 | 68.9 M | 2 | 3.25 GiB | 1,520 s | 3.97 |
+
+Memory stays flat up to 21 million parameters and rises by about 0.5 GiB at 69 million. Time per step grows with the
+number of tiles, because each tile a step visits is read from disk and written back when only two are resident. At
+300 steps none of these models has learned anything (all output one repeated letter); the ladder measures memory and
+time only. Not measured: more than two tiles resident, longer training, flower training on the tiled core.
