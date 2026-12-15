@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Text generation brief, 14 December 2026</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mist:light-dark(#eafaf2,#0e2419);--g:#00a862;--soft:light-dark(#5b6360,#9db3a7);--line:light-dark(#d9e6df,#1f3a2c);--warn:#e2483d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",sans-serif;line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px);font-weight:700}h2{font-size:clamp(24px,3vw,34px);font-weight:700}h3{font-size:19px;font-weight:500}
+p,li{max-width:70ch}.soft{color:var(--soft)}
+.hero{background:var(--g);color:#04170d}.hero .soft{color:#0b3a22}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px;align-items:start}
+.mist{background:var(--mist)}
+svg{max-width:100%;height:auto;display:block}
+figure{margin:0}figcaption{font-size:14px;color:var(--soft);margin-top:8px;max-width:70ch}
+.figs{display:flex;flex-wrap:wrap;gap:12px 40px;margin:18px 0 0;padding:0;list-style:none}
+.figs b{display:block;font:700 clamp(28px,4vw,40px)/1 "Space Grotesk",sans-serif}
+.bars{display:grid;gap:6px;margin-top:10px}
+.row{display:grid;grid-template-columns:4.5em minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;font-size:14px}
+.row span.b{height:14px;background:var(--g);border-radius:2px;display:block}
+.row span.n{height:14px;background:var(--warn);border-radius:2px;display:block;opacity:.8}
+.row .c{display:flex;align-items:center;gap:6px}
+.hdr{font-weight:600;color:var(--soft)}
+code{font-size:14px;background:var(--mist);padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+.steps{counter-reset:s;display:grid;gap:14px;padding:0;list-style:none}
+.steps li{border-left:3px solid var(--g);padding-left:14px}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:10px;background:var(--mist);margin-left:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+
+.sample{background:var(--mist);border-left:3px solid var(--g);padding:10px 14px;white-space:pre-wrap;max-width:70ch;font-size:15px}
+.ok{color:var(--g);font-weight:600}</style></head><body>
+
+<section class="band hero"><div class="in grid">
+<div>
+<h1>Small models now write whole story passages; none of them binds a cue to its referent</h1>
+<p class="soft">Brief of 14 December 2026. Honey-world byte-text models trained for 40,000 steps, hexweave-gpu flower runs, and what is still queued.</p>
+</div><div>
+<ul class="figs">
+<li><b>2.08 → 1.06</b><span class="soft">bits per byte, 1,000 → 40,000 steps</span></li>
+<li><b>6 / 6</b><span class="soft">text runs finished, all writing story sentences</span></li>
+<li><b>0 of 3</b><span class="soft">786k hexweave-gpu runs finished; 1 training, 2 queued</span></li>
+</ul></div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>What changed today</h2>
+<p>The text models in honey-world had only ever been trained for 1,000 steps, about one minute on the GPU, and wrote
+word fragments that repeat. At 40,000 steps they write grammatical story sentences and keep a named character across
+several sentences. Each run below took 66 minutes with two runs sharing the GPU.</p>
+<p>The same training length does <b>not</b> make the model use a cue correctly. The cue-gap test is unchanged whether
+names and pronouns are paired in the training text or not, so the gain comes from seeing more text.</p>
+</div></section>
+
+<section class="band mist"><div class="in">
+<h2>Inference samples, 40,000 steps, greedy continuation</h2>
+<p class="soft">Verbatim. The models repeat phrases, fall back on a few stock situations (a big tree, being too small), and do not reach an ending.</p>
+<h3>Plain model, paired text, seed 7</h3><p class='soft'>Prompt: <code>Once upon a time</code></p><p class='sample'>, there was a little boy named Tim. Tim loved to play with his toy cars. One day, he saw a big tree with a hole in it. Tim wanted to climb the tree, but he was too small.
+Tim saw a big tree with a hol</p>
+<h3>Plain model, paired text, seed 7</h3><p class='soft'>Prompt: <code>The sun was</code></p><p class='sample'> shining, and the birds were singing. The birds were singing a happy song. They all had a great time together. The birds were happy and they all played together.Once upon a time, there was a little b</p>
+<h3>Plain model, unpaired text (control), seed 7</h3><p class='soft'>Prompt: <code>Once upon a time</code></p><p class='sample'>, there was a little boy named Tim. Tim loved to play with his toy cars. One day, he saw a big box in the park. He wanted to see what was inside.
+Tim took the box outside to see what was inside. He to</p>
+<h3>Plain model, unpaired text (control), seed 7</h3><p class='soft'>Prompt: <code>The sun was</code></p><p class='sample'> shining, and the birds were singing. The birds were singing and sang a song. The birds were singing and sang a song. The birds were singing and sang a song.
+The birds were singing and sang a song. Th</p>
+<h3>StepJEPA + plain model, paired text, seed 7</h3><p class='soft'>Prompt: <code>Once upon a time</code></p><p class='sample'>, there was a little boy named Tim. Tim loved to play with his toy cars. He would run and jump and catch the cars. One day, Tim saw a big box on the table. He wanted to play with it, but he was too sm</p>
+<h3>StepJEPA + plain model, paired text, seed 7</h3><p class='soft'>Prompt: <code>The sun was</code></p><p class='sample'> shining, and the birds were singing. The birds were happy to see the sun shine.
+The birds were so happy to see the sun shine. They all played together and had a fun day. The sun was shining, and the </p>
+
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Results: six text runs at 40,000 steps</h2>
+<p class="soft">Seed 7 / seed 11. Cue-gap: 60 pairs per cell; effect in bits, at two gaps between the cue and the decided word. "Both right" counts pairs where both twins are scored correctly.</p>
+<div class="scroll"><table>
+<tr><th>Arm</th><th>Dev bits per byte</th><th>Pronoun effect, 48 / 128 bytes (s7)</th><th>(s11)</th><th>Both right at 48 bytes</th><th>Animal effect, 48 / 128 bytes (s7)</th><th>(s11)</th></tr>
+<tr><td>Plain model, paired text</td><td>1.063 / 1.062</td><td>+1.89 / +1.29</td><td>+1.48 / +0.50</td><td>26 / 28</td><td>+0.75 / +0.32</td><td>+1.03 / +0.66</td></tr>
+<tr><td>Plain model, unpaired text (control)</td><td>1.069 / 1.068</td><td>+1.93 / +1.23</td><td>+1.85 / +1.06</td><td>23 / 29</td><td>+0.74 / +0.47</td><td>+0.53 / +0.37</td></tr>
+<tr><td>StepJEPA + plain model, paired text</td><td>1.062 / 1.069</td><td>+0.92 / +0.58</td><td>+2.77 / +2.19</td><td>17 / 24</td><td>+0.78 / +0.44</td><td>+1.10 / +0.50</td></tr>
+</table></div>
+<h3>Readings</h3>
+<ul>
+<li><b>Text quality:</b> dev loss is the same in all three arms (1.06-1.07 bits per byte), against 2.08 at 1,000 steps.</li>
+<li><b>Pairing does not matter:</b> the unpaired control gives +1.93 / +1.23 bits on seed 7 against +1.89 / +1.29 for the paired run.</li>
+<li><b>StepJEPA adds nothing consistent:</b> its two seeds disagree in direction against the plain model (lower at 48 bytes on seed 7, higher on seed 11).</li>
+<li><b>Animals are weaker than pronouns:</b> the animal cue effect is between +0.5 and +1.1 bits at 48 bytes.</li>
+</ul>
+</div></section>
+
+<section class="band mist"><div class="in">
+<h2>For comparison: earlier models</h2>
+<h3>hexweave-gpu, flower corpus, 393k anchors, 3.2 GPU-hours</h3>
+<p>Dev loss 1.97 bits per byte. It writes short story sentences that repeat within about 200 bytes.</p>
+<p class="sample">, there was a little girl named Lily. The little girl named Lily was very happy and said, � The little girl was very happy. The little girl was very happy and said, � They loved to play with his toy</p>
+<h3>hexweave-gpu planted models, 98k anchors</h3>
+<p>These emit runs of single letters, not words.</p>
+<h3>honey-world at 1,000 steps</h3>
+<p>Dev loss 2.08 bits per byte; short word sequences that repeat (see the start of this brief for the 40,000-step difference).</p>
+<h3>honey-world symbol arms 12-21</h3>
+<p>These are symbol-binding tasks, not text models. Every one is at chance on two seeds, including arms 20 and 21, which were forced to use a second reasoning step.</p>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Queue</h2>
+<p>One hexweave-gpu run at a time, about 6.4 GPU-hours each by the timing of the 393k runs (3.2 hours). The first attempt at 13:53 launched nothing and the runs were restarted at 17:20, which cost about 3.5 hours.</p>
+<div class="scroll"><table><tr><th>Status</th><th>Run</th></tr><tr><td><b>training</b></td><td><code>honey-flower-cross-786k-s7-20261214</code></td></tr>
+<tr><td>queued</td><td><code>honey-flower-cross-unpaired-786k-s7-20261214</code></td></tr>
+<tr><td>queued</td><td><code>honey-flower-cross-786k-s11-20261214</code></td></tr>
+</table></div>
+<p class="soft">Remaining: the runs marked training or queued above, then an automatic inference check on each. Nothing else is queued.
+Stop with a file named <code>STOP</code> in <code>hexweave-gpu/work/queues/</code>.</p>
+</div></section>
+
+<section class="band mist"><div class="in">
+<h2>Limits of what is shown</h2>
+<ul>
+<li><b>Not compared across repos:</b> the 1.06 and 1.97 bits per byte come from different models; I have not checked that both are scored on the same text.</li>
+<li><b>Not published:</b> the public textbook has not been republished with today's results.</li>
+<li><b>Not reviewed:</b> today's six text runs and the queue have not had an independent review; the halting-floor code and the earlier record have.</li>
+<li><b>Geometry conjecture:</b> recorded as speculative. The spread of the model's internal representation rose with training, but it is the same for paired and unpaired runs, so it does not explain the cue effect.</li>
+</ul>
+<p class="soft">Sources: honey-world/findings/EXPERIMENTS-2026-12.md, INFERENCE-LOG.md, work/runs/text40k_*/report.json. Last queue line: <code>2026-12-14T14:00:15 step4 inference finished</code>.</p>
+</div></section>
+</body></html>
