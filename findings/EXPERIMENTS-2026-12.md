@@ -247,3 +247,36 @@ does not test it, because two training times cannot separate cause from accompan
 every gap on both seeds, but the unpaired 40,000-step control has not been run, so the rise may be an exposure effect
 (section 2, `honey-mix20-unpaired-393k`). The dev bpb is not compared with hexweave-gpu runs: the dev text and scorer
 have not been checked to match. The StepJEPA + LM arm at 40,000 steps was still training when this was written.
+
+## 2026-12-14 text arms at 40,000 steps: all six runs, and the unpaired control
+Raw: `work/runs/text40k_*/report.json`; geometry `work/probes/text_geometry.txt`. Plain next-byte loss unless named.
+60 pairs per cell; "both" = both twins right at 48 B.
+
+| run | seeds | dev bpb | pronoun 4 B | pronoun 48 B | pronoun 128 B | animal 48 B | excitation | effective rank |
+|---|---|---:|---|---|---|---|---:|---:|
+| LM, paired | 7 / 11 | 1.063 / 1.062 | +2.17 / +1.78 | +1.89±0.18 / +1.48±0.18 | +1.29±0.16 / +0.50±0.11 | +0.75 / +1.03 | 0.54 / 0.53 | 67 / 61 |
+| LM, unpaired (control) | 7 / 11 | 1.069 / 1.068 | +3.07 / +2.82 | +1.93±0.16 / +1.85±0.17 | +1.23±0.12 / +1.06±0.13 | +0.74 / +0.53 | 0.53 / 0.52 | 63 / 59 |
+| StepJEPA + LM, paired | 7 / 11 | 1.062 / 1.069 | +3.48 / +2.94 | +0.92±0.13 / +2.77±0.23 | +0.58±0.09 / +2.19±0.24 | +0.78 / +1.10 | 0.43 / 0.43 | 64 / 67 |
+
+**Text.** All six runs write coherent story sentences that keep a named character across sentences, of the same
+kind as the samples in the previous section. Verbatim, StepJEPA s7, prompt "Once upon a time": ", there was a
+little boy named Tim. Tim loved to play with his toy cars. He would run and jump and catch the cars. One day, Tim saw
+a big box on the table. He wanted to play with it, but he was too sm".
+
+**Verdicts.**
+- **The pronoun cue effect is an exposure effect, not name-pronoun pairing.** The unpaired control at 48 B gives
+  +1.93 and +1.85 bits against the paired runs' +1.89 and +1.48. At 128 B the control gives +1.23 and +1.06
+  against +1.29 and +0.50. This repeats the 2026-12-12 result for `honey-mix20-unpaired-393k` at a longer run.
+- **StepJEPA gives no consistent gain over the plain model.** Dev bits per byte are the same. At 48 B the StepJEPA
+  arm is lower on seed 7 (+0.92 against +1.89) and higher on seed 11 (+2.77 against +1.48); the two seeds disagree
+  in direction, so there is no effect to claim.
+- **Geometry.** The excitation score rises from about 0.26 to 0.53 with training, is the same for the paired and
+  unpaired plain models, and is lower in the StepJEPA runs (0.43) while their effective rank is the same. The cue
+  effect is equal for paired and unpaired runs with equal geometry, so this comparison gives no support to geometry
+  explaining expression.
+
+**hexweave-gpu 786k arms.** The first attempt on 2026-12-14 at 13:53-14:00 launched nothing: the tracked
+`scripts/honey_queue.py` resolves its repo root two levels up from the script, so run from `scripts/` it started the
+owner from the wrong directory and all three launches failed with "No module named scripts.core_owner"; the same
+wrong root also made it ignore `wait_for_lock`. No core run started. Restarted at 17:20 from a copy at
+`work/queues/` (log `work/queues/queue.log`); the first run is training. No result yet.
