@@ -155,8 +155,8 @@ def main() -> None:
     """Entry point: python -m honey_world.bounded --config <json or glob> [...]"""
     p = argparse.ArgumentParser(description="Run text configs under a memory cap and wall limit, one at a time.")
     p.add_argument("--config", nargs="+", required=True)
-    p.add_argument("--max-memory-mib", type=int, default=4096)  # a CUDA training process needs about 2.8 GiB before it trains
-    p.add_argument("--min-available-gb", type=float, default=4.0)
+    p.add_argument("--max-memory-mib", type=int, default=3584)  # measured peak of a 40k-step text run is 2.77 GiB
+    p.add_argument("--min-available-gb", type=float, default=2.0)
     p.add_argument("--min-free-vram-gb", type=float, default=1.0)
     p.add_argument("--wall-seconds", type=int, default=14400)
     p.add_argument("--threads", type=int, default=4)

@@ -15,10 +15,10 @@
 
 ## Bounded runs (`src/honey_world/bounded.py`)
 
-Each run is started as a child of a Windows job object whose commit limit is the memory cap (default 4 GiB; a CUDA
+Each run is started as a child of a Windows job object whose commit limit is the memory cap (default 3.5 GiB; a CUDA
 training process commits about 2.8 GiB before it trains). A process that passes the cap fails on its own allocation.
 Each run also has a wall limit (default 4 hours) and uses at most 4 CPU threads. A run is refused, and
-`bounded-refused.json` is written, unless free physical memory covers the cap plus a 4 GiB floor and the CUDA device
+`bounded-refused.json` is written, unless free physical memory covers the cap plus a 2 GiB floor and the CUDA device
 has 1 GiB free. A run with a `bounded-start.json` but no `bounded-end.json` is refused as still running; delete the
 start file to rerun an interrupted run. `work/runs/STOP` stops the queue before the next run and ends the current
 one within 5 seconds. Per-run records are `bounded-start.json` and `bounded-end.json` (exit code, elapsed time, peak
