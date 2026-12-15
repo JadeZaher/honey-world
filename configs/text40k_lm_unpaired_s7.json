@@ -1,0 +1,33 @@
+{
+  "name": "text40k_lm_unpaired_s7",
+  "model": {
+    "vocab_size": 257,
+    "d_model": 256,
+    "n_heads": 4,
+    "n_layers": 6,
+    "max_seq_len": 256,
+    "ema_decay": 0.99,
+    "lm_head": true
+  },
+  "task": {},
+  "train": {
+    "steps": 40000,
+    "batch_size": 16,
+    "lr": 0.0006,
+    "weight_decay": 0.01,
+    "jepa_weight": 0.0,
+    "lm_weight": 1.0,
+    "shuffle_control": false,
+    "save": true,
+    "device": "cpu",
+    "seed": 7
+  },
+  "text": {
+    "path": "C:\\Users\\atooz\\Programming\\hexweave-gpu\\work\\corpora\\flower-cross-unpaired\\train.txt",
+    "window": 256,
+    "chunk": 16,
+    "rollout_steps": 2,
+    "probe_pairs": 60,
+    "max_new": 200
+  }
+}
