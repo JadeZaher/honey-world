@@ -23,3 +23,14 @@ has 1 GiB free. A run with a `bounded-start.json` but no `bounded-end.json` is r
 start file to rerun an interrupted run. `work/runs/STOP` stops the queue before the next run and ends the current
 one within 5 seconds. Per-run records are `bounded-start.json` and `bounded-end.json` (exit code, elapsed time, peak
 commit) in the run dir. Runs with a `report.json` are skipped, so the command can be relaunched.
+
+## Flower pipeline (`src/honey_world/flowers.py`)
+
+`python -m honey_world.flowers --name X [--train]` builds a flower corpus under `work/corpora/X` with the sibling
+`hexweave-gpu` builder (`scripts/honey_flower_corpus.py`, run with that repo as its working directory), writes one text
+config per seed (`configs/X_s<seed>.json`) and, with `--train`, runs them through `honey_world.bounded`. Options cover the
+training size (`--train-bytes`), the density of cue episodes (`--cue-share`), the text sources (`--source`), the control
+corpus (`--unpaired`) and the loss (`--jepa-weight 0` or `0.5`). An existing corpus folder is reused, not rebuilt; use a
+new name to rebuild. The four flower families are defined in the sibling repo's `honey_flower_families.py`; this pipeline
+adds no families. Reading the sibling's story and mixed-Wikipedia training files through the builder is covered by the
+2026-12-13 and 2026-12-14 owner exceptions; held-out files are copied unread.
