@@ -53,3 +53,20 @@ def test_admission_refuses_and_finished_runs_are_skipped(tmp_path) -> None:
     run_dir.mkdir()
     (run_dir / "report.json").write_text("{}", encoding="utf-8")
     assert bounded.run_bounded(tmp_path / "c.json", {"name": "done"}, args(), tmp_path) is None
+
+
+def test_child_starts_suspended_inside_the_job(tmp_path) -> None:
+    """The real start path: the child is created, placed in the job, then resumed, and its log files are closed afterwards."""
+    job = bounded.Job(512 * bounded.MIB)
+    try:
+        process, logs = bounded.start_in_job(job, [sys.executable, "-c", SLEEP], None, tmp_path)
+        assert bounded.wait_bounded(process, 1, tmp_path / "STOP") == "wall limit"
+        process.wait()  # the killed child must be gone before its log files can be removed
+        assert process.returncode != 0
+    finally:
+        for log in logs:
+            log.close()
+        job.close()
+    for name in ("stdout.log", "stderr.log"):
+        (tmp_path / name).unlink()  # fails on Windows while a handle is still open
+
