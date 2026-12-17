@@ -243,3 +243,12 @@ Cleared the 275 s / ~17-step CUDA OOM that killed the original Pi 1B run (`tiles
 | run | dev_bpb @ 15 | dev_bpb @ 30 | s/step (16–30) | peak MiB | pages R/W | sample | verdict |
 |---|---:|---:|---:|---:|---|---|---|
 | tiles-1b-k1017-v2-probe-s7 | 7.8231 | 7.2272 | 14.95 | 2380 | 8390 / 4531 | skipped (`--sample-bytes 0` for 30-step memory probe) | PASS: 1.0B params at batch 64 inside 2.32 GiB peak commit (1.2 GiB headroom under 3.5 GiB cap) |
+
+## 2026-12-17 honey-world tiled core 1,500-step matched sequential study (`tiles-epi-1500-{baseline,stepjepa}-s7`, 8 tiles, 2 resident, batch 32, `--sequential`, TinyStories)
+Raw: `honey-world/work/runs/tiles-epi-1500-{baseline,stepjepa}-s7/report.json`.
+Both arms beat the 3.313 byte-bigram floor under `honey_world.bounded` (`<= 2,773 MiB` peak) and converge within `0.0025 bpb` on strided `dev_bpb` (`3.1829` vs `3.1854`).
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | dev_bpb @ 1500 | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
+|---|---:|---:|---:|---:|---:|---|---|---|
+| tiles-epi-1500-baseline-s7 | 3.4566 | 3.2397 | 3.1829 | 0.803 | 2773 | `Once upon a time` | ` time the the the the the the the the day, the the the the the the the the the the the the the the the the the the the the the the the the the the the the the t` | beats 3.313 bigram floor; greedy loops on ` the` |
+| tiles-epi-1500-stepjepa-s7 | 3.4599 | 3.2525 | 3.1854 | 0.956 | 2738 | `Once upon a time` | `, the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the th` | matches baseline within 0.0025 bpb on strided dev; needs sequential dev continuation probe |
