@@ -43,14 +43,33 @@ class Tile(nn.Module):
         with torch.no_grad():
             self.norm.weight.fill_(1.0)
 
-    def forward(self, x: torch.Tensor, ctx: torch.Tensor, seq: torch.Tensor, pos: torch.Tensor, ctx_seq: torch.Tensor, width: int) -> torch.Tensor:
-        """`x` [n, D] inputs of visited positions; `ctx` [m, D] all context rows; `seq`/`pos` of each
+    def forward(self, x: torch.Tensor, ctx: torch.Tensor, seq: torch.Tensor, pos: torch.Tensor, ctx_seq: torch.Tensor, width: int,
+                pheromone: torch.Tensor | None = None) -> torch.Tensor:
+        """`x` [n, D] inputs of visited positions; `ctx` [B*T, D] all context rows; `seq`/`pos` of each
         visited position; `ctx_seq` of each context row and `width` rows per sequence. A position attends
-        to rows of its own sequence at or before it."""
-        ctx_pos = torch.arange(width, device=x.device).repeat(ctx_seq.size(0) // width)
-        allowed = (seq.unsqueeze(1) == ctx_seq.unsqueeze(0)) & (ctx_pos.unsqueeze(0) <= pos.unsqueeze(1))  # [n, m]
-        scores = (self.q(x) @ self.k(ctx).T) * x.size(-1) ** -0.5
-        attended = (scores.masked_fill(~allowed, float("-inf")).softmax(dim=-1) @ self.v(ctx))
+        only to rows of its own sequence at or before it (O(n*T) memory, linear in batch size B).
+        Optional `pheromone` [D] is prepended as a virtual stigmergic context token."""
+        d = x.size(-1)
+        b = ctx.size(0) // width
+        ctx_3d = ctx.view(b, width, d)  # [B, T, D]
+        k_all = self.k(ctx_3d)          # [B, T, D]
+        v_all = self.v(ctx_3d)          # [B, T, D]
+        q_x = self.q(x)                 # [n, D]
+        k_seq = k_all[seq]              # [n, T, D]
+        v_seq = v_all[seq]              # [n, T, D]
+        t_idx = torch.arange(width, device=x.device).unsqueeze(0)  # [1, T]
+        allowed = t_idx <= pos.unsqueeze(1)                        # [n, T]
+        scores = torch.bmm(q_x.unsqueeze(1), k_seq.transpose(1, 2)).squeeze(1) * (d ** -0.5)  # [n, T]
+        scores = scores.masked_fill(~allowed, float("-inf"))
+        if pheromone is not None:
+            p_row = pheromone.view(1, 1, d)
+            k_p = self.k(p_row).expand(x.size(0), 1, d)
+            v_p = self.v(p_row).expand(x.size(0), 1, d)
+            p_score = torch.bmm(q_x.unsqueeze(1), k_p.transpose(1, 2)).squeeze(1) * (d ** -0.5)  # [n, 1]
+            scores = torch.cat([p_score, scores], dim=-1)          # [n, T+1]
+            v_seq = torch.cat([v_p, v_seq], dim=1)                 # [n, T+1, D]
+        weights = scores.softmax(dim=-1)
+        attended = torch.bmm(weights.unsqueeze(1), v_seq).squeeze(1)  # [n, D]
         h = self.norm(x + attended)
         return attended + self.w_down(F.silu(self.w_gate(h)) * self.w_up(h))
 
@@ -68,9 +87,13 @@ class Core(nn.Module):
         nn.init.normal_(self.emb.weight, std=0.02)
         nn.init.normal_(self.router.weight, std=0.02)
 
-    def routes(self, ctx: torch.Tensor) -> torch.Tensor:
-        """Top-visit tile ids per position [B, T, visits]; the router reads only the shared embedding."""
-        return self.router(ctx).topk(min(self.cfg.visits, self.cfg.n_tiles), dim=-1).indices
+    def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None) -> torch.Tensor:
+        """Top-visit tile ids per position [B, T, visits]; the router reads only the shared embedding
+        plus an optional stigmergic pheromone affinity bias."""
+        logits = self.router(ctx)
+        if route_bias is not None:
+            logits = logits + route_bias
+        return logits.topk(min(self.cfg.visits, self.cfg.n_tiles), dim=-1).indices
 
     def logits(self, h: torch.Tensor) -> torch.Tensor:
         """Tied output head; 1/sqrt(d) keeps initial logits O(1)."""

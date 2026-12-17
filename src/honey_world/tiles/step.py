@@ -8,6 +8,7 @@ import torch.nn.functional as F
 
 from .model import Core, TilesConfig, batch_grid
 from .pager import PageStore, ResidentCache, adam_step, fresh_state, tile_parameters
+from .pheromone import PheromoneConfig, PheromoneField
 
 
 def visit_positions(routes: torch.Tensor, tile: int) -> torch.Tensor:
@@ -19,9 +20,10 @@ class TiledModel:
     """A core plus tiles held by a resident cache; `step` never holds more than the cache's capacity of tiles."""
 
     def __init__(self, cfg: TilesConfig, core: Core, cache: ResidentCache, lr: float = 1e-3, weight_decay: float = 0.01,
-                 router_balance: float = 0.02) -> None:
+                 router_balance: float = 0.02, pheromone: PheromoneField | None = None) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
+        self.pheromone = pheromone
         self.core_adam = fresh_state()
         self.core_adam["names"] = ["emb", "router", "norm"]
 
@@ -32,10 +34,11 @@ class TiledModel:
     def step(self, tokens: torch.Tensor) -> dict:
         """One next-byte step on a [B, T] batch; tiles are visited one at a time, so only the cache is resident."""
         ctx = self.core.emb(tokens)
-        routes = self.core.routes(ctx.detach())
+        bias = self.pheromone.route_affinity(ctx.detach()) if self.pheromone is not None else None
+        routes = self.core.routes(ctx.detach(), route_bias=bias)
         seq, pos = batch_grid(tokens)
         tiles = torch.unique(routes).tolist()
-        tile_sum = sum_tiles(self, ctx, tokens)
+        tile_sum = sum_tiles(self, ctx, tokens, routes=routes)
         tile_sum = tile_sum.detach().requires_grad_(True)
         logits = self.core.logits((ctx.reshape(-1, ctx.size(-1)) + tile_sum).reshape(*tokens.shape, -1))
         loss = self.core.loss(logits, tokens)
@@ -50,12 +53,17 @@ class TiledModel:
             x, flat, s, p, all_seq, width = self._tile_inputs(ctx, index, seq, pos)
             resident = self.cache.get(tile)
             x = x.detach().requires_grad_()  # a separate leaf: the context gradient must not include the input's own path
-            out = resident(x, flat, s, p, all_seq, width)
+            p_vec = self.pheromone.tile_context(tile, x.device) if self.pheromone is not None else None
+            out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec)
             *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=g_tile[index])
             adam_step(tile_parameters(resident), gradients, self.cache.adam[tile], self.lr, self.weight_decay)
+            if self.pheromone is not None:
+                self.pheromone.deposit(tile, out)
             emb_grad.index_add_(0, index, g_x)
             emb_grad += g_ctx
             self.cache.mark_dirty(tile)
+        if self.pheromone is not None:
+            self.pheromone.evaporate()
         emb_total = core_grads[0] + torch.zeros_like(self.core.emb.weight).index_add(0, tokens.reshape(-1), emb_grad)
         adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, self.lr, self.weight_decay)
         return {"loss": float(loss.detach()), "tiles": len(tiles)}
@@ -93,16 +101,19 @@ def load(root: Path, capacity: int = 1 << 30) -> TiledModel:
 
 
 
-def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor) -> torch.Tensor:
+def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes: torch.Tensor | None = None) -> torch.Tensor:
     """Sum of visited tile outputs per position [B*T, D], one tile resident at a time and without gradients."""
-    routes = model.core.routes(ctx.detach())
+    if routes is None:
+        bias = model.pheromone.route_affinity(ctx.detach()) if model.pheromone is not None else None
+        routes = model.core.routes(ctx.detach(), route_bias=bias)
     seq, pos = batch_grid(tokens)
     tile_sum = torch.zeros_like(ctx).reshape(-1, ctx.size(-1))
     with torch.no_grad():
         for tile in torch.unique(routes).tolist():
             index = visit_positions(routes, tile)
             x, flat, s, p, all_seq, width = model._tile_inputs(ctx, index, seq, pos)
-            tile_sum[index] += model.cache.get(tile)(x.detach(), flat.detach(), s, p, all_seq, width)
+            p_vec = model.pheromone.tile_context(tile, x.device) if model.pheromone is not None else None
+            tile_sum[index] += model.cache.get(tile)(x.detach(), flat.detach(), s, p, all_seq, width, pheromone=p_vec)
     return tile_sum
 
 

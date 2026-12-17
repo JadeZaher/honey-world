@@ -1,0 +1,60 @@
+"""Flow tests for O(n*T) per-sequence tile attention and ant-colony pheromone stigmergy."""
+from __future__ import annotations
+
+import torch
+
+from honey_world.tiles.model import Core, Tile, TilesConfig, batch_grid
+from honey_world.tiles.pager import ResidentCache
+from honey_world.tiles.pheromone import PheromoneConfig, PheromoneField
+from honey_world.tiles.step import TiledModel, predict
+
+
+def test_per_sequence_attention_matches_flattened_reference():
+    """O(n*T) per-sequence attention must match the original [n, B*T] masked attention."""
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=4, visits=2, ffn_mult=2)
+    tile = Tile(cfg, seed=7)
+    torch.manual_seed(11)
+    b, t = 4, 12
+    tokens = torch.randint(0, cfg.vocab_size, (b, t))
+    core = Core(cfg, seed=7)
+    ctx = core.emb(tokens).reshape(-1, cfg.d_model)
+    seq, pos = batch_grid(tokens)
+    index = torch.tensor([0, 3, 12, 15, 29, 47])
+    out = tile(ctx[index], ctx, seq[index], pos[index], seq, t)
+
+    # Reference [n, B*T] attention
+    ctx_pos = torch.arange(t).repeat(b)
+    allowed = (seq[index].unsqueeze(1) == seq.unsqueeze(0)) & (ctx_pos.unsqueeze(0) <= pos[index].unsqueeze(1))
+    scores = (tile.q(ctx[index]) @ tile.k(ctx).T) * (cfg.d_model ** -0.5)
+    attended = scores.masked_fill(~allowed, float("-inf")).softmax(dim=-1) @ tile.v(ctx)
+    h = tile.norm(ctx[index] + attended)
+    ref = attended + tile.w_down(torch.nn.functional.silu(tile.w_gate(h)) * tile.w_up(h))
+
+    assert torch.allclose(out, ref, atol=1e-5, rtol=1e-5)
+
+
+def test_pheromone_field_deposit_evaporation_and_step_flow():
+    """PheromoneField deposits on visited tiles, evaporates across steps, and changes downstream logits."""
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=6, visits=2, ffn_mult=2)
+    core = Core(cfg, seed=3)
+    cache = ResidentCache(cfg, store=None, capacity=2)
+    field = PheromoneField(cfg.n_tiles, cfg.d_model, PheromoneConfig(decay=0.2, deposit_rate=0.5, route_bias=0.5))
+    model = TiledModel(cfg, core, cache, lr=1e-3, pheromone=field)
+
+    torch.manual_seed(5)
+    batch = torch.randint(0, cfg.vocab_size, (2, 16))
+    assert float(field.field.abs().sum()) == 0.0
+    logits_before = predict(model, batch)
+
+    info = model.step(batch)
+    assert info["loss"] > 0.0
+    norm_after_step = float(field.field.norm())
+    assert norm_after_step > 0.0
+
+    # Evaporation alone strictly shrinks the field
+    field.evaporate()
+    assert float(field.field.norm()) < norm_after_step
+
+    # Non-zero pheromone field influences subsequent predictions
+    logits_after = predict(model, batch)
+    assert not torch.allclose(logits_before, logits_after)

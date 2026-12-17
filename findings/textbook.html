@@ -364,6 +364,7 @@ cue-target pairing. The spread of the representation is the same for the paired 
 <tr><td>D5 γ ∈ {0, 1}</td><td>E(48–128) rises with γ = 1</td><td>No difference beyond 2× spread</td><td class="src">FLOWER-SPEC.md:70-74</td></tr>
 <tr><td>Flower vs flower-unpaired, K = 1/4 with K×η control, 2 seeds</td><td>48 and 80 B effect beats both controls</td><td>Inside 2× seed spread, or 4–24 B drops</td><td class="src">research-to-date.html:105-109</td></tr>
 <tr><td>honey-world: S2 bitlinear for nn.Linear</td><td>Latent quality survives (Δ ≤ 0.05)</td><td>Δ &gt; 0.05</td><td class="src">LINEAGE.md:261-263</td></tr>
+<tr><td><b>[2026-12-17, planned]</b> Tiled core + PheromoneField (ρ=0.10, α=0.25, β=0.50) vs pheromone=None control</td><td>Far-gap cue_effect at 128–512 B exceeds control by &gt;2σ within 3.5 GiB cap</td><td>Within 2σ of control or collapses</td><td class="src">tiles/pheromone.py:19-61; tiles/model.py:46-73</td></tr>
 </tbody></table></div>
 
 <h2 id="glossary">Glossary of metaphor terms</h2>
@@ -392,6 +393,7 @@ cue-target pairing. The spread of the representation is the same for the paired 
 <dt>halting floor</dt><dd>Smallest latent step index that the answer readout may use; steps before it get zero weight. A floor of 1 is no floor (the original behaviour). <span class="src">honey-world model.py:22,153-157</span></dd>
 <dt>evidence / counter</dt><dd>Per-trit integer that accumulates gradient signs and moves the trit at |e| ≥ θ. <span class="src">ternary.rs:156-195</span></dd>
 <dt>Lexame</dt><dd>Owner's name for a future unified model suite; out of scope until D1–D4 pass. <span class="src">FLOWER-SPEC.md:95-97</span></dd>
+<dt>pheromone field / stigmergy</dt><dd><b>[2026-12-17, implemented prototype]</b> Decentralized, evaporating per-tile memory substrate <code>P ∈ R<sup>N×D</sup></code> resident in <code>Core</code>: <code>P ← (1 − ρ)P</code> each step, reinforced by RMS-normalized tile output summaries <code>ΔP<sub>k</sub></code>, injected as a virtual prefix K/V token in <code>Tile.forward</code> and as an ACO routing bias <code>β(ctx·P<sup>T</sup>)/√D</code>. Also records the 2026-12-17 fix to <code>tiles/model.py:46-73</code> replacing O(n·B·T) flattened attention (which caused <code>tiles-1b-k1017-s7</code> CUDA OOM at 275 s) with mathematically identical O(n·T) per-sequence attention. <span class="src">tiles/pheromone.py:19-61; tiles/model.py:46-73; tiles/step.py:32-66</span></dd>
 </dl>
 <p class="soft" style="margin-top:40px">Prepared 2026-12-12 from the findings ledger, specs and code. Implemented, planned and speculative items are labelled; no new runs were made for this text.</p>
 
