@@ -207,3 +207,12 @@ Animal-family cue effect, paired: −0.236 ± 0.035 (20 B), −0.025 ± 0.022 (3
 −0.013 ± 0.008 (80 B), −0.012 ± 0.004 (128 B). Unpaired: −0.215 ± 0.026, −0.145 ± 0.022, −0.009 ± 0.014,
 −0.004 ± 0.006, +0.004 ± 0.004 at the same gaps. Verdict: no cue use at 48 B and beyond on either arm;
 paired and unpaired are alike, as on seed 7.
+
+## 2026-12-17 honey-world tiled core A0 vs A1 pilots (8 tiles, 2 resident, batch 32, 300 steps, TinyStories)
+Raw: `honey-world/work/runs/tiles-a0-baseline-s7/report.json` and `tiles-a1-pheromone-s7/report.json`.
+Both ran under `honey_world.bounded` after the per-sequence `Tile.forward` attention fix (`model.py:52-81`), peaking at 2,593 MiB (A0) and 2,670 MiB (A1) inside the 3.5 GiB cap.
+
+| run | dev_bpb @ 150 | dev_bpb @ 300 | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
+|---|---|---|---|---:|---|---|---|
+| tiles-a0-baseline-s7 | 4.5677 | 3.8117 | 0.794 | 2593 | `Once upon a time` | ` t t t t t t t the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the t` | under-trained (300 steps), loops on ` the` |
+| tiles-a1-pheromone-s7 | 4.5644 | 3.8178 | 0.880 | 2670 | `Once upon a time` | ` t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t` | matches A0 on random windows; needs sequential/episodic windows to test cross-window trails |

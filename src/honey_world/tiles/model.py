@@ -55,21 +55,29 @@ class Tile(nn.Module):
         k_all = self.k(ctx_3d)          # [B, T, D]
         v_all = self.v(ctx_3d)          # [B, T, D]
         q_x = self.q(x)                 # [n, D]
-        k_seq = k_all[seq]              # [n, T, D]
-        v_seq = v_all[seq]              # [n, T, D]
         t_idx = torch.arange(width, device=x.device).unsqueeze(0)  # [1, T]
-        allowed = t_idx <= pos.unsqueeze(1)                        # [n, T]
-        scores = torch.bmm(q_x.unsqueeze(1), k_seq.transpose(1, 2)).squeeze(1) * (d ** -0.5)  # [n, T]
-        scores = scores.masked_fill(~allowed, float("-inf"))
-        if pheromone is not None:
-            p_row = pheromone.view(1, 1, d)
-            k_p = self.k(p_row).expand(x.size(0), 1, d)
-            v_p = self.v(p_row).expand(x.size(0), 1, d)
-            p_score = torch.bmm(q_x.unsqueeze(1), k_p.transpose(1, 2)).squeeze(1) * (d ** -0.5)  # [n, 1]
-            scores = torch.cat([p_score, scores], dim=-1)          # [n, T+1]
-            v_seq = torch.cat([v_p, v_seq], dim=1)                 # [n, T+1, D]
-        weights = scores.softmax(dim=-1)
-        attended = torch.bmm(weights.unsqueeze(1), v_seq).squeeze(1)  # [n, D]
+        k_p = self.k(pheromone.view(1, d)) if pheromone is not None else None  # [1, D]
+        v_p = self.v(pheromone.view(1, d)) if pheromone is not None else None  # [1, D]
+        chunks = []
+        order = []
+        for bi in range(b):
+            mask = seq == bi
+            if not mask.any():
+                continue
+            idx_b = mask.nonzero(as_tuple=True)[0]
+            q_b = q_x[idx_b]                                       # [n_b, D]
+            scores = (q_b @ k_all[bi].T) * (d ** -0.5)             # [n_b, T]
+            scores = scores.masked_fill(t_idx > pos[idx_b].unsqueeze(1), float("-inf"))
+            v_b = v_all[bi]                                        # [T, D]
+            if k_p is not None and v_p is not None:
+                p_score = (q_b @ k_p.T) * (d ** -0.5)              # [n_b, 1]
+                scores = torch.cat([p_score, scores], dim=-1)      # [n_b, T+1]
+                v_b = torch.cat([v_p, v_b], dim=0)                 # [T+1, D]
+            chunks.append(scores.softmax(dim=-1) @ v_b)
+            order.append(idx_b)
+        attended = torch.empty_like(x)
+        if chunks:
+            attended[torch.cat(order)] = torch.cat(chunks, dim=0)
         h = self.norm(x + attended)
         return attended + self.w_down(F.silu(self.w_gate(h)) * self.w_up(h))
 

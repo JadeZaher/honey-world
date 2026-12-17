@@ -81,10 +81,12 @@ class TiledModel:
             self.cache.evict(index)
 
 
-def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0) -> TiledModel:
+def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
+          pheromone_cfg: PheromoneConfig | None = None) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
     store = PageStore(root) if root else None
-    return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity))
+    field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg) if pheromone_cfg is not None else None
+    return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field)
 
 
 def load(root: Path, capacity: int = 1 << 30) -> TiledModel:
