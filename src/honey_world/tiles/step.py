@@ -20,10 +20,11 @@ class TiledModel:
     """A core plus tiles held by a resident cache; `step` never holds more than the cache's capacity of tiles."""
 
     def __init__(self, cfg: TilesConfig, core: Core, cache: ResidentCache, lr: float = 1e-3, weight_decay: float = 0.01,
-                 router_balance: float = 0.02, pheromone: PheromoneField | None = None) -> None:
+                 router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone = pheromone
+        self.jepa_weight = jepa_weight
         self.core_adam = fresh_state()
         self.core_adam["names"] = ["emb", "router", "norm"]
 
@@ -45,6 +46,16 @@ class TiledModel:
         probs = F.softmax(self.core.router(ctx).reshape(-1, self.cfg.n_tiles), dim=-1).mean(dim=0)
         share = torch.tensor([visit_positions(routes, k).numel() for k in range(self.cfg.n_tiles)], device=tokens.device, dtype=torch.float32) / routes[..., 0].numel()
         total = loss + self.router_balance * self.cfg.n_tiles * (probs * share).sum()
+        jepa_val = 0.0
+        if self.jepa_weight > 0.0 and self.pheromone is not None and float(self.pheromone.field.abs().sum()) > 0.0:
+            seq_probs = F.softmax(self.core.router(ctx), dim=-1).mean(dim=1)  # [B, n_tiles]
+            pred_lat = seq_probs @ self.pheromone.field.to(ctx.device).detach()  # [B, D]
+            target_lat = (ctx + tile_sum.view_as(ctx)).mean(dim=1).detach()       # [B, D]
+            jepa_mse = F.mse_loss(F.normalize(pred_lat, dim=-1), F.normalize(target_lat, dim=-1))
+            var_floor = F.relu(0.1 - pred_lat.std(dim=0, unbiased=False)).mean()
+            jepa_loss = jepa_mse + var_floor
+            total = total + self.jepa_weight * jepa_loss
+            jepa_val = float(jepa_loss.detach())
         core_params = [self.core.emb.weight, self.core.router.weight, self.core.norm.weight]
         g_tile, *core_grads = torch.autograd.grad(total, (tile_sum, *core_params))
         emb_grad = torch.zeros_like(g_tile)  # what the tiles read of the embedding, gathered tile by tile
@@ -66,7 +77,7 @@ class TiledModel:
             self.pheromone.evaporate()
         emb_total = core_grads[0] + torch.zeros_like(self.core.emb.weight).index_add(0, tokens.reshape(-1), emb_grad)
         adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, self.lr, self.weight_decay)
-        return {"loss": float(loss.detach()), "tiles": len(tiles)}
+        return {"loss": float(loss.detach()), "jepa_loss": jepa_val, "tiles": len(tiles)}
 
     def save(self, root: Path) -> None:
         """Writes every resident tile back and the core; nothing stays only in memory."""
@@ -82,11 +93,11 @@ class TiledModel:
 
 
 def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
-          pheromone_cfg: PheromoneConfig | None = None) -> TiledModel:
+          pheromone_cfg: PheromoneConfig | None = None, jepa_weight: float = 0.0) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
     store = PageStore(root) if root else None
     field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg) if pheromone_cfg is not None else None
-    return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field)
+    return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field, jepa_weight=jepa_weight)
 
 
 def load(root: Path, capacity: int = 1 << 30) -> TiledModel:

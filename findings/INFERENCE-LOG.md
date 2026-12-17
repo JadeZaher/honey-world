@@ -216,3 +216,13 @@ Both ran under `honey_world.bounded` after the per-sequence `Tile.forward` atten
 |---|---|---|---|---:|---|---|---|
 | tiles-a0-baseline-s7 | 4.5677 | 3.8117 | 0.794 | 2593 | `Once upon a time` | ` t t t t t t t the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the t` | under-trained (300 steps), loops on ` the` |
 | tiles-a1-pheromone-s7 | 4.5644 | 3.8178 | 0.880 | 2670 | `Once upon a time` | ` t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t` | matches A0 on random windows; needs sequential/episodic windows to test cross-window trails |
+
+## 2026-12-17 honey-world tiled core S0/S1/S2 sequential pilots (8 tiles, 2 resident, batch 32, 400 steps, `--sequential`, TinyStories)
+Raw: `honey-world/work/runs/tiles-seq-s{0-baseline,1-pheromone,2-stepjepa}-s7/report.json`.
+All three ran under `honey_world.bounded` (`peak <= 2,773 MiB`). S2 (`--jepa-weight 0.25`) recovered +0.079 bpb over S1 at step 200 (`4.3036` vs `4.3829`), but both S1 and S2 trail S0 by ~0.014 bpb at step 400 because `PheromoneField` is still batch-averaged across 32 independent streams and `dev_bits()` evaluates strided (non-sequential) windows.
+
+| run | dev_bpb @ 200 | dev_bpb @ 400 | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
+|---|---|---|---|---:|---|---|---|
+| tiles-seq-s0-baseline-s7 | 4.2861 | 3.5782 | 0.779 | 2773 | `Once upon a time` | ` t t the t the t the t the t the t the t the t the the t the t the t the t the t the the t the t the t the t the t the the t the t the t the t the t the t the t` | under-trained (400 steps), loops on ` t the` |
+| tiles-seq-s1-pheromone-s7 | 4.3829 | 3.5959 | 0.881 | 2658 | `Once upon a time` | ` the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the` | batch-averaged pheromone dilutes trails across 32 streams |
+| tiles-seq-s2-stepjepa-s7 | 4.3036 | 3.5918 | 0.883 | 2745 | `Once upon a time` | ` the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the` | StepJEPA improves over S1 at 200 steps (+0.079 bpb), needs per-stream pheromone slots |

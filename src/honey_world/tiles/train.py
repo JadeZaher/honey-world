@@ -36,20 +36,29 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
 
 
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
-          root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None) -> dict:
-    """Runs `steps` next-byte steps on random windows; returns held-out loss over time and paging counts."""
-    model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg)
+          root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
+          sequential: bool = False, jepa_weight: float = 0.0) -> dict:
+    """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
+    model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight)
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
         model.pheromone.to(device)
     corpus = ByteCorpus.from_path(corpus_path, WINDOW, 0.02)
     rng = np.random.default_rng(seed)
+    stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
+    offsets = np.arange(batch, dtype=np.int64) * stride
     curve, started = [], time.monotonic()
     step_seconds = []
     for index in range(1, steps + 1):
         tick = time.monotonic()
-        model.step(torch.from_numpy(np.asarray(corpus.sample_batch(rng, batch))).to(device))
+        if sequential:
+            rows = [corpus.data[o : o + WINDOW] for o in offsets]
+            batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
+            offsets = (offsets + WINDOW) % (corpus.dev_start - WINDOW)
+        else:
+            batch_tokens = torch.from_numpy(np.asarray(corpus.sample_batch(rng, batch))).to(device)
+        model.step(batch_tokens)
         step_seconds.append(time.monotonic() - tick)
         if index % eval_every == 0 or index == steps:
             model.save(root)  # periodic checkpoint, so a wall-limited run keeps its state
@@ -83,15 +92,18 @@ def main() -> None:
     p.add_argument("--pheromone-decay", type=float, default=0.10)
     p.add_argument("--pheromone-deposit", type=float, default=0.25)
     p.add_argument("--pheromone-bias", type=float, default=0.50)
+    p.add_argument("--sequential", action="store_true", help="Advance batch streams sequentially by WINDOW bytes per step.")
+    p.add_argument("--jepa-weight", type=float, default=0.0, help="Weight of StepJEPA pheromone-to-next-window latent loss.")
     args = p.parse_args()
     cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, args.tiles))
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,
-                   args.sample_bytes, pheromone_cfg=p_cfg)
+                   args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
-                                                  "device": args.device, "pheromone": vars(p_cfg) if p_cfg else None, **report}, indent=2), encoding="utf-8")
+                                                  "device": args.device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
+                                                  "pheromone": vars(p_cfg) if p_cfg else None, **report}, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
