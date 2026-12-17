@@ -252,3 +252,9 @@ Both arms beat the 3.313 byte-bigram floor under `honey_world.bounded` (`<= 2,77
 |---|---:|---:|---:|---:|---:|---|---|---|
 | tiles-epi-1500-baseline-s7 | 3.4566 | 3.2397 | 3.1829 | 0.803 | 2773 | `Once upon a time` | ` time the the the the the the the the day, the the the the the the the the the the the the the the the the the the the the the the the the the the the the the t` | beats 3.313 bigram floor; greedy loops on ` the` |
 | tiles-epi-1500-stepjepa-s7 | 3.4599 | 3.2525 | 3.1854 | 0.956 | 2738 | `Once upon a time` | `, the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the th` | matches baseline within 0.0025 bpb on strided dev; needs sequential dev continuation probe |
+
+### 2026-12-17 Sequential dev continuation pheromone probe (`tiles-epi-1500-stepjepa-s7`, 32 consecutive `(w1, w2)` dev pairs, 256 B each)
+- `bpb_cold` (`P = 0`): `3.14961`
+- `bpb_warm` (`P = deposit(w1)`): **`3.14478`** (`-0.00482 bpb` vs cold)
+- `bpb_shuf` (`P = deposit(roll(w1, 1))`): `3.14563` (`-0.00084 bpb` warm vs shuffled; `p_norm = 2.8800`)
+- Verdict: small positive story-specific cross-window signal (`-0.00084 bpb` warm vs mismatched-story control) plus a larger `-0.0040 bpb` non-zero-pheromone distribution effect; uniform mean deposit is still too coarse to carry strong entity cues.
