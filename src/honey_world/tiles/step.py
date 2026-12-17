@@ -49,8 +49,9 @@ class TiledModel:
         jepa_val = 0.0
         if self.jepa_weight > 0.0 and self.pheromone is not None and float(self.pheromone.field.abs().sum()) > 0.0:
             seq_probs = F.softmax(self.core.router(ctx), dim=-1).mean(dim=1)  # [B, n_tiles]
-            pred_lat = seq_probs @ self.pheromone.field.to(ctx.device).detach()  # [B, D]
-            target_lat = (ctx + tile_sum.view_as(ctx)).mean(dim=1).detach()       # [B, D]
+            p_field = self.pheromone._ensure_batch(tokens.size(0), ctx.device).detach()  # [B, n_tiles, D]
+            pred_lat = torch.bmm(seq_probs.unsqueeze(1), p_field).squeeze(1)  # [B, D]
+            target_lat = (ctx + tile_sum.view_as(ctx)).mean(dim=1).detach()   # [B, D]
             jepa_mse = F.mse_loss(F.normalize(pred_lat, dim=-1), F.normalize(target_lat, dim=-1))
             var_floor = F.relu(0.1 - pred_lat.std(dim=0, unbiased=False)).mean()
             jepa_loss = jepa_mse + var_floor
@@ -64,12 +65,12 @@ class TiledModel:
             x, flat, s, p, all_seq, width = self._tile_inputs(ctx, index, seq, pos)
             resident = self.cache.get(tile)
             x = x.detach().requires_grad_()  # a separate leaf: the context gradient must not include the input's own path
-            p_vec = self.pheromone.tile_context(tile, x.device) if self.pheromone is not None else None
+            p_vec = self.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if self.pheromone is not None else None
             out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec)
             *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=g_tile[index])
             adam_step(tile_parameters(resident), gradients, self.cache.adam[tile], self.lr, self.weight_decay)
             if self.pheromone is not None:
-                self.pheromone.deposit(tile, out)
+                self.pheromone.deposit(tile, out, seq=s)
             emb_grad.index_add_(0, index, g_x)
             emb_grad += g_ctx
             self.cache.mark_dirty(tile)
@@ -93,10 +94,11 @@ class TiledModel:
 
 
 def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
-          pheromone_cfg: PheromoneConfig | None = None, jepa_weight: float = 0.0) -> TiledModel:
+          pheromone_cfg: PheromoneConfig | None = None, jepa_weight: float = 0.0,
+          pheromone_streams: int = 1) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
     store = PageStore(root) if root else None
-    field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg) if pheromone_cfg is not None else None
+    field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg, batch_size=pheromone_streams) if pheromone_cfg is not None else None
     return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field, jepa_weight=jepa_weight)
 
 
@@ -125,7 +127,7 @@ def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes
         for tile in torch.unique(routes).tolist():
             index = visit_positions(routes, tile)
             x, flat, s, p, all_seq, width = model._tile_inputs(ctx, index, seq, pos)
-            p_vec = model.pheromone.tile_context(tile, x.device) if model.pheromone is not None else None
+            p_vec = model.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if model.pheromone is not None else None
             tile_sum[index] += model.cache.get(tile)(x.detach(), flat.detach(), s, p, all_seq, width, pheromone=p_vec)
     return tile_sum
 

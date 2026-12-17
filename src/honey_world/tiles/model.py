@@ -56,8 +56,8 @@ class Tile(nn.Module):
         v_all = self.v(ctx_3d)          # [B, T, D]
         q_x = self.q(x)                 # [n, D]
         t_idx = torch.arange(width, device=x.device).unsqueeze(0)  # [1, T]
-        k_p = self.k(pheromone.view(1, d)) if pheromone is not None else None  # [1, D]
-        v_p = self.v(pheromone.view(1, d)) if pheromone is not None else None  # [1, D]
+        k_p_all = self.k(pheromone) if pheromone is not None else None
+        v_p_all = self.v(pheromone) if pheromone is not None else None
         chunks = []
         order = []
         for bi in range(b):
@@ -69,7 +69,9 @@ class Tile(nn.Module):
             scores = (q_b @ k_all[bi].T) * (d ** -0.5)             # [n_b, T]
             scores = scores.masked_fill(t_idx > pos[idx_b].unsqueeze(1), float("-inf"))
             v_b = v_all[bi]                                        # [T, D]
-            if k_p is not None and v_p is not None:
+            if k_p_all is not None and v_p_all is not None:
+                k_p = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
+                v_p = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
                 p_score = (q_b @ k_p.T) * (d ** -0.5)              # [n_b, 1]
                 scores = torch.cat([p_score, scores], dim=-1)      # [n_b, T+1]
                 v_b = torch.cat([v_p, v_b], dim=0)                 # [T+1, D]

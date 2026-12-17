@@ -39,7 +39,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
           sequential: bool = False, jepa_weight: float = 0.0) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
-    model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight)
+    streams = batch if sequential else 1
+    model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight, pheromone_streams=streams)
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:

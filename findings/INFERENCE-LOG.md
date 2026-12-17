@@ -226,3 +226,12 @@ All three ran under `honey_world.bounded` (`peak <= 2,773 MiB`). S2 (`--jepa-wei
 | tiles-seq-s0-baseline-s7 | 4.2861 | 3.5782 | 0.779 | 2773 | `Once upon a time` | ` t t the t the t the t the t the t the t the t the the t the t the t the t the t the the t the t the t the t the t the the t the t the t the t the t the t the t` | under-trained (400 steps), loops on ` t the` |
 | tiles-seq-s1-pheromone-s7 | 4.3829 | 3.5959 | 0.881 | 2658 | `Once upon a time` | ` the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the` | batch-averaged pheromone dilutes trails across 32 streams |
 | tiles-seq-s2-stepjepa-s7 | 4.3036 | 3.5918 | 0.883 | 2745 | `Once upon a time` | ` the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the` | StepJEPA improves over S1 at 200 steps (+0.079 bpb), needs per-stream pheromone slots |
+
+## 2026-12-17 honey-world tiled core E1/E2 per-stream episodic pheromone pilots (8 tiles, 2 resident, batch 32, 400 steps, `--sequential`, TinyStories)
+Raw: `honey-world/work/runs/tiles-epi-s{1-pheromone,2-stepjepa}-s7/report.json`.
+Per-stream episodic slots (`[32, 8, 256]`) improved E1 over batch-averaged S1 by **+0.088 bpb** at step 200 (`4.2949` vs `4.3829`), staying at 2,671–2,750 MiB peak job commit.
+
+| run | dev_bpb @ 200 | dev_bpb @ 400 | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
+|---|---|---|---|---:|---|---|---|
+| tiles-epi-s1-pheromone-s7 | 4.2949 | 3.5938 | 0.957 | 2671 | `Once upon a time` | ` the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the` | beats batch-averaged S1 by +0.088 bpb @ 200; under-trained at 400 steps |
+| tiles-epi-s2-stepjepa-s7 | 4.3063 | 3.5914 | 0.960 | 2750 | `Once upon a time` | ` t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t` | matches E1 @ 400; needs longer training + sequential dev eval |
