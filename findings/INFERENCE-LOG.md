@@ -235,3 +235,11 @@ Per-stream episodic slots (`[32, 8, 256]`) improved E1 over batch-averaged S1 by
 |---|---|---|---|---:|---|---|---|
 | tiles-epi-s1-pheromone-s7 | 4.2949 | 3.5938 | 0.957 | 2671 | `Once upon a time` | ` the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the` | beats batch-averaged S1 by +0.088 bpb @ 200; under-trained at 400 steps |
 | tiles-epi-s2-stepjepa-s7 | 4.3063 | 3.5914 | 0.960 | 2750 | `Once upon a time` | ` t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t` | matches E1 @ 400; needs longer training + sequential dev eval |
+
+## 2026-12-17 honey-world 1B tiled-core bounded probe A3 (`tiles-1b-k1017-v2-probe-s7`, 1,017 tiles, 1,000,078,080 params, 2 resident, batch 64, 30 steps)
+Raw: `honey-world/work/runs/tiles-1b-k1017-v2-probe-s7/report.json`.
+Cleared the 275 s / ~17-step CUDA OOM that killed the original Pi 1B run (`tiles-1b-k1017-s7`, peak 3,824 MiB) using the per-sequence `O(n*T)` attention fix (`model.py:52-81`).
+
+| run | dev_bpb @ 15 | dev_bpb @ 30 | s/step (16–30) | peak MiB | pages R/W | sample | verdict |
+|---|---:|---:|---:|---:|---|---|---|
+| tiles-1b-k1017-v2-probe-s7 | 7.8231 | 7.2272 | 14.95 | 2380 | 8390 / 4531 | skipped (`--sample-bytes 0` for 30-step memory probe) | PASS: 1.0B params at batch 64 inside 2.32 GiB peak commit (1.2 GiB headroom under 3.5 GiB cap) |
