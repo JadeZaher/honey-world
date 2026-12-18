@@ -26,13 +26,25 @@ def parameters(cfg: TilesConfig) -> int:
 
 
 def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, windows: int = 32) -> float:
-    """Held-out bits per byte on fixed dev windows, with no update."""
-    total, count = 0.0, 0
-    for x in torch.chunk(corpus.dev_windows(windows).to(device), 8):
-        logits = S.predict(model, x)
-        total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), x[:, 1:].reshape(-1), reduction="sum").item()
-        count += x[:, 1:].numel()
-    return total / count / math.log(2)
+    """Held-out bits per byte on fixed dev windows, with no update (stashes/zeros pheromone for clean strided eval)."""
+    saved = None
+    if model.pheromone is not None:
+        saved = (model.pheromone.batch_size, model.pheromone.field.clone(), model.pheromone.neg_field.clone())
+    try:
+        total, count = 0.0, 0
+        for x in torch.chunk(corpus.dev_windows(windows).to(device), 8):
+            if model.pheromone is not None:
+                model.pheromone.reset(x.size(0))
+            logits = S.predict(model, x)
+            total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), x[:, 1:].reshape(-1), reduction="sum").item()
+            count += x[:, 1:].numel()
+        return total / count / math.log(2)
+    finally:
+        if saved is not None and model.pheromone is not None:
+            bs, f_pos, f_neg = saved
+            model.pheromone.reset(bs)
+            model.pheromone.field.copy_(f_pos)
+            model.pheromone.neg_field.copy_(f_neg)
 
 
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
@@ -97,8 +109,15 @@ def main() -> None:
     p.add_argument("--jepa-weight", type=float, default=0.0, help="Weight of StepJEPA pheromone-to-next-window latent loss.")
     p.add_argument("--heads", type=int, default=1, help="Number of attention heads per tile.")
     p.add_argument("--alibi", action="store_true", help="Enable parameter-free ALiBi linear positional distance bias (Press et al., 2022).")
+    p.add_argument("--waves", type=int, default=1, help="Number of sequential disjoint tile-streaming waves (Arm P1).")
+    p.add_argument("--pre-norm", action="store_true", help="Apply parameter-free pre-attention/router RMSNorm.")
+    p.add_argument("--residual-scale", type=float, default=None, help="Per-wave residual multiplier (defaults to 1/waves).")
     args = p.parse_args()
-    cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, args.tiles), n_heads=args.heads, alibi=args.alibi)
+    res_scale = args.residual_scale if args.residual_scale is not None else (1.0 / max(args.waves, 1))
+    use_pre_norm = args.pre_norm or (args.waves > 1)
+    bank = args.tiles // args.waves
+    cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, bank), n_heads=args.heads, alibi=args.alibi,
+                      waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale)
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,

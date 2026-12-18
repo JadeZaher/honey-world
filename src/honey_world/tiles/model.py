@@ -22,6 +22,9 @@ class TilesConfig:
     ffn_mult: int = 4
     n_heads: int = 1
     alibi: bool = False
+    waves: int = 1
+    pre_norm: bool = False
+    residual_scale: float = 1.0
 
 
 class Tile(nn.Module):
@@ -32,9 +35,12 @@ class Tile(nn.Module):
         d = cfg.d_model
         if d % cfg.n_heads != 0:
             raise ValueError(f"d_model ({d}) must be divisible by n_heads ({cfg.n_heads})")
+        if cfg.n_tiles % cfg.waves != 0:
+            raise ValueError(f"n_tiles ({cfg.n_tiles}) must be divisible by waves ({cfg.waves})")
         self.seed = seed
         self.n_heads = cfg.n_heads
         self.alibi = cfg.alibi
+        self.pre_norm = cfg.pre_norm
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
         self.norm = nn.RMSNorm(d)
         self.w_gate, self.w_up = (nn.Linear(d, d * cfg.ffn_mult, bias=False) for _ in range(2))
@@ -60,9 +66,11 @@ class Tile(nn.Module):
         dh = d // nh
         b = ctx.size(0) // width
         ctx_3d = ctx.view(b, width, d)  # [B, T, D]
-        k_all = self.k(ctx_3d)          # [B, T, D]
-        v_all = self.v(ctx_3d)          # [B, T, D]
-        q_x = self.q(x)                 # [n, D]
+        x_in = F.rms_norm(x, (d,)) if self.pre_norm else x
+        ctx_in = F.rms_norm(ctx_3d, (d,)) if self.pre_norm else ctx_3d
+        k_all = self.k(ctx_in)          # [B, T, D]
+        v_all = self.v(ctx_in)          # [B, T, D]
+        q_x = self.q(x_in)              # [n, D]
         t_idx = torch.arange(width, device=x.device).unsqueeze(0)  # [1, T]
         slopes = (2.0 ** (-8.0 * torch.arange(1, nh + 1, device=x.device, dtype=x.dtype) / nh)).view(nh, 1, 1) if self.alibi else None
         k_p_all = self.k(pheromone) if pheromone is not None else None
@@ -120,13 +128,15 @@ class Core(nn.Module):
         nn.init.normal_(self.emb.weight, std=0.02)
         nn.init.normal_(self.router.weight, std=0.02)
 
-    def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None) -> torch.Tensor:
-        """Top-visit tile ids per position [B, T, visits]; the router reads only the shared embedding
-        plus an optional stigmergic pheromone affinity bias."""
-        logits = self.router(ctx)
+    def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
+        """Top-visit tile ids per position [B, T, visits] within disjoint `wave` bank."""
+        bank = self.cfg.n_tiles // self.cfg.waves
+        start, end = wave * bank, (wave + 1) * bank
+        r_in = F.rms_norm(ctx, (ctx.size(-1),)) if self.cfg.pre_norm else ctx
+        logits = self.router(r_in)[..., start:end]
         if route_bias is not None:
-            logits = logits + route_bias
-        return logits.topk(min(self.cfg.visits, self.cfg.n_tiles), dim=-1).indices
+            logits = logits + route_bias[..., start:end]
+        return logits.topk(min(self.cfg.visits, bank), dim=-1).indices + start
 
     def logits(self, h: torch.Tensor) -> torch.Tensor:
         """Tied output head; 1/sqrt(d) keeps initial logits O(1)."""

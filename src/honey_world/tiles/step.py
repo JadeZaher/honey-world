@@ -33,65 +33,96 @@ class TiledModel:
         return flat[index], flat, seq[index], pos[index], seq, ctx.size(1)
 
     def step(self, tokens: torch.Tensor) -> dict:
-        """One next-byte step on a [B, T] batch; tiles are visited one at a time, so only the cache is resident."""
+        """One next-byte step on a [B, T] batch across `cfg.waves` disjoint waves; only the cache is resident."""
         ctx = self.core.emb(tokens)
-        bias = self.pheromone.route_affinity(ctx.detach()) if self.pheromone is not None else None
-        routes = self.core.routes(ctx.detach(), route_bias=bias)
         seq, pos = batch_grid(tokens)
-        tiles = torch.unique(routes).tolist()
-        tile_sum = sum_tiles(self, ctx, tokens, routes=routes)
-        tile_sum = tile_sum.detach().requires_grad_(True)
-        logits = self.core.logits((ctx.reshape(-1, ctx.size(-1)) + tile_sum).reshape(*tokens.shape, -1))
+        n_waves = self.cfg.waves
+        bank = self.cfg.n_tiles // n_waves
+        scale = self.cfg.residual_scale
+        states: list[torch.Tensor] = []
+        routes_list: list[torch.Tensor] = []
+        deltas: list[torch.Tensor] = []
+        u = ctx.detach()
+        for w in range(n_waves):
+            states.append(u)
+            bias = self.pheromone.route_affinity(u) if self.pheromone is not None else None
+            rw = self.core.routes(u, route_bias=bias, wave=w)
+            routes_list.append(rw)
+            dw = sum_tiles(self, u, tokens, routes=rw, wave=w)
+            deltas.append(dw)
+            if w < n_waves - 1:
+                u = u + scale * dw.view_as(u)
+        total_delta = (scale * sum(deltas)).detach().requires_grad_(True)
+        logits = self.core.logits((ctx.reshape(-1, ctx.size(-1)) + total_delta).reshape(*tokens.shape, -1))
         loss = self.core.loss(logits, tokens)
         with torch.no_grad():
             tok_ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none")
             surprisal = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
             surprisal[:, :-1] = tok_ce.view(tokens.size(0), tokens.size(1) - 1)
-            # Multi-layer signals, z-scored per sequence so no single scale dominates softmax
             def _z(t: torch.Tensor) -> torch.Tensor:
                 return (t - t.mean(dim=1, keepdim=True)) / (t.std(dim=1, keepdim=True, unbiased=False) + 1e-6)
             emb_dist = (ctx.detach() - ctx.detach().mean(dim=1, keepdim=True)).norm(dim=-1)
-            r_logits = self.core.router(ctx.detach())
+            r_in0 = F.rms_norm(ctx.detach(), (ctx.size(-1),)) if self.cfg.pre_norm else ctx.detach()
+            r_logits = self.core.router(r_in0)
             top2 = r_logits.topk(min(2, self.cfg.n_tiles), dim=-1).values
             route_margin = top2[..., 0] - top2[..., -1]
             pos_salience_flat = (_z(surprisal) + _z(emb_dist) + _z(route_margin)).reshape(-1)
             neg_salience_flat = (-pos_salience_flat)
-        probs = F.softmax(self.core.router(ctx).reshape(-1, self.cfg.n_tiles), dim=-1).mean(dim=0)
-        share = torch.tensor([visit_positions(routes, k).numel() for k in range(self.cfg.n_tiles)], device=tokens.device, dtype=torch.float32) / routes[..., 0].numel()
-        total = loss + self.router_balance * self.cfg.n_tiles * (probs * share).sum()
+        balance_loss = torch.zeros((), device=tokens.device)
+        for w in range(n_waves):
+            start, end = w * bank, (w + 1) * bank
+            rw = routes_list[w]
+            src = ctx if (w == 0 and not self.cfg.pre_norm and n_waves == 1) else (
+                F.rms_norm(states[w], (ctx.size(-1),)) if self.cfg.pre_norm else states[w]
+            )
+            probs_w = F.softmax(self.core.router(src)[..., start:end].reshape(-1, bank), dim=-1).mean(dim=0)
+            counts = torch.bincount((rw - start).reshape(-1), minlength=bank).float() / rw[..., 0].numel()
+            balance_loss = balance_loss + self.router_balance * bank * (probs_w * counts).sum()
+        total = loss + balance_loss
         jepa_val = 0.0
         if self.jepa_weight > 0.0 and self.pheromone is not None and float(self.pheromone.field.abs().sum()) > 0.0:
-            seq_probs = F.softmax(self.core.router(ctx), dim=-1).mean(dim=1)  # [B, n_tiles]
+            r_jepa = F.rms_norm(ctx, (ctx.size(-1),)) if self.cfg.pre_norm else ctx
+            seq_probs = F.softmax(self.core.router(r_jepa), dim=-1).mean(dim=1)  # [B, n_tiles]
             p_field = self.pheromone._ensure_batch(tokens.size(0), ctx.device).detach()  # [B, n_tiles, D]
             pred_lat = torch.bmm(seq_probs.unsqueeze(1), p_field).squeeze(1)  # [B, D]
-            target_lat = (ctx + tile_sum.view_as(ctx)).mean(dim=1).detach()   # [B, D]
+            target_lat = (ctx + total_delta.view_as(ctx)).mean(dim=1).detach()  # [B, D]
             jepa_mse = F.mse_loss(F.normalize(pred_lat, dim=-1), F.normalize(target_lat, dim=-1))
             var_floor = F.relu(0.1 - pred_lat.std(dim=0, unbiased=False)).mean() if tokens.size(0) > 1 else torch.zeros((), device=ctx.device)
             jepa_loss = jepa_mse + var_floor
             total = total + self.jepa_weight * jepa_loss
             jepa_val = float(jepa_loss.detach())
         core_params = [self.core.emb.weight, self.core.router.weight, self.core.norm.weight]
-        g_tile, *core_grads = torch.autograd.grad(total, (tile_sum, *core_params))
-        emb_grad = torch.zeros_like(g_tile)  # what the tiles read of the embedding, gathered tile by tile
-        for tile in tiles:  # phase B: exact gradient and one Adam step for each visited tile, one tile at a time
-            index = visit_positions(routes, tile)
-            x, flat, s, p, all_seq, width = self._tile_inputs(ctx, index, seq, pos)
-            resident = self.cache.get(tile)
-            x = x.detach().requires_grad_()  # a separate leaf: the context gradient must not include the input's own path
-            p_vec = self.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if self.pheromone is not None else None
-            out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec)
-            *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=g_tile[index])
-            adam_step(tile_parameters(resident), gradients, self.cache.adam[tile], self.lr, self.weight_decay)
-            if self.pheromone is not None:
-                self.pheromone.deposit(tile, out, seq=s, salience=pos_salience_flat[index], neg_salience=neg_salience_flat[index])
-            emb_grad.index_add_(0, index, g_x)
-            emb_grad += g_ctx
-            self.cache.mark_dirty(tile)
+        g_top, *core_grads = torch.autograd.grad(total, (total_delta, *core_params))
+        g_u = g_top.clone()
+        visited_total = 0
+        for w in reversed(range(n_waves)):  # phase B: reverse-wave exact VJP through disjoint wave tile banks
+            rw = routes_list[w]
+            u_w = states[w]
+            tiles_w = torch.unique(rw).tolist()
+            visited_total += len(tiles_w)
+            wave_in_grad = torch.zeros_like(g_u)
+            for tile in tiles_w:
+                index = visit_positions(rw, tile)
+                x, flat, s, p, all_seq, width = self._tile_inputs(u_w, index, seq, pos)
+                resident = self.cache.get(tile)
+                x = x.detach().requires_grad_()
+                flat = flat.detach().requires_grad_()
+                p_vec = self.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if self.pheromone is not None else None
+                out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec)
+                *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=scale * g_u[index])
+                adam_step(tile_parameters(resident), gradients, self.cache.adam[tile], self.lr, self.weight_decay)
+                if self.pheromone is not None:
+                    self.pheromone.deposit(tile, out, seq=s, salience=pos_salience_flat[index], neg_salience=neg_salience_flat[index])
+                wave_in_grad.index_add_(0, index, g_x)
+                wave_in_grad += g_ctx
+                self.cache.mark_dirty(tile)
+            g_u = g_u + wave_in_grad
         if self.pheromone is not None:
             self.pheromone.evaporate()
+        emb_grad = g_u - g_top
         emb_total = core_grads[0] + torch.zeros_like(self.core.emb.weight).index_add(0, tokens.reshape(-1), emb_grad)
         adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, self.lr, self.weight_decay)
-        return {"loss": float(loss.detach()), "jepa_loss": jepa_val, "tiles": len(tiles)}
+        return {"loss": float(loss.detach()), "jepa_loss": jepa_val, "tiles": visited_total}
 
     def save(self, root: Path) -> None:
         """Writes every resident tile back and the core; nothing stays only in memory."""
@@ -143,11 +174,12 @@ def load(root: Path, capacity: int = 1 << 30) -> TiledModel:
 
 
 
-def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes: torch.Tensor | None = None) -> torch.Tensor:
-    """Sum of visited tile outputs per position [B*T, D], one tile resident at a time and without gradients."""
+def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes: torch.Tensor | None = None,
+              wave: int = 0) -> torch.Tensor:
+    """Sum of visited tile outputs per position [B*T, D] within `wave`, one tile resident at a time and without gradients."""
     if routes is None:
         bias = model.pheromone.route_affinity(ctx.detach()) if model.pheromone is not None else None
-        routes = model.core.routes(ctx.detach(), route_bias=bias)
+        routes = model.core.routes(ctx.detach(), route_bias=bias, wave=wave)
     seq, pos = batch_grid(tokens)
     tile_sum = torch.zeros_like(ctx).reshape(-1, ctx.size(-1))
     with torch.no_grad():
@@ -161,9 +193,13 @@ def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes
 
 @torch.no_grad()
 def predict(model: TiledModel, tokens: torch.Tensor) -> torch.Tensor:
-    """Next-byte logits [B, T, vocab] with no update; used for held-out loss and greedy text."""
-    ctx = model.core.emb(tokens)
-    return model.core.logits((ctx.reshape(-1, ctx.size(-1)) + sum_tiles(model, ctx, tokens)).reshape(*tokens.shape, -1))
+    """Next-byte logits [B, T, vocab] across `cfg.waves` disjoint waves with no update."""
+    u = model.core.emb(tokens)
+    scale = model.cfg.residual_scale
+    for w in range(model.cfg.waves):
+        delta = sum_tiles(model, u, tokens, wave=w)
+        u = u + scale * delta.view_as(u)
+    return model.core.logits(u)
 
 
 @torch.no_grad()

@@ -283,3 +283,19 @@ Fitted closed-form Orthogonal Procrustes rotation + scalar gain `(R = U V^T, α 
   - Native `seed 11`: `3.1802`
   - Unrotated `seed 7 → seed 11`: `7.8174` (near 8.00 random byte floor)
   - **Procrustes Key `seed 7 → seed 11`:** **`3.1980`** (recovers **99.6%** of the `4.637 bpb` cross-seed gap with near-isometric scale `α = 1.012` and zero gradient descent).
+
+## 2026-12-17 4-Head ALiBi 2x2 Factorial (`tiles-alibi4h-{baseline,dual}-1500-s7`, 8 tiles, 2 resident, batch 32, 1,500 steps, 0 extra parameters)
+Raw: `honey-world/work/runs/tiles-alibi4h-{baseline,dual}-1500-s7/report.json`.
+Breaking Depth-1 prefix permutation blindness via 4-head ALiBi (slopes `2^-2..2^-8`, covering 4B/16B/64B/256B horizons at 0 extra parameters) dropped `dev_bpb` by **`-1.55 bpb`** (`3.1829` → **`1.6359`**), beating the non-paged Transformer world model (`2.08 bpb`) inside `2,707 MiB` peak commit and producing coherent multi-sentence TinyStories English.
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | dev_bpb @ 1500 | dev eff_rank | s/step | peak MiB | prompt | greedy sample (160 B) |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| tiles-alibi4h-baseline-1500-s7 | 2.5606 | **1.8236** | **1.6359** | 13.73 | 0.850 | 2707 | `Once upon a time` | `, there was a little girl named Lily. She loved to play with her friends were happy and said, "Thank you, Tim. They played together all day long. They were very` |
+| tiles-alibi4h-dual-1500-s7 | **2.5209** | 1.8524 | 1.6716 | **15.25** | 1.188 | 2774 | `Once upon a time` | `, there was a big bird named Tim. Tim loved to play with his friends.\nThe bird was sad because he was so happy to help the ball. The bird was sad and said, "Tha` |
+
+Nucleus samples (`top_p=0.9, temp=0.8, seed=7`, `Prompt: Once upon a time`):
+- `tiles-alibi4h-baseline-1500-s7`: `, there was a big dog named Mia. Max saw a big pear stry and saw the toy car on the dran it all the apple acesss and when it. The dog to the flevery day in the `
+- `tiles-alibi4h-dual-1500-s7`: `, there was a big green the brok a tree. The cat was the sad bue the parrients and letty dogether inder, but the cat named Tom. He was a smiled and his mom star`
+
+Sequential dev continuation check (`w1 -> w2`, 32 consecutive dev pairs): `base w2 = 1.53466`, `dual_warm = 1.59798`, `dual_shuf = 1.59782` (`warm - shuf = +0.00016`).
+**Verdict:** 4-head ALiBi is a major quality & rank breakthrough (`1.6359 bpb`, `eff_rank 13.73–15.25`). Once ALiBi resolves positional syntax, detached `@torch.no_grad()` vector deposits carry zero cross-window story signal (`warm == shuf`), motivating **Arm P1 (Disjoint 2-Wave Depth)** and **Arm P3 (1-Step Differentiable Cross-Window Write Credit)**.

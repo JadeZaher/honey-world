@@ -128,3 +128,70 @@ def test_alibi_multihead_breaks_prefix_permutation_blindness():
     tile_alibi = Tile(cfg_alibi, seed=11)
     out_alibi = tile_alibi(ctx[space_idx], ctx, seq[space_idx], pos[space_idx], seq, 4)
     assert not torch.allclose(out_alibi[0], out_alibi[1], atol=1e-4)
+
+
+def test_disjoint_two_wave_step_matches_monolithic_autograd(tmp_path):
+    """Arm P1 Rev 2: 2-wave disjoint-bank streaming step at resident=2 must match monolithic full-graph
+    autograd + AdamW updates across Core and every visited Wave-1 / Wave-2 tile."""
+    import torch.nn.functional as F
+    from honey_world.tiles.pager import PageStore, adam_step, fresh_state, tile_parameters
+    from honey_world.tiles.step import build, visit_positions
+
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=6, visits=2, ffn_mult=2,
+                      n_heads=4, alibi=True, waves=2, pre_norm=True, residual_scale=0.5)
+    paged = build(cfg, tmp_path / "paged", capacity=2, seed=5)
+    paged.router_balance = 0.02
+
+    # Build identical monolithic reference
+    ref_core = Core(cfg, seed=5)
+    ref_tiles = [Tile(cfg, seed=1000 + i) for i in range(cfg.n_tiles)]
+    ref_core_adam = fresh_state()
+    ref_core_adam["names"] = ["emb", "router", "norm"]
+    ref_tile_adams = [fresh_state() for _ in range(cfg.n_tiles)]
+
+    torch.manual_seed(19)
+    tokens = torch.randint(0, cfg.vocab_size, (2, 10))
+
+    # Monolithic reference forward + backward
+    ctx = ref_core.emb(tokens)
+    seq, pos = batch_grid(tokens)
+    u = ctx
+    bank = cfg.n_tiles // cfg.waves
+    bal = torch.zeros(())
+    routes_ref = []
+    for w in range(cfg.waves):
+        rw = ref_core.routes(u.detach(), wave=w)
+        routes_ref.append(rw)
+        start, end = w * bank, (w + 1) * bank
+        r_in = F.rms_norm(u.detach(), (cfg.d_model,))
+        probs_w = F.softmax(ref_core.router(r_in)[..., start:end].reshape(-1, bank), dim=-1).mean(dim=0)
+        counts = torch.bincount((rw - start).reshape(-1), minlength=bank).float() / rw[..., 0].numel()
+        bal = bal + paged.router_balance * bank * (probs_w * counts).sum()
+        flat = u.reshape(-1, cfg.d_model)
+        dw = torch.zeros_like(flat)
+        for k in torch.unique(rw).tolist():
+            idx = visit_positions(rw, k)
+            dw = dw.index_add(0, idx, ref_tiles[k](flat[idx], flat, seq[idx], pos[idx], seq, tokens.size(1)))
+        u = u + cfg.residual_scale * dw.view_as(u)
+    loss_ref = ref_core.loss(ref_core.logits(u), tokens)
+    total_ref = loss_ref + bal
+    total_ref.backward()
+
+    for k in range(cfg.n_tiles):
+        if any(p.grad is not None for p in tile_parameters(ref_tiles[k])):
+            grads = [p.grad for p in tile_parameters(ref_tiles[k])]
+            adam_step(tile_parameters(ref_tiles[k]), grads, ref_tile_adams[k], paged.lr, paged.weight_decay)
+    core_ps = [ref_core.emb.weight, ref_core.router.weight, ref_core.norm.weight]
+    adam_step(core_ps, [p.grad for p in core_ps], ref_core_adam, paged.lr, paged.weight_decay)
+
+    # Paged resident=2 step
+    info = paged.step(tokens)
+    assert paged.cache.peak_resident <= 2
+    assert abs(info["loss"] - float(loss_ref.detach())) < 1e-5
+    assert torch.allclose(paged.core.emb.weight, ref_core.emb.weight, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(paged.core.router.weight, ref_core.router.weight, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(paged.core.norm.weight, ref_core.norm.weight, atol=1e-5, rtol=1e-5)
+    for k in set(torch.unique(routes_ref[0]).tolist() + torch.unique(routes_ref[1]).tolist()):
+        pt = paged.cache.get(k)
+        for p_got, p_ref in zip(tile_parameters(pt), tile_parameters(ref_tiles[k])):
+            assert torch.allclose(p_got, p_ref, atol=1e-5, rtol=1e-5)
