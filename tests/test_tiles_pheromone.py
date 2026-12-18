@@ -58,3 +58,15 @@ def test_pheromone_field_deposit_evaporation_and_step_flow():
     # Non-zero pheromone field influences subsequent predictions
     logits_after = predict(model, batch)
     assert not torch.allclose(logits_before, logits_after)
+
+
+def test_surprisal_weighted_deposit_prioritizes_salient_tokens():
+    """High-salience (high-surprisal) tokens must dominate the deposited pheromone over frequent low-salience tokens."""
+    field = PheromoneField(n_tiles=2, d_model=8, cfg=PheromoneConfig(decay=0.0, deposit_rate=1.0))
+    common = torch.tensor([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    rare = torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    outputs = torch.stack([common, common, common, common, rare])
+    salience = torch.tensor([0.1, 0.1, 0.1, 0.1, 8.0])  # rare token has high surprisal
+    field.deposit(0, outputs, salience=salience)
+    vec = field.field[0, 0]
+    assert float(vec[1]) > float(vec[0]) * 5.0

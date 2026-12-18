@@ -60,20 +60,32 @@ class PheromoneField:
         self.field.mul_(1.0 - self.cfg.decay)
 
     @torch.no_grad()
-    def deposit(self, tile: int, outputs: torch.Tensor, seq: torch.Tensor | None = None) -> None:
-        """Reinforce tile's pheromone vector per stream with the RMS-normalized mean of its visited outputs."""
+    def deposit(self, tile: int, outputs: torch.Tensor, seq: torch.Tensor | None = None,
+                salience: torch.Tensor | None = None) -> None:
+        """Reinforce tile's pheromone vector per stream, weighted by token salience (e.g. surprisal)
+        so rare entities/cues dominate over high-frequency pronouns and stopwords."""
         if outputs.numel() == 0:
             return
         scale = outputs.size(-1) ** 0.5 * 0.05
+
+        def _pool(out_slice: torch.Tensor, sal_slice: torch.Tensor | None) -> torch.Tensor:
+            if sal_slice is not None and sal_slice.numel() == out_slice.size(0):
+                w = F.softmax(sal_slice.detach().float(), dim=0).unsqueeze(1)
+                vec = (out_slice.detach() * w).sum(dim=0)
+            else:
+                vec = out_slice.detach().mean(dim=0)
+            return F.normalize(vec, dim=0) * scale
+
         if seq is None or self.batch_size == 1:
-            summary = F.normalize(outputs.detach().mean(dim=0), dim=0) * scale
+            summary = _pool(outputs, salience)
             self.field[:, tile].add_(summary.to(self.field.device), alpha=self.cfg.deposit_rate)
             return
         for bi in range(self.batch_size):
             mask = seq == bi
             if not mask.any():
                 continue
-            summary = F.normalize(outputs[mask].detach().mean(dim=0), dim=0) * scale
+            sal_b = salience[mask] if salience is not None else None
+            summary = _pool(outputs[mask], sal_b)
             self.field[bi, tile].add_(summary.to(self.field.device), alpha=self.cfg.deposit_rate)
 
     def route_affinity(self, ctx: torch.Tensor) -> torch.Tensor:
