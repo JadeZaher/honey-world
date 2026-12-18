@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from .model import Core, TilesConfig, batch_grid
-from .pager import PageStore, ResidentCache, adam_step, fresh_state, tile_parameters
+from .pager import L2PageStore, PageStore, ResidentCache, adam_step, fresh_state, tile_parameters
 from .pheromone import PheromoneConfig, PheromoneField
 
 
@@ -188,6 +188,8 @@ class TiledModel:
         """Writes every resident tile back and the core; nothing stays only in memory."""
         for index in list(self.cache.tiles):
             self.cache.evict(index)
+        if self.cache.store is not None:
+            self.cache.store.flush()
         root.mkdir(parents=True, exist_ok=True)
         payload = {"core": self.core.state_dict(), "adam": self.core_adam, "cfg": vars(self.cfg)}
         if self.pheromone is not None:
@@ -206,9 +208,9 @@ class TiledModel:
 
 def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
           pheromone_cfg: PheromoneConfig | None = None, jepa_weight: float = 0.0,
-          pheromone_streams: int = 1, detach_write: bool = False) -> TiledModel:
+          pheromone_streams: int = 1, detach_write: bool = False, l2_tiles: int = 0) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
-    store = PageStore(root) if root else None
+    store = (L2PageStore(root, l2_tiles) if l2_tiles > 0 else PageStore(root)) if root else None
     field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg, batch_size=pheromone_streams) if pheromone_cfg is not None else None
     return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field,
                       jepa_weight=jepa_weight, detach_write=detach_write)
@@ -240,7 +242,7 @@ def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes
     """Sum of visited tile outputs per position [B*T, D] within `wave`, one tile resident at a time and without gradients."""
     if routes is None:
         bias = model.pheromone.route_affinity(ctx.detach()) if model.pheromone is not None else None
-        routes = model.core.routes(ctx.detach(), route_bias=bias, wave=wave)
+        routes = model.core.routes(ctx.detach(), route_bias=bias, wave=wave, cap_active=False)
     seq, pos = batch_grid(tokens)
     tile_sum = torch.zeros_like(ctx).reshape(-1, ctx.size(-1))
     with torch.no_grad():

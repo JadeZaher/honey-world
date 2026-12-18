@@ -49,11 +49,11 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
 
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
           root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
-          sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False) -> dict:
+          sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
-                    pheromone_streams=streams, detach_write=detach_write)
+                    pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles)
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -115,16 +115,21 @@ def main() -> None:
     p.add_argument("--residual-scale", type=float, default=None, help="Per-wave residual multiplier (defaults to 1/waves).")
     p.add_argument("--diff-write", action="store_true", help="Enable Arm P3 1-step differentiable cross-window pheromone write gate.")
     p.add_argument("--detach-write", action="store_true", help="Control C3: keep write_proj/write_gate params but detach cross-window grad.")
+    p.add_argument("--chunk-size", type=int, default=0, help="Arm P4: causal lookback chunk size for routing (0=per-byte).")
+    p.add_argument("--max-active-tiles", type=int, default=0, help="Arm P4: batch-level active tile cap per wave (0=uncapped).")
+    p.add_argument("--l2-tiles", type=int, default=0, help="Arm P4: Host-RAM L2 LRU tile cache capacity (0=disk only).")
     args = p.parse_args()
     res_scale = args.residual_scale if args.residual_scale is not None else (1.0 / max(args.waves, 1))
     use_pre_norm = args.pre_norm or (args.waves > 1)
     bank = args.tiles // args.waves
     cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, bank), n_heads=args.heads, alibi=args.alibi,
-                      waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write)
+                      waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write,
+                      chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles)
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,
-                   args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight, detach_write=args.detach_write)
+                   args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight,
+                   detach_write=args.detach_write, l2_tiles=args.l2_tiles)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": args.device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

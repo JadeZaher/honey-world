@@ -62,6 +62,9 @@ class PageStore:
     def path(self, index: int) -> Path:
         return self.root / f"tile-{index:02d}.pt"
 
+    def has(self, index: int) -> bool:
+        return self.path(index).exists()
+
     def load(self, index: int, device: torch.device | None = None) -> dict:
         self.reads += 1
         return torch.load(self.path(index), map_location=device or "cpu", weights_only=True)
@@ -70,6 +73,59 @@ class PageStore:
         self.writes += 1
         self.root.mkdir(parents=True, exist_ok=True)
         torch.save(record, self.path(index))
+
+    def flush(self) -> None:
+        """No-op for direct disk store; overridden by L2PageStore."""
+
+
+class L2PageStore(PageStore):
+    """Arm P4 Rev 2: Unpinned Host-RAM L2 LRU cache wrapping disk PageStore.
+    Absorbs Phase-A/Phase-B evictions in CPU RAM and flushes dirty tiles to SSD only on L2 eviction or flush()."""
+
+    def __init__(self, root: Path, l2_capacity: int = 32) -> None:
+        super().__init__(root)
+        self.l2_capacity = l2_capacity
+        self.cache: dict[int, dict] = {}
+        self.dirty: set[int] = set()
+        self.l2_hits = 0
+
+    def has(self, index: int) -> bool:
+        return index in self.cache or self.path(index).exists()
+
+    def has(self, index: int) -> bool:
+        return self.path(index).exists()
+
+    def load(self, index: int, device: torch.device | None = None) -> dict:
+        if index in self.cache:
+            self.l2_hits += 1
+            rec = self.cache[index] = self.cache.pop(index)
+            dev = device or torch.device("cpu")
+            return {
+                "weights": {k: v.to(dev) for k, v in rec["weights"].items()},
+                "adam": {
+                    **rec["adam"],
+                    **{n: (m.to(dev), v.to(dev)) for n in state_names(rec["adam"]) for m, v in [rec["adam"][n]]},
+                },
+                "seed": rec["seed"],
+            }
+        return super().load(index, device)
+
+    def save(self, index: int, record: dict) -> None:
+        if index not in self.cache and len(self.cache) >= self.l2_capacity:
+            old_idx = next(iter(self.cache))
+            old_rec = self.cache.pop(old_idx)
+            if old_idx in self.dirty:
+                super().save(old_idx, old_rec)
+                self.dirty.discard(old_idx)
+        self.cache[index] = record
+        self.cache[index] = self.cache.pop(index)
+        self.dirty.add(index)
+
+    def flush(self) -> None:
+        for idx in list(self.dirty):
+            if idx in self.cache:
+                super().save(idx, self.cache[idx])
+        self.dirty.clear()
 
 
 class ResidentCache:
@@ -94,7 +150,7 @@ class ResidentCache:
             if len(self.tiles) >= self.capacity:
                 self.evict(next(iter(self.tiles)))  # dict order is least recently used first
             tile = Tile(self.cfg, seed=1000 + index)
-            if self.store and self.store.path(index).exists():
+            if self.store and self.store.has(index):
                 record = self.store.load(index, self.device)
                 tile.load_state_dict(record["weights"])
                 self.adam[index] = record["adam"]

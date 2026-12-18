@@ -26,6 +26,8 @@ class TilesConfig:
     pre_norm: bool = False
     residual_scale: float = 1.0
     diff_write: bool = False
+    chunk_size: int = 0
+    max_active_tiles: int = 0
 
 
 class Tile(nn.Module):
@@ -138,14 +140,35 @@ class Core(nn.Module):
             self.write_proj = None
             self.write_gate = None
 
-    def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
-        """Top-visit tile ids per position [B, T, visits] within disjoint `wave` bank."""
+    def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
+               cap_active: bool = True) -> torch.Tensor:
+        """Top-visit tile ids per position [B, T, visits] within disjoint `wave` bank.
+        When `cfg.chunk_size > 0`, routes chunk c causally from the previous completed chunk c-1 (zero future leakage)."""
         bank = self.cfg.n_tiles // self.cfg.waves
         start, end = wave * bank, (wave + 1) * bank
         r_in = F.rms_norm(ctx, (ctx.size(-1),)) if self.cfg.pre_norm else ctx
         logits = self.router(r_in)[..., start:end]
         if route_bias is not None:
             logits = logits + route_bias[..., start:end]
+        if self.cfg.chunk_size > 0:
+            b, t, _ = logits.shape
+            cs = self.cfg.chunk_size
+            n_chunks = (t + cs - 1) // cs
+            chunk_logits = []
+            for ci in range(n_chunks):
+                if ci == 0:
+                    c_vec = logits[:, :1, :]  # byte 0 only: strictly causal for chunk 0
+                else:
+                    c_vec = logits[:, (ci - 1) * cs : ci * cs, :].mean(dim=1, keepdim=True)
+                span = min(cs, t - ci * cs)
+                chunk_logits.append(c_vec.expand(b, span, bank))
+            logits = torch.cat(chunk_logits, dim=1)
+        if cap_active and self.cfg.max_active_tiles > 0 and self.cfg.max_active_tiles < bank:
+            m = max(self.cfg.max_active_tiles, min(self.cfg.visits, bank))
+            active = F.softmax(logits, dim=-1).sum(dim=(0, 1)).topk(m).indices
+            mask = torch.full((bank,), float("-inf"), device=logits.device, dtype=logits.dtype)
+            mask[active] = 0.0
+            logits = logits + mask
         return logits.topk(min(self.cfg.visits, bank), dim=-1).indices + start
 
     def logits(self, h: torch.Tensor) -> torch.Tensor:

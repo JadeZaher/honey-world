@@ -219,3 +219,28 @@ def test_p3_one_step_differentiable_write_gate_gets_cross_window_gradient():
     m_c3.step(w1)
     info_c3 = m_c3.step(w2)
     assert info_c3["write_grad_norm"] == 0.0
+
+
+def test_p4_causal_chunk_routing_has_no_future_leak_and_l2_absorbs_writes(tmp_path):
+    """Arm P4 Rev 2: chunk c routes strictly from chunk c-1 (zero future leakage), max_active_tiles bounds
+    unique tiles per step, and L2PageStore absorbs evictions in RAM with 0 disk writes until flush()."""
+    from honey_world.tiles.step import build
+
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=16, visits=2, ffn_mult=2,
+                      n_heads=4, alibi=True, chunk_size=4, max_active_tiles=4)
+    core = Core(cfg, seed=7)
+    torch.manual_seed(3)
+    t1 = torch.randint(0, 32, (2, 12))
+    t2 = t1.clone()
+    t2[:, 8:] = (t2[:, 8:] + 1) % 32  # mutate chunk 2 only
+    r1 = core.routes(core.emb(t1))
+    r2 = core.routes(core.emb(t2))
+    # Chunk 0, chunk 1, AND chunk 2's routes (which depend only on chunks <2) must be bit-identical
+    assert torch.equal(r1, r2)
+    assert torch.unique(r1).numel() <= 4
+
+    model = build(cfg, tmp_path / "l2", capacity=2, seed=7, l2_tiles=8)
+    model.step(t1)
+    assert model.cache.store.writes == 0  # absorbed in L2 RAM
+    model.save(tmp_path / "l2")
+    assert model.cache.store.writes > 0   # flushed to disk on save()
