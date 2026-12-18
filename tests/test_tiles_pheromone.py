@@ -195,3 +195,27 @@ def test_disjoint_two_wave_step_matches_monolithic_autograd(tmp_path):
         pt = paged.cache.get(k)
         for p_got, p_ref in zip(tile_parameters(pt), tile_parameters(ref_tiles[k])):
             assert torch.allclose(p_got, p_ref, atol=1e-5, rtol=1e-5)
+
+
+def test_p3_one_step_differentiable_write_gate_gets_cross_window_gradient():
+    """Arm P3 Rev 2: 1-step cross-window write credit produces non-zero write_grad_norm on step 2,
+    while Control C3 (detach_write=True) keeps write_grad_norm == 0."""
+    from honey_world.tiles.step import build
+
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=6, visits=2, ffn_mult=2,
+                      n_heads=4, alibi=True, waves=2, pre_norm=True, residual_scale=0.5, diff_write=True)
+    p_cfg = PheromoneConfig(decay=0.10, deposit_rate=0.25, route_bias=0.50)
+    torch.manual_seed(23)
+    w1 = torch.randint(0, 32, (2, 10))
+    w2 = torch.randint(0, 32, (2, 10))
+
+    m_p3 = build(cfg, None, capacity=2, seed=7, pheromone_cfg=p_cfg, pheromone_streams=2, detach_write=False)
+    m_p3.step(w1)
+    info_p3 = m_p3.step(w2)
+    assert info_p3["write_grad_norm"] > 0.0
+    assert float(m_p3.core.write_proj.weight.abs().sum()) > 0.0
+
+    m_c3 = build(cfg, None, capacity=2, seed=7, pheromone_cfg=p_cfg, pheromone_streams=2, detach_write=True)
+    m_c3.step(w1)
+    info_c3 = m_c3.step(w2)
+    assert info_c3["write_grad_norm"] == 0.0

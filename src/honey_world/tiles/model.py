@@ -25,6 +25,7 @@ class TilesConfig:
     waves: int = 1
     pre_norm: bool = False
     residual_scale: float = 1.0
+    diff_write: bool = False
 
 
 class Tile(nn.Module):
@@ -127,6 +128,15 @@ class Core(nn.Module):
         self.norm = nn.RMSNorm(cfg.d_model)
         nn.init.normal_(self.emb.weight, std=0.02)
         nn.init.normal_(self.router.weight, std=0.02)
+        if cfg.diff_write:
+            self.write_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
+            self.write_gate = nn.Linear(cfg.d_model, 1, bias=True)
+            nn.init.zeros_(self.write_proj.weight)
+            nn.init.zeros_(self.write_gate.weight)
+            nn.init.zeros_(self.write_gate.bias)
+        else:
+            self.write_proj = None
+            self.write_gate = None
 
     def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
         """Top-visit tile ids per position [B, T, visits] within disjoint `wave` bank."""

@@ -20,13 +20,18 @@ class TiledModel:
     """A core plus tiles held by a resident cache; `step` never holds more than the cache's capacity of tiles."""
 
     def __init__(self, cfg: TilesConfig, core: Core, cache: ResidentCache, lr: float = 1e-3, weight_decay: float = 0.01,
-                 router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0) -> None:
+                 router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0,
+                 detach_write: bool = False) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone = pheromone
         self.jepa_weight = jepa_weight
+        self.detach_write = detach_write
         self.core_adam = fresh_state()
-        self.core_adam["names"] = ["emb", "router", "norm"]
+        names = ["emb", "router", "norm"]
+        if cfg.diff_write:
+            names += ["write_proj", "write_gate_w", "write_gate_b"]
+        self.core_adam["names"] = names
 
     def _tile_inputs(self, ctx: torch.Tensor, index: torch.Tensor, seq: torch.Tensor, pos: torch.Tensor) -> tuple:
         flat = ctx.reshape(-1, ctx.size(-1))
@@ -95,6 +100,9 @@ class TiledModel:
         g_top, *core_grads = torch.autograd.grad(total, (total_delta, *core_params))
         g_u = g_top.clone()
         visited_total = 0
+        diff_active = self.cfg.diff_write and self.pheromone is not None and self.core.write_proj is not None
+        p_grad = torch.zeros_like(self.pheromone.field) if diff_active else None
+        staged_deposits: list[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = []
         for w in reversed(range(n_waves)):  # phase B: reverse-wave exact VJP through disjoint wave tile banks
             rw = routes_list[w]
             u_w = states[w]
@@ -108,21 +116,73 @@ class TiledModel:
                 x = x.detach().requires_grad_()
                 flat = flat.detach().requires_grad_()
                 p_vec = self.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if self.pheromone is not None else None
-                out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec)
-                *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=scale * g_u[index])
+                if diff_active and p_vec is not None:
+                    p_leaf = p_vec.detach().requires_grad_()
+                    out = resident(x, flat, s, p, all_seq, width, pheromone=p_leaf, act_pheromone=p_leaf)
+                    *gradients, g_x, g_ctx, g_p = torch.autograd.grad(
+                        out, (*tile_parameters(resident), x, flat, p_leaf), grad_outputs=scale * g_u[index]
+                    )
+                    if p_grad is not None and g_p.dim() == 2 and g_p.size(0) == p_grad.size(0):
+                        p_grad[:, tile] += g_p
+                    elif p_grad is not None and g_p.dim() == 1:
+                        p_grad[0, tile] += g_p
+                else:
+                    out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec)
+                    *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=scale * g_u[index])
                 adam_step(tile_parameters(resident), gradients, self.cache.adam[tile], self.lr, self.weight_decay)
                 if self.pheromone is not None:
-                    self.pheromone.deposit(tile, out, seq=s, salience=pos_salience_flat[index], neg_salience=neg_salience_flat[index])
+                    if diff_active:
+                        staged_deposits.append((tile, out.detach(), s, pos_salience_flat[index], neg_salience_flat[index]))
+                    else:
+                        self.pheromone.deposit(tile, out, seq=s, salience=pos_salience_flat[index], neg_salience=neg_salience_flat[index])
                 wave_in_grad.index_add_(0, index, g_x)
                 wave_in_grad += g_ctx
                 self.cache.mark_dirty(tile)
             g_u = g_u + wave_in_grad
-        if self.pheromone is not None:
-            self.pheromone.evaporate()
+        write_grad_norm = 0.0
+        if diff_active and self.core.write_proj is not None and self.core.write_gate is not None:
+            w_params = [self.core.write_proj.weight, self.core.write_gate.weight, self.core.write_gate.bias]
+            if self.pheromone.field.requires_grad and p_grad is not None and float(p_grad.abs().sum()) > 0.0:
+                w_grads_raw = torch.autograd.grad(self.pheromone.field, w_params, grad_outputs=p_grad, allow_unused=True)
+                w_grads = [g if g is not None else torch.zeros_like(p) for g, p in zip(w_grads_raw, w_params)]
+                write_grad_norm = float(sum(g.pow(2).sum() for g in w_grads).sqrt())
+            else:
+                w_grads = [torch.zeros_like(p) for p in w_params]
+            core_params = [*core_params, *w_params]
+            core_grads = [*core_grads, *w_grads]
         emb_grad = g_u - g_top
         emb_total = core_grads[0] + torch.zeros_like(self.core.emb.weight).index_add(0, tokens.reshape(-1), emb_grad)
         adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, self.lr, self.weight_decay)
-        return {"loss": float(loss.detach()), "jepa_loss": jepa_val, "tiles": visited_total}
+        if self.pheromone is not None:
+            if diff_active and self.core.write_proj is not None and self.core.write_gate is not None:
+                # Post-adam_step out-of-place 1-step differentiable deposit with global detach of t-2 graph
+                rho = self.pheromone.cfg.decay
+                base_pos = self.pheromone.field.detach() * (1.0 - rho)
+                base_neg = self.pheromone.neg_field.detach() * (1.0 - rho)
+                pos_delta = torch.zeros_like(base_pos)
+                neg_delta = torch.zeros_like(base_neg)
+                d_scale = self.cfg.d_model ** 0.5 * 0.05 * max(rho, 0.05)
+                for tile, out_d, s, ps, ns in staged_deposits:
+                    if out_d.numel() == 0:
+                        continue
+                    proj = F.normalize(out_d + self.core.write_proj(out_d), dim=-1)
+                    gate = torch.sigmoid(self.core.write_gate(out_d))  # [n, 1]
+                    written = proj * (gate * d_scale)
+                    if self.detach_write:
+                        written = written.detach()
+                    for bi in range(self.pheromone.batch_size):
+                        m = s == bi
+                        if not m.any():
+                            continue
+                        w_pos = F.softmax(ps[m].float(), dim=0).unsqueeze(1)
+                        w_neg = F.softmax(ns[m].float(), dim=0).unsqueeze(1)
+                        pos_delta[bi, tile] = pos_delta[bi, tile] + (written[m] * w_pos).sum(dim=0)
+                        neg_delta[bi, tile] = neg_delta[bi, tile] + (written[m].detach() * w_neg).sum(dim=0)
+                self.pheromone.field = base_pos + pos_delta
+                self.pheromone.neg_field = base_neg + neg_delta
+            else:
+                self.pheromone.evaporate()
+        return {"loss": float(loss.detach()), "jepa_loss": jepa_val, "write_grad_norm": write_grad_norm, "tiles": visited_total}
 
     def save(self, root: Path) -> None:
         """Writes every resident tile back and the core; nothing stays only in memory."""
@@ -146,11 +206,12 @@ class TiledModel:
 
 def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
           pheromone_cfg: PheromoneConfig | None = None, jepa_weight: float = 0.0,
-          pheromone_streams: int = 1) -> TiledModel:
+          pheromone_streams: int = 1, detach_write: bool = False) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
     store = PageStore(root) if root else None
     field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg, batch_size=pheromone_streams) if pheromone_cfg is not None else None
-    return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field, jepa_weight=jepa_weight)
+    return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field,
+                      jepa_weight=jepa_weight, detach_write=detach_write)
 
 
 def load(root: Path, capacity: int = 1 << 30) -> TiledModel:
