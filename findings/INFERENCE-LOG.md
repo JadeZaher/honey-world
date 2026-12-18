@@ -299,3 +299,13 @@ Nucleus samples (`top_p=0.9, temp=0.8, seed=7`, `Prompt: Once upon a time`):
 
 Sequential dev continuation check (`w1 -> w2`, 32 consecutive dev pairs): `base w2 = 1.53466`, `dual_warm = 1.59798`, `dual_shuf = 1.59782` (`warm - shuf = +0.00016`).
 **Verdict:** 4-head ALiBi is a major quality & rank breakthrough (`1.6359 bpb`, `eff_rank 13.73–15.25`). Once ALiBi resolves positional syntax, detached `@torch.no_grad()` vector deposits carry zero cross-window story signal (`warm == shuf`), motivating **Arm P1 (Disjoint 2-Wave Depth)** and **Arm P3 (1-Step Differentiable Cross-Window Write Credit)**.
+
+## 2026-12-18 Arm P1 Rev 2: Disjoint Two-Wave Composition (`tiles-p1-2wave-k16v4-s7`) vs Matched Flat Control `C1b` (`tiles-p1-c1b-1wave-k16v8-s7`)
+Raw: `honey-world/work/runs/tiles-p1-{c1b-1wave-k16v8,2wave-k16v4}-s7/report.json`.
+100% parameter-matched (`15,798,784` params), FLOP-matched (`8` tile evals/token), and page-I/O-matched (`48,352` reads / `24,000` writes, `resident = 2`, `4H-ALiBi`, `--pre-norm --residual-scale 0.5`).
+**PASS (>3.4× pre-registered `0.03 bpb` win threshold):** Depth-2 disjoint waves beat flat Depth-1 by **`-0.1037 bpb`** (`1.6216` vs `1.7253`), setting a new all-time best `dev_bpb` across `hexweave`/`honey-world` while using **`580 MiB` less peak commit** (`2,519` vs `3,099 MiB`).
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | dev_bpb @ 1500 | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
+|---|---:|---:|---:|---:|---:|---|---|---|
+| tiles-p1-c1b-1wave-k16v8-s7 | **2.8040** | 1.9335 | 1.7253 | 1.710 | 3099 | `Once upon a time` | `, there was a little boy named Tim. The bird was sad and had a big ball and the ball and the ball and the ball and the ball and the ball and the ball and the ba` | flat Depth-1 control; loops on ` and the ball` |
+| tiles-p1-2wave-k16v4-s7 | 3.0461 | **1.9299** | **1.6216** | **1.690** | **2519** | `Once upon a time` | `, there was a little boy named Tim. The bird was scared and said, "I will too. I will the bird to play with the ball and said, "I will too. I will the bird to p` | **PASS (-0.1037 bpb vs C1b, -580 MiB peak); new all-time best dev_bpb** |
