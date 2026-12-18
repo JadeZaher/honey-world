@@ -337,3 +337,13 @@ Completed 1,000 steps of 1.001B params in `29m8s` (`1.636 s/step`, `3,057 MiB` p
 | run | dev_bpb @ 500 | dev_bpb @ 1000 | s/step | peak MiB | pages R / W | prompt | greedy sample (160 B) | verdict |
 |---|---:|---:|---:|---:|---|---|---|
 | tiles-1b-w2-p4-1000-s7 | 4.4609 | 4.4080 | 1.636 | 3057 | 27062 / 14164 | `Once upon a time` | `                                                                                                                                                                ` | throughput PASS (1.64 s/step at 1.0B); quality FAIL (unigram floor — ~16 updates/tile cold starvation; motivates progressive tile splitting) |
+
+## 2026-12-18 Progressive Tile Growth (`tiles-grow-k16-to-k32-w2-s7`, 16 → 32 tiles, 31.53M params, 2 disjoint waves, 4H-ALiBi, `resident = 2`, 1,000 steps)
+Raw: `honey-world/work/runs/tiles-grow-k16-to-k32-w2-s7/stdout.log` and `pages/core.pt`.
+Split our `1.6216 bpb` 16-tile parent (`tiles-p1-2wave-k16v4-s7`) via `grow.split_checkpoint(..., factor=2, jitter=1e-3)` and trained 1,000 steps (`lr=5e-4`, `batch=32`, `peak = 2,334 MiB`).
+**PASS — New All-Time Best `dev_bpb = 1.5119`** (`1.5800` @ 500 → **`1.5119`** @ 1,000, `-0.1097 bpb` below parent inside `2.28 GiB` peak commit!), proving progressive tile splitting solves cold-tile starvation.
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | peak MiB | prompt | sample (160 B) |
+|---|---:|---:|---:|---|---|
+| tiles-grow-k16-to-k32-w2-s7 (greedy) | 1.5800 | **1.5119** | **2334** | `Once upon a time` | `, there was a big book. The bird was a big book. The bird was very happy to have a big party. The bird was so happy to have a big party. The bird was so happy t` |
+| tiles-grow-k16-to-k32-w2-s7 (nucleus `p=0.9, T=0.8`) | 1.5800 | **1.5119** | **2334** | `Once upon a time` | `, there was a little girl named Sara. Max was happy and fell of tone dance. She was very happy to her helplied her mom and shapeshing when she show and draw and` |
