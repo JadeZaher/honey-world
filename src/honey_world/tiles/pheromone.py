@@ -21,10 +21,11 @@ class PheromoneConfig:
     decay: float = 0.10
     deposit_rate: float = 0.25
     route_bias: float = 0.50
+    neg_weight: float = 0.50
 
 
 class PheromoneField:
-    """Decentralized, evaporating per-stream, per-tile memory substrate."""
+    """Dual-channel (positive attractive + negative repellent) per-stream, per-tile memory substrate."""
 
     def __init__(self, n_tiles: int, d_model: int, cfg: PheromoneConfig | None = None,
                  device: torch.device | None = None, batch_size: int = 1) -> None:
@@ -32,38 +33,47 @@ class PheromoneField:
         self.n_tiles = n_tiles
         self.d_model = d_model
         self.batch_size = batch_size
-        self.field = torch.zeros(batch_size, n_tiles, d_model, device=device)
+        self.field = torch.zeros(batch_size, n_tiles, d_model, device=device)      # P+ (attractive)
+        self.neg_field = torch.zeros(batch_size, n_tiles, d_model, device=device)  # P- (repellent / no-entry)
 
     def to(self, device: torch.device) -> PheromoneField:
         self.field = self.field.to(device)
+        self.neg_field = self.neg_field.to(device)
         return self
 
     def reset(self, batch_size: int | None = None) -> None:
         if batch_size is not None and batch_size != self.batch_size:
             self.batch_size = batch_size
             self.field = torch.zeros(batch_size, self.n_tiles, self.d_model, device=self.field.device)
+            self.neg_field = torch.zeros(batch_size, self.n_tiles, self.d_model, device=self.field.device)
         else:
             self.field.zero_()
+            self.neg_field.zero_()
+
+    def _net_field(self, b: int, device: torch.device) -> torch.Tensor:
+        if self.field.device != device:
+            self.to(device)
+        net = self.field - self.cfg.neg_weight * self.neg_field
+        if net.size(0) == b:
+            return net
+        if net.size(0) == 1:
+            return net.expand(b, -1, -1)
+        return net[:b] if net.size(0) > b else net.mean(dim=0, keepdim=True).expand(b, -1, -1)
 
     def _ensure_batch(self, b: int, device: torch.device) -> torch.Tensor:
-        if self.field.device != device:
-            self.field = self.field.to(device)
-        if self.field.size(0) == b:
-            return self.field
-        if self.field.size(0) == 1:
-            return self.field.expand(b, -1, -1)
-        return self.field[:b] if self.field.size(0) > b else self.field.mean(dim=0, keepdim=True).expand(b, -1, -1)
+        return self._net_field(b, device)
 
     @torch.no_grad()
     def evaporate(self) -> None:
-        """Apply global exponential evaporation P <- (1 - decay) * P."""
+        """Apply global exponential evaporation to both positive and negative trails."""
         self.field.mul_(1.0 - self.cfg.decay)
+        self.neg_field.mul_(1.0 - self.cfg.decay)
 
     @torch.no_grad()
     def deposit(self, tile: int, outputs: torch.Tensor, seq: torch.Tensor | None = None,
-                salience: torch.Tensor | None = None) -> None:
-        """Reinforce tile's pheromone vector per stream, weighted by token salience (e.g. surprisal)
-        so rare entities/cues dominate over high-frequency pronouns and stopwords."""
+                salience: torch.Tensor | None = None, neg_salience: torch.Tensor | None = None) -> None:
+        """Reinforce P+ with high-salience (distinctive/confident/surprising) outputs and P- with
+        negative/repellent signals (low-distinctiveness, repetitive, or confused-routing outputs)."""
         if outputs.numel() == 0:
             return
         scale = outputs.size(-1) ** 0.5 * 0.05
@@ -77,16 +87,18 @@ class PheromoneField:
             return F.normalize(vec, dim=0) * scale
 
         if seq is None or self.batch_size == 1:
-            summary = _pool(outputs, salience)
-            self.field[:, tile].add_(summary.to(self.field.device), alpha=self.cfg.deposit_rate)
+            self.field[:, tile].add_(_pool(outputs, salience).to(self.field.device), alpha=self.cfg.deposit_rate)
+            if neg_salience is not None:
+                self.neg_field[:, tile].add_(_pool(outputs, neg_salience).to(self.neg_field.device), alpha=self.cfg.deposit_rate)
             return
         for bi in range(self.batch_size):
             mask = seq == bi
             if not mask.any():
                 continue
             sal_b = salience[mask] if salience is not None else None
-            summary = _pool(outputs[mask], sal_b)
-            self.field[bi, tile].add_(summary.to(self.field.device), alpha=self.cfg.deposit_rate)
+            self.field[bi, tile].add_(_pool(outputs[mask], sal_b).to(self.field.device), alpha=self.cfg.deposit_rate)
+            if neg_salience is not None:
+                self.neg_field[bi, tile].add_(_pool(outputs[mask], neg_salience[mask]).to(self.neg_field.device), alpha=self.cfg.deposit_rate)
 
     def route_affinity(self, ctx: torch.Tensor) -> torch.Tensor:
         """ACO trail-following bias [B, T, n_tiles] from scaled dot product with per-stream P."""

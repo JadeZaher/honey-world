@@ -70,3 +70,16 @@ def test_surprisal_weighted_deposit_prioritizes_salient_tokens():
     field.deposit(0, outputs, salience=salience)
     vec = field.field[0, 0]
     assert float(vec[1]) > float(vec[0]) * 5.0
+
+
+def test_dual_channel_positive_and_negative_pheromones_repel_common_attract_rare():
+    """Positive trail attracts and negative (no-entry) trail repels in route_affinity."""
+    field = PheromoneField(n_tiles=2, d_model=8, cfg=PheromoneConfig(decay=0.0, deposit_rate=1.0, route_bias=1.0, neg_weight=1.0))
+    common = torch.tensor([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    rare = torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    outputs = torch.stack([common, common, rare])
+    field.deposit(0, outputs, salience=torch.tensor([0.1, 0.1, 8.0]), neg_salience=torch.tensor([8.0, 8.0, 0.1]))
+    ctx = torch.stack([common, rare]).unsqueeze(0)  # [1, 2, 8]
+    aff = field.route_affinity(ctx)[0, :, 0]        # affinity to tile 0 for [common, rare]
+    assert float(aff[1]) > 0.0  # rare token attracted
+    assert float(aff[0]) < 0.0  # common/repetitive token repelled

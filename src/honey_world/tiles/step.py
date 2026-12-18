@@ -45,9 +45,15 @@ class TiledModel:
         loss = self.core.loss(logits, tokens)
         with torch.no_grad():
             tok_ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none")
-            salience_all = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
-            salience_all[:, :-1] = tok_ce.view(tokens.size(0), tokens.size(1) - 1)
-            salience_flat = salience_all.reshape(-1)
+            surprisal = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
+            surprisal[:, :-1] = tok_ce.view(tokens.size(0), tokens.size(1) - 1)
+            # Multi-layer signals: embedding distinctiveness + routing confidence margin + surprisal
+            emb_dist = (ctx.detach() - ctx.detach().mean(dim=1, keepdim=True)).norm(dim=-1)
+            r_logits = self.core.router(ctx.detach())
+            top2 = r_logits.topk(min(2, self.cfg.n_tiles), dim=-1).values
+            route_margin = top2[..., 0] - top2[..., -1]
+            pos_salience_flat = (surprisal + emb_dist + route_margin).reshape(-1)
+            neg_salience_flat = (-surprisal - emb_dist - route_margin).reshape(-1)
         probs = F.softmax(self.core.router(ctx).reshape(-1, self.cfg.n_tiles), dim=-1).mean(dim=0)
         share = torch.tensor([visit_positions(routes, k).numel() for k in range(self.cfg.n_tiles)], device=tokens.device, dtype=torch.float32) / routes[..., 0].numel()
         total = loss + self.router_balance * self.cfg.n_tiles * (probs * share).sum()
@@ -75,7 +81,7 @@ class TiledModel:
             *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=g_tile[index])
             adam_step(tile_parameters(resident), gradients, self.cache.adam[tile], self.lr, self.weight_decay)
             if self.pheromone is not None:
-                self.pheromone.deposit(tile, out, seq=s, salience=salience_flat[index])
+                self.pheromone.deposit(tile, out, seq=s, salience=pos_salience_flat[index], neg_salience=neg_salience_flat[index])
             emb_grad.index_add_(0, index, g_x)
             emb_grad += g_ctx
             self.cache.mark_dirty(tile)
