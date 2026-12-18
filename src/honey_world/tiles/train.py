@@ -49,11 +49,16 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
 
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
           root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
-          sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0) -> dict:
+          sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0,
+          resume: bool = False) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
-    model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
-                    pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles)
+    if resume and (root / "core.pt").exists():
+        model = S.load(root, capacity=resident)
+        model.lr = lr
+    else:
+        model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
+                        pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles)
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -118,6 +123,7 @@ def main() -> None:
     p.add_argument("--chunk-size", type=int, default=0, help="Arm P4: causal lookback chunk size for routing (0=per-byte).")
     p.add_argument("--max-active-tiles", type=int, default=0, help="Arm P4: batch-level active tile cap per wave (0=uncapped).")
     p.add_argument("--l2-tiles", type=int, default=0, help="Arm P4: Host-RAM L2 LRU tile cache capacity (0=disk only).")
+    p.add_argument("--resume", action="store_true", help="Resume/continue training from existing `work/runs/<out>/pages/core.pt`.")
     args = p.parse_args()
     res_scale = args.residual_scale if args.residual_scale is not None else (1.0 / max(args.waves, 1))
     use_pre_norm = args.pre_norm or (args.waves > 1)
@@ -129,7 +135,7 @@ def main() -> None:
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,
                    args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight,
-                   detach_write=args.detach_write, l2_tiles=args.l2_tiles)
+                   detach_write=args.detach_write, l2_tiles=args.l2_tiles, resume=args.resume)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": args.device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

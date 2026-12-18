@@ -244,3 +244,27 @@ def test_p4_causal_chunk_routing_has_no_future_leak_and_l2_absorbs_writes(tmp_pa
     assert model.cache.store.writes == 0  # absorbed in L2 RAM
     model.save(tmp_path / "l2")
     assert model.cache.store.writes > 0   # flushed to disk on save()
+
+
+def test_progressive_tile_split_preserves_function_and_doubles_capacity(tmp_path):
+    """Progressive tile growth (neurogenesis): splitting a trained 2-wave checkpoint by 2x
+    doubles n_tiles per wave bank while keeping step-0 loss close to the parent."""
+    from honey_world.tiles.grow import split_checkpoint
+    from honey_world.tiles.step import build, load
+
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=6, visits=2, ffn_mult=2,
+                      n_heads=4, alibi=True, waves=2, pre_norm=True, residual_scale=0.5)
+    src = tmp_path / "parent"
+    dst = tmp_path / "child"
+    m = build(cfg, src, capacity=2, seed=7)
+    torch.manual_seed(9)
+    tokens = torch.randint(0, 32, (2, 10))
+    m.step(tokens)
+    m.save(src)
+    parent_loss = float(m.core.loss(predict(m, tokens), tokens))
+
+    new_cfg = split_checkpoint(src, dst, factor=2, jitter=1e-4, seed=7)
+    assert new_cfg.n_tiles == 12
+    child = load(dst, capacity=2)
+    child_loss = float(child.core.loss(predict(child, tokens), tokens))
+    assert abs(child_loss - parent_loss) < 0.05
