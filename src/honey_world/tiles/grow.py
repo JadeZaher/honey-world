@@ -17,7 +17,7 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
     """Split a saved `src_pages` checkpoint by `factor` per wave bank into `dst_pages`."""
     if factor < 2:
         raise ValueError("factor must be >= 2")
-    rec = torch.load(src_pages / "core.pt", weights_only=True)
+    rec = torch.load(src_pages / "core.pt", map_location="cpu", weights_only=True)
     old_cfg = TilesConfig(**{k: rec["cfg"][k] for k in TilesConfig.__dataclass_fields__ if k in rec["cfg"]})
     new_n = old_cfg.n_tiles * factor
     new_cfg = TilesConfig(**{**vars(old_cfg), "n_tiles": new_n})
