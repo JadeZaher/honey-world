@@ -108,3 +108,23 @@ def test_pheromone_bank_multi_timescale_and_activation_modulation():
     out_plain = tile(ctx[idx], ctx, seq[idx], pos[idx], seq, 8)
     out_mod = tile(ctx[idx], ctx, seq[idx], pos[idx], seq, 8, act_pheromone=torch.ones(2, 16))
     assert not torch.allclose(out_plain, out_mod)
+
+
+def test_alibi_multihead_breaks_prefix_permutation_blindness():
+    """Depth-1 Tile without ALiBi is permutation-invariant over prefixes ('cat ' == 'act ' at ' ');
+    4-head ALiBi breaks permutation symmetry with zero extra parameters."""
+    tokens = torch.tensor([[99, 97, 116, 32], [97, 99, 116, 32]])  # "cat " vs "act "
+    seq, pos = batch_grid(tokens)
+    space_idx = torch.tensor([3, 7])
+
+    cfg_nope = TilesConfig(vocab_size=128, d_model=16, n_tiles=2, visits=1, ffn_mult=2, n_heads=1, alibi=False)
+    core = Core(cfg_nope, seed=7)
+    ctx = core.emb(tokens).reshape(-1, 16)
+    tile_nope = Tile(cfg_nope, seed=11)
+    out_nope = tile_nope(ctx[space_idx], ctx, seq[space_idx], pos[space_idx], seq, 4)
+    assert torch.allclose(out_nope[0], out_nope[1], atol=1e-6)
+
+    cfg_alibi = TilesConfig(vocab_size=128, d_model=16, n_tiles=2, visits=1, ffn_mult=2, n_heads=4, alibi=True)
+    tile_alibi = Tile(cfg_alibi, seed=11)
+    out_alibi = tile_alibi(ctx[space_idx], ctx, seq[space_idx], pos[space_idx], seq, 4)
+    assert not torch.allclose(out_alibi[0], out_alibi[1], atol=1e-4)

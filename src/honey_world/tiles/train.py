@@ -95,8 +95,10 @@ def main() -> None:
     p.add_argument("--pheromone-bias", type=float, default=0.50)
     p.add_argument("--sequential", action="store_true", help="Advance batch streams sequentially by WINDOW bytes per step.")
     p.add_argument("--jepa-weight", type=float, default=0.0, help="Weight of StepJEPA pheromone-to-next-window latent loss.")
+    p.add_argument("--heads", type=int, default=1, help="Number of attention heads per tile.")
+    p.add_argument("--alibi", action="store_true", help="Enable parameter-free ALiBi linear positional distance bias (Press et al., 2022).")
     args = p.parse_args()
-    cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, args.tiles))
+    cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, args.tiles), n_heads=args.heads, alibi=args.alibi)
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,

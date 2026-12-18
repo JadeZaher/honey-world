@@ -266,3 +266,20 @@ First pheromone arm to **beat the matched baseline** (`3.1643` vs `3.1829`, `-0.
 | run | dev_bpb @ 500 | dev_bpb @ 1000 | dev_bpb @ 1500 | dev eff_rank | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
 |---|---:|---:|---:|---:|---:|---:|---|---|---|
 | tiles-dual-1500-stepjepa-s7 | 3.4674 | **3.2375** | **3.1643** | **9.4** | 1.085 | 2728 | `Once upon a time` | `, t the the the the the the the the the the the the the the the the the the the the the the the the the tre tre the tre tre the tre the tre the tre the tre ` | beats baseline by -0.0186 bpb and expands dev eff_rank +45% (6.5 → 9.4) |
+
+## 2026-12-17 Seed-11 Dual-Channel v2 (`tiles-dual-v2-1500-stepjepa-s11`) & Cross-Seed Plato's Key Procrustes Transfer
+Raw: `honey-world/work/runs/tiles-dual-v2-1500-stepjepa-s11/report.json`.
+Includes the 5 Dual Adversarial/Advocate consensus fixes (z-scored signals, `B>1` `var_floor` guard, `act_pheromone` FFN gate modulation, persisted `pheromone` in `save`/`load`).
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | dev_bpb @ 1500 | dev eff_rank | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
+|---|---:|---:|---:|---:|---:|---:|---|---|---|
+| tiles-dual-v2-1500-stepjepa-s11 | **3.4501** | 3.2423 | 3.1842 | **9.0** | 1.092 | **2687** | `Once upon a time` | ` day, the the the the the the the the the the the the the the the the the the the the the the the the the to the to the to the to the to the to the to the to th` | reproduces +38% eff_rank expansion (`9.0` vs `6.5` baseline) on independent seed 11 |
+
+### Cross-Seed (`seed 7` ↔ `seed 11`) Plato's Key Functional Orthogonal Procrustes Probe
+Fitted closed-form Orthogonal Procrustes rotation + scalar gain `(R = U V^T, α = 1.012)` on 4,096 train tokens (`tiles-dual-1500-stepjepa-s7` donor → `tiles-dual-v2-1500-stepjepa-s11` frozen recipient readout), evaluated on 4,096 held-out dev tokens:
+- **Embedding CKA (`s7` vs `s11`):** `0.9981` (vs `0.0852` untrained `seed 13` null control; `eff_rank` `3.3` vs `3.2`)
+- **Dev Representation CKA (`s7` vs `s11`):** `0.8822` (vs `0.6765` untrained `seed 13` null control; `eff_rank` **`9.4`** vs **`9.0`**)
+- **Functional Transfer (`dev_bpb` on frozen `seed 11` readout):**
+  - Native `seed 11`: `3.1802`
+  - Unrotated `seed 7 → seed 11`: `7.8174` (near 8.00 random byte floor)
+  - **Procrustes Key `seed 7 → seed 11`:** **`3.1980`** (recovers **99.6%** of the `4.637 bpb` cross-seed gap with near-isometric scale `α = 1.012` and zero gradient descent).

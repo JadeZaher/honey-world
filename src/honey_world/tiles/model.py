@@ -20,15 +20,21 @@ class TilesConfig:
     n_tiles: int = 8
     visits: int = 4
     ffn_mult: int = 4
+    n_heads: int = 1
+    alibi: bool = False
 
 
 class Tile(nn.Module):
-    """Self-contained block: attention over the context rows (from the shared embedding), then a gated FFN."""
+    """Self-contained block: multi-head (optional ALiBi) attention over context rows, then a gated FFN."""
 
     def __init__(self, cfg: TilesConfig, seed: int) -> None:
         super().__init__()
         d = cfg.d_model
+        if d % cfg.n_heads != 0:
+            raise ValueError(f"d_model ({d}) must be divisible by n_heads ({cfg.n_heads})")
         self.seed = seed
+        self.n_heads = cfg.n_heads
+        self.alibi = cfg.alibi
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
         self.norm = nn.RMSNorm(d)
         self.w_gate, self.w_up = (nn.Linear(d, d * cfg.ffn_mult, bias=False) for _ in range(2))
@@ -50,12 +56,15 @@ class Tile(nn.Module):
         only to rows of its own sequence at or before it (O(n*T) memory, linear in batch size B).
         Optional `pheromone` [D] is prepended as a virtual stigmergic context token."""
         d = x.size(-1)
+        nh = self.n_heads
+        dh = d // nh
         b = ctx.size(0) // width
         ctx_3d = ctx.view(b, width, d)  # [B, T, D]
         k_all = self.k(ctx_3d)          # [B, T, D]
         v_all = self.v(ctx_3d)          # [B, T, D]
         q_x = self.q(x)                 # [n, D]
         t_idx = torch.arange(width, device=x.device).unsqueeze(0)  # [1, T]
+        slopes = (2.0 ** (-8.0 * torch.arange(1, nh + 1, device=x.device, dtype=x.dtype) / nh)).view(nh, 1, 1) if self.alibi else None
         k_p_all = self.k(pheromone) if pheromone is not None else None
         v_p_all = self.v(pheromone) if pheromone is not None else None
         chunks = []
@@ -65,17 +74,25 @@ class Tile(nn.Module):
             if not mask.any():
                 continue
             idx_b = mask.nonzero(as_tuple=True)[0]
-            q_b = q_x[idx_b]                                       # [n_b, D]
-            scores = (q_b @ k_all[bi].T) * (d ** -0.5)             # [n_b, T]
-            scores = scores.masked_fill(t_idx > pos[idx_b].unsqueeze(1), float("-inf"))
-            v_b = v_all[bi]                                        # [T, D]
+            nb = idx_b.numel()
+            q_b = q_x[idx_b].view(nb, nh, dh).transpose(0, 1)             # [nh, n_b, dh]
+            k_b = k_all[bi].view(width, nh, dh).transpose(0, 1)           # [nh, T, dh]
+            v_b = v_all[bi].view(width, nh, dh).transpose(0, 1)           # [nh, T, dh]
+            scores = torch.bmm(q_b, k_b.transpose(1, 2)) * (dh ** -0.5)   # [nh, n_b, T]
+            pos_b = pos[idx_b].unsqueeze(1)                               # [n_b, 1]
+            if slopes is not None:
+                scores = scores - slopes * (pos_b - t_idx).clamp(min=0).unsqueeze(0)
+            scores = scores.masked_fill((t_idx > pos_b).unsqueeze(0), float("-inf"))
             if k_p_all is not None and v_p_all is not None:
-                k_p = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
-                v_p = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
-                p_score = (q_b @ k_p.T) * (d ** -0.5)              # [n_b, 1]
-                scores = torch.cat([p_score, scores], dim=-1)      # [n_b, T+1]
-                v_b = torch.cat([v_p, v_b], dim=0)                 # [T+1, D]
-            chunks.append(scores.softmax(dim=-1) @ v_b)
+                kp_raw = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
+                vp_raw = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
+                k_p = kp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
+                v_p = vp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
+                p_score = torch.bmm(q_b, k_p.transpose(1, 2)) * (dh ** -0.5)  # [nh, n_b, 1]
+                scores = torch.cat([p_score, scores], dim=-1)             # [nh, n_b, T+1]
+                v_b = torch.cat([v_p, v_b], dim=1)                        # [nh, T+1, dh]
+            out_b = torch.bmm(scores.softmax(dim=-1), v_b).transpose(0, 1).reshape(nb, d)
+            chunks.append(out_b)
             order.append(idx_b)
         attended = torch.empty_like(x)
         if chunks:

@@ -125,7 +125,7 @@ def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
 def load(root: Path, capacity: int = 1 << 30) -> TiledModel:
     """Rebuilds a saved model; tiles come back from the store page by page."""
     record = torch.load(root / "core.pt", weights_only=True)
-    config = TilesConfig(**{k: record["cfg"][k] for k in TilesConfig.__dataclass_fields__})
+    config = TilesConfig(**{k: record["cfg"][k] for k in TilesConfig.__dataclass_fields__ if k in record["cfg"]})
     core = Core(config)
     core.load_state_dict(record["core"])
     cache = ResidentCache(config, PageStore(root), capacity)
