@@ -28,6 +28,7 @@ class TilesConfig:
     diff_write: bool = False
     chunk_size: int = 0
     max_active_tiles: int = 0
+    delta_rank: int = 0
 
 
 class Tile(nn.Module):
@@ -59,7 +60,9 @@ class Tile(nn.Module):
             self.norm.weight.fill_(1.0)
 
     def forward(self, x: torch.Tensor, ctx: torch.Tensor, seq: torch.Tensor, pos: torch.Tensor, ctx_seq: torch.Tensor, width: int,
-                pheromone: torch.Tensor | None = None, act_pheromone: torch.Tensor | None = None) -> torch.Tensor:
+                pheromone: torch.Tensor | None = None, act_pheromone: torch.Tensor | None = None,
+                delta_mem: tuple[torch.Tensor, nn.Linear, nn.Linear] | None = None,
+                return_attended: bool = False) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
         """`x` [n, D] inputs of visited positions; `ctx` [B*T, D] all context rows; `seq`/`pos` of each
         visited position; `ctx_seq` of each context row and `width` rows per sequence. A position attends
         only to rows of its own sequence at or before it (O(n*T) memory, linear in batch size B).
@@ -108,6 +111,12 @@ class Tile(nn.Module):
         attended = torch.empty_like(x)
         if chunks:
             attended[torch.cat(order)] = torch.cat(chunks, dim=0)
+        att_ctx = attended
+        if delta_mem is not None:
+            s_tile, w_pq, w_po = delta_mem
+            q_mem = F.normalize(w_pq(attended), dim=-1)
+            m_mem = torch.bmm(s_tile[seq], q_mem.unsqueeze(-1)).squeeze(-1)
+            attended = attended + w_po(m_mem)
         h = self.norm(x + attended)
         gate = self.w_gate(h)
         if act_pheromone is not None:
@@ -115,7 +124,8 @@ class Tile(nn.Module):
             ap = act_pheromone[seq] if act_pheromone.dim() == 2 else act_pheromone.view(1, d)
             gain = torch.tanh(ap.mean(dim=-1, keepdim=True)) * 0.5
             gate = gate * (1.0 + gain)
-        return attended + self.w_down(F.silu(gate) * self.w_up(h))
+        out = attended + self.w_down(F.silu(gate) * self.w_up(h))
+        return (out, att_ctx) if return_attended else out
 
 
 class Core(nn.Module):
@@ -139,6 +149,20 @@ class Core(nn.Module):
         else:
             self.write_proj = None
             self.write_gate = None
+        if cfg.delta_rank > 0:
+            r = cfg.delta_rank
+            self.w_pq = nn.Linear(cfg.d_model, r, bias=False)
+            self.w_pk = nn.Linear(cfg.d_model, r, bias=False)
+            self.w_pv = nn.Linear(cfg.d_model, r, bias=False)
+            self.w_po = nn.Linear(r, cfg.d_model, bias=False)
+            self.w_beta = nn.Linear(cfg.d_model, 1, bias=True)
+            for layer in (self.w_pq, self.w_pk, self.w_pv):
+                nn.init.normal_(layer.weight, std=0.02)
+            nn.init.zeros_(self.w_po.weight)
+            nn.init.zeros_(self.w_beta.weight)
+            nn.init.zeros_(self.w_beta.bias)
+        else:
+            self.w_pq = self.w_pk = self.w_pv = self.w_po = self.w_beta = None
 
     def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
                cap_active: bool = True) -> torch.Tensor:

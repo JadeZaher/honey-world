@@ -13,6 +13,7 @@ import torch.nn.functional as F
 
 from ..text_data import ByteCorpus, decode
 from . import step as S
+from .delta_pheromone import DeltaPheromoneConfig
 from .model import TilesConfig
 from .pheromone import PheromoneConfig
 
@@ -26,15 +27,20 @@ def parameters(cfg: TilesConfig) -> int:
 
 
 def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, windows: int = 32) -> float:
-    """Held-out bits per byte on fixed dev windows, with no update (stashes/zeros pheromone for clean strided eval)."""
+    """Held-out bits per byte on fixed dev windows, with no update (stashes/zeros pheromones for clean strided eval)."""
     saved = None
     if model.pheromone is not None:
         saved = (model.pheromone.batch_size, model.pheromone.field.clone(), model.pheromone.neg_field.clone())
+    saved_d = None
+    if model.delta_pheromone is not None:
+        saved_d = (model.delta_pheromone.batch_size, model.delta_pheromone.S.detach().clone())
     try:
         total, count = 0.0, 0
         for x in torch.chunk(corpus.dev_windows(windows).to(device), 8):
             if model.pheromone is not None:
                 model.pheromone.reset(x.size(0))
+            if model.delta_pheromone is not None:
+                model.delta_pheromone.reset(x.size(0))
             logits = S.predict(model, x)
             total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), x[:, 1:].reshape(-1), reduction="sum").item()
             count += x[:, 1:].numel()
@@ -45,12 +51,16 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
             model.pheromone.reset(bs)
             model.pheromone.field.copy_(f_pos)
             model.pheromone.neg_field.copy_(f_neg)
+        if saved_d is not None and model.delta_pheromone is not None:
+            bs_d, s_old = saved_d
+            model.delta_pheromone.reset(bs_d)
+            model.delta_pheromone.S.copy_(s_old)
 
 
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
           root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
           sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0,
-          resume: bool = False) -> dict:
+          resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     if resume and (root / "core.pt").exists():
@@ -62,11 +72,13 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                 model.core_adam[name] = (m_t.to(device), v_t.to(device))
     else:
         model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
-                        pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles)
+                        pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles, delta_cfg=delta_cfg)
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
         model.pheromone.to(device)
+    if model.delta_pheromone is not None:
+        model.delta_pheromone.to(device)
     corpus = ByteCorpus.from_path(corpus_path, WINDOW, 0.02)
     rng = np.random.default_rng(seed)
     stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
@@ -128,18 +140,22 @@ def main() -> None:
     p.add_argument("--max-active-tiles", type=int, default=0, help="Arm P4: batch-level active tile cap per wave (0=uncapped).")
     p.add_argument("--l2-tiles", type=int, default=0, help="Arm P4: Host-RAM L2 LRU tile cache capacity (0=disk only).")
     p.add_argument("--resume", action="store_true", help="Resume/continue training from existing `work/runs/<out>/pages/core.pt`.")
+    p.add_argument("--delta-rank", type=int, default=0, help="Arm P2: Delta-Rule fast-weight matrix pheromone rank (e.g. 32).")
+    p.add_argument("--delta-decay", type=float, default=0.05)
+    p.add_argument("--delta-alpha", type=float, default=0.50)
     args = p.parse_args()
     res_scale = args.residual_scale if args.residual_scale is not None else (1.0 / max(args.waves, 1))
     use_pre_norm = args.pre_norm or (args.waves > 1)
     bank = args.tiles // args.waves
     cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, bank), n_heads=args.heads, alibi=args.alibi,
                       waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write,
-                      chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles)
+                      chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles, delta_rank=args.delta_rank)
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
+    d_cfg = DeltaPheromoneConfig(args.delta_rank, args.delta_decay, args.delta_alpha) if args.delta_rank > 0 else None
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,
                    args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight,
-                   detach_write=args.detach_write, l2_tiles=args.l2_tiles, resume=args.resume)
+                   detach_write=args.detach_write, l2_tiles=args.l2_tiles, resume=args.resume, delta_cfg=d_cfg)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": args.device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

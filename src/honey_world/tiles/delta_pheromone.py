@@ -1,0 +1,90 @@
+"""Arm P2 Rev 2: Contextual Delta-Rule Fast-Weight Matrix Pheromones (S in R^{B x N_tiles x r x r}).
+
+Replaces O(1)-capacity vector trails with per-tile, per-stream associative matrices S[b, k] in R^{r x r}:
+  - Content-addressed readout: m_i = w_po(S[b, k] @ normalize(w_pq(attended_i)))
+  - Error-correcting Delta deposit: S <- (1 - decay) * S + alpha * mean_i(beta_i * (v_i - S k_i) outer k_i)
+  - Supports 1-step differentiable cross-window credit into (w_pk, w_pv, w_beta) with 0 extra paged tiles.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+@dataclass(frozen=True)
+class DeltaPheromoneConfig:
+    rank: int = 32
+    decay: float = 0.05
+    alpha: float = 0.50
+
+
+class DeltaPheromoneField:
+    """Per-stream, per-tile low-rank associative fast-weight matrix substrate S[B, N_tiles, r, r]."""
+
+    def __init__(self, n_tiles: int, cfg: DeltaPheromoneConfig | None = None,
+                 device: torch.device | None = None, batch_size: int = 1) -> None:
+        self.cfg = cfg or DeltaPheromoneConfig()
+        self.n_tiles = n_tiles
+        self.rank = self.cfg.rank
+        self.batch_size = batch_size
+        self.S = torch.zeros(batch_size, n_tiles, self.rank, self.rank, device=device)
+
+    def to(self, device: torch.device) -> DeltaPheromoneField:
+        self.S = self.S.to(device)
+        return self
+
+    def reset(self, batch_size: int | None = None) -> None:
+        b = batch_size if batch_size is not None else self.batch_size
+        self.batch_size = b
+        self.S = torch.zeros(b, self.n_tiles, self.rank, self.rank, device=self.S.device)
+
+    def tile_matrix(self, tile: int, device: torch.device, batch_size: int) -> torch.Tensor:
+        """Return S[:, tile] of shape [B, r, r] on `device`."""
+        if self.S.device != device:
+            self.S = self.S.to(device)
+        if self.S.size(0) == batch_size:
+            return self.S[:, tile]
+        if self.S.size(0) == 1:
+            return self.S[:, tile].expand(batch_size, -1, -1)
+        return self.S[:batch_size, tile] if self.S.size(0) > batch_size else self.S[:, tile].mean(0, keepdim=True).expand(batch_size, -1, -1)
+
+    def read(self, tile_s: torch.Tensor, q: torch.Tensor, seq: torch.Tensor) -> torch.Tensor:
+        """Content-addressed readout: m_i = S[seq_i, tile] @ q_i -> [n, r]."""
+        return torch.bmm(tile_s[seq], q.unsqueeze(-1)).squeeze(-1)
+
+    def update_out_of_place(
+        self,
+        staged: list[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor]],
+        w_pk: nn.Linear,
+        w_pv: nn.Linear,
+        w_beta: nn.Linear,
+        detach: bool = False,
+    ) -> None:
+        """Out-of-place Delta-Rule update after Core adam_step, globally detaching t-2 graphs."""
+        rho = self.cfg.decay
+        alpha = self.cfg.alpha
+        base = self.S.detach() * (1.0 - rho)
+        delta = torch.zeros_like(base)
+        for tile, att_d, out_d, seq in staged:
+            if att_d.numel() == 0:
+                continue
+            k = F.normalize(w_pk(att_d), dim=-1)               # [n, r]
+            v = torch.tanh(w_pv(out_d))                        # [n, r]
+            beta = torch.sigmoid(w_beta(att_d))                # [n, 1]
+            if detach:
+                k, v, beta = k.detach(), v.detach(), beta.detach()
+            for bi in range(self.batch_size):
+                mask = seq == bi
+                if not mask.any():
+                    continue
+                kb = k[mask]                                   # [n_b, r]
+                vb = v[mask]                                   # [n_b, r]
+                bb = beta[mask]                                # [n_b, 1]
+                pred = kb @ base[bi, tile].T                   # [n_b, r]
+                err = (vb - pred) * bb                         # [n_b, r]
+                upd = (err.T @ kb) / max(kb.size(0), 1)        # [r, r]
+                delta[bi, tile] = delta[bi, tile] + alpha * upd
+        self.S = base + delta
