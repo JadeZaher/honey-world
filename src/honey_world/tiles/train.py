@@ -56,6 +56,10 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     if resume and (root / "core.pt").exists():
         model = S.load(root, capacity=resident, l2_tiles=l2_tiles)
         model.lr = lr
+        for name in list(model.core_adam.get("names", [])):
+            if name in model.core_adam:
+                m_t, v_t = model.core_adam[name]
+                model.core_adam[name] = (m_t.to(device), v_t.to(device))
     else:
         model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
                         pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles)
