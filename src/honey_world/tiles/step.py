@@ -194,7 +194,7 @@ class TiledModel:
                     0.2 + F.cosine_similarity(m_neg, v_win, dim=-1) - F.cosine_similarity(m_pos, v_win, dim=-1)
                 ).mean()
                 contrastive_val = float(c_loss.detach())
-                c_grads = torch.autograd.grad(c_loss, (self.core.w_pq.weight, *dw_params), allow_unused=True)
+                c_grads = torch.autograd.grad(c_loss, (self.core.w_pq.weight, *dw_params), retain_graph=True, allow_unused=True)
                 if g_wpq is not None and c_grads[0] is not None:
                     g_wpq = g_wpq + c_grads[0]
                 c_dw = [g if g is not None else torch.zeros_like(p) for g, p in zip(c_grads[1:], dw_params)]
