@@ -309,3 +309,13 @@ Raw: `honey-world/work/runs/tiles-p1-{c1b-1wave-k16v8,2wave-k16v4}-s7/report.jso
 |---|---:|---:|---:|---:|---:|---|---|---|
 | tiles-p1-c1b-1wave-k16v8-s7 | **2.8040** | 1.9335 | 1.7253 | 1.710 | 3099 | `Once upon a time` | `, there was a little boy named Tim. The bird was sad and had a big ball and the ball and the ball and the ball and the ball and the ball and the ball and the ba` | flat Depth-1 control; loops on ` and the ball` |
 | tiles-p1-2wave-k16v4-s7 | 3.0461 | **1.9299** | **1.6216** | **1.690** | **2519** | `Once upon a time` | `, there was a little boy named Tim. The bird was scared and said, "I will too. I will the bird to play with the ball and said, "I will too. I will the bird to p` | **PASS (-0.1037 bpb vs C1b, -580 MiB peak); new all-time best dev_bpb** |
+
+## 2026-12-18 Arm P3 Rev 2: 1-Step Differentiable Write Credit (`tiles-p3-diffwrite-k16w2-s7`) vs Matched Detached Control `C3` (`tiles-p3-c3-detach-k16w2-s7`)
+Raw: `honey-world/work/runs/tiles-p3-{c3-detach,diffwrite}-k16w2-s7/report.json`.
+100% parameter- & architecture-matched (`16` tiles, `2` disjoint waves, `4` visits/wave, `4H-ALiBi`, `resident = 2`, `1,000` steps).
+**Result:** 1-step differentiable cross-window write credit (`write_proj_norm = 10.26` vs `0.00` in `C3`) beat detached `C3` by **`-0.1014 bpb`** at step 500 (`2.8593` vs `2.9607`), **`-0.0536 bpb`** at step 1,000 (`1.7784` vs `1.8320`), and **`-0.0770 bpb`** on sequential `w2` (`1.66656` vs `1.74356`, `warm - shuf = -0.00099` vs `-0.00145`), inside `3,027 MiB` peak commit.
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | seq w2 warm | warm−shuf | write_proj norm | peak MiB | prompt | greedy sample (160 B) |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| tiles-p3-c3-detach-k16w2-s7 | 2.9607 | 1.8320 | 1.74356 | -0.00145 | 0.0000 | 2698 | `Once upon a time` | `, there was a little girl named Tim. Tim loved to play with his friends and said, "I can his friends."\nThe bird was a big tree and said, "I can have the big bal` |
+| tiles-p3-diffwrite-k16w2-s7 | **2.8593** | **1.7784** | **1.66656** | -0.00099 | **10.2598** | 3027 | `Once upon a time` | `, there was a big box and the bird. The bird was so happy to the bird was so happy to the bird was so happy. The bird was so happy to the bird. The bird was so ` |
