@@ -319,3 +319,12 @@ Raw: `honey-world/work/runs/tiles-p3-{c3-detach,diffwrite}-k16w2-s7/report.json`
 |---|---:|---:|---:|---:|---:|---:|---|---|
 | tiles-p3-c3-detach-k16w2-s7 | 2.9607 | 1.8320 | 1.74356 | -0.00145 | 0.0000 | 2698 | `Once upon a time` | `, there was a little girl named Tim. Tim loved to play with his friends and said, "I can his friends."\nThe bird was a big tree and said, "I can have the big bal` |
 | tiles-p3-diffwrite-k16w2-s7 | **2.8593** | **1.7784** | **1.66656** | -0.00099 | **10.2598** | 3027 | `Once upon a time` | `, there was a big box and the bird. The bird was so happy to the bird was so happy to the bird was so happy. The bird was so happy to the bird. The bird was so ` |
+
+## 2026-12-18 Arm P4 Rev 2: 1B Scale Efficiency (`tiles-p4-1b-k1017-s7`, 1,017 tiles, 1,000,078,080 params, batch 64, 30 steps, `--chunk-size 32 --max-active-tiles 16 --l2-tiles 16`)
+Raw: `honey-world/work/runs/tiles-p4-1b-k1017-s7/report.json`.
+**PASS (beat both pre-registered throughput and SSD-write targets):** Causal lookback chunk routing + active-tile cap `M=16` + Host-RAM `L2PageStore(16)` cut 1.0B steady-state step time **`7.6×`** (`14.95` → **`1.96 s/step`**), SSD reads **`1,199×`** (`8,390` → **`7`**), and SSD writes **`9.5×`** (`4,531` → **`479`**) inside `2,941 MiB` peak job commit.
+
+| run | dev_bpb @ 15 | dev_bpb @ 30 | s/step (16–30) | peak MiB | pages R / W | sample | verdict |
+|---|---:|---:|---:|---:|---|---|---|
+| tiles-1b-k1017-v2-probe-s7 (before) | 7.8231 | 7.2272 | 14.95 | 2380 | 8390 / 4531 | skipped (`--sample-bytes 0`) | baseline 1B O(n*T) probe |
+| tiles-p4-1b-k1017-s7 (Arm P4 Rev 2) | 7.9461 | 7.8260 | **1.96** | **2941** | **7 / 479** | skipped (`--sample-bytes 0`) | **PASS: 7.6× faster (10k steps ~5.4h vs ~45h), 1,199× fewer SSD reads, 9.5× fewer SSD writes** |
