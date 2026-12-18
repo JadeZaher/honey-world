@@ -258,3 +258,11 @@ Both arms beat the 3.313 byte-bigram floor under `honey_world.bounded` (`<= 2,77
 - `bpb_warm` (`P = deposit(w1)`): **`3.14478`** (`-0.00482 bpb` vs cold)
 - `bpb_shuf` (`P = deposit(roll(w1, 1))`): `3.14563` (`-0.00084 bpb` warm vs shuffled; `p_norm = 2.8800`)
 - Verdict: small positive story-specific cross-window signal (`-0.00084 bpb` warm vs mismatched-story control) plus a larger `-0.0040 bpb` non-zero-pheromone distribution effect; uniform mean deposit is still too coarse to carry strong entity cues.
+
+## 2026-12-17 honey-world tiled core Dual-Channel Multi-Signal Pheromone + StepJEPA (`tiles-dual-1500-stepjepa-s7`, 8 tiles, 2 resident, batch 32, 1,500 steps, `--sequential`, TinyStories)
+Raw: `honey-world/work/runs/tiles-dual-1500-stepjepa-s7/report.json`.
+First pheromone arm to **beat the matched baseline** (`3.1643` vs `3.1829`, `-0.0186 bpb`) and expand dev representation effective rank by **+45%** (`9.4` vs `6.5` baseline, `6.6` single-channel; `Dev repr CKA = 0.8200`, `peak = 2,728 MiB`).
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | dev_bpb @ 1500 | dev eff_rank | s/step | peak MiB | prompt | greedy sample (160 B) | verdict |
+|---|---:|---:|---:|---:|---:|---:|---|---|---|
+| tiles-dual-1500-stepjepa-s7 | 3.4674 | **3.2375** | **3.1643** | **9.4** | 1.085 | 2728 | `Once upon a time` | `, t the the the the the the the the the the the the the the the the the the the the the the the the the tre tre the tre tre the tre the tre the tre the tre ` | beats baseline by -0.0186 bpb and expands dev eff_rank +45% (6.5 → 9.4) |
