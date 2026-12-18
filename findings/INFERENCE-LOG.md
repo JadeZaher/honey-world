@@ -347,3 +347,13 @@ Split our `1.6216 bpb` 16-tile parent (`tiles-p1-2wave-k16v4-s7`) via `grow.spli
 |---|---:|---:|---:|---|---|
 | tiles-grow-k16-to-k32-w2-s7 (greedy) | 1.5800 | **1.5119** | **2334** | `Once upon a time` | `, there was a big book. The bird was a big book. The bird was very happy to have a big party. The bird was so happy to have a big party. The bird was so happy t` |
 | tiles-grow-k16-to-k32-w2-s7 (nucleus `p=0.9, T=0.8`) | 1.5800 | **1.5119** | **2334** | `Once upon a time` | `, there was a little girl named Sara. Max was happy and fell of tone dance. She was very happy to her helplied her mom and shapeshing when she show and draw and` |
+
+## 2026-12-18 Progressive Tile Growth Rung 2 (`tiles-grow-k32-to-k64-w2-s7`, 32 → 64 tiles, 62.98M params, 2 disjoint waves, 4H-ALiBi, `resident = 2`, 700 total steps)
+Raw: `honey-world/work/runs/tiles-grow-k32-to-k64-w2-s7/stdout.log` and `pages/core.pt`.
+Split our `1.5119 bpb` 32-tile parent (`tiles-grow-k16-to-k32-w2-s7`) via `grow.split_checkpoint(..., factor=2, jitter=1e-3)` and trained 700 total steps (`400 + 300`, `lr=3e-4`, `batch=32`, `peak = 2,530 MiB`).
+**PASS — New All-Time Best `dev_bpb = 1.4767`** (`1.5947` @ 400 → **`1.4767`** @ 700, `-0.0352 bpb` below 32-tile parent and `-0.1449 bpb` below 16-tile grandparent inside `2.47 GiB` peak commit!).
+
+| run | dev_bpb @ 400 | dev_bpb @ 700 | peak MiB | prompt | sample (160 B) |
+|---|---:|---:|---:|---|---|
+| tiles-grow-k32-to-k64-w2-s7 (greedy) | 1.5947 | **1.4767** | **2530** | `Once upon a time` | `, there was a little girl named Lily. She loved to play with the ball and said, "I will take the ball and saw the ball and started to make the ball and said, "I` |
+| tiles-grow-k32-to-k64-w2-s7 (nucleus `p=0.9, T=0.8`) | 1.5947 | **1.4767** | **2530** | `Once upon a time` | `, there was a big tree little girl named Lily went to the bathroom. She liked to play with her mom and play with her and became friends. One day, Tom and Sue ha` |
