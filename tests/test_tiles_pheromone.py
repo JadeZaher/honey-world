@@ -5,7 +5,7 @@ import torch
 
 from honey_world.tiles.model import Core, Tile, TilesConfig, batch_grid
 from honey_world.tiles.pager import ResidentCache
-from honey_world.tiles.pheromone import PheromoneConfig, PheromoneField
+from honey_world.tiles.pheromone import PheromoneBank, PheromoneConfig, PheromoneField
 from honey_world.tiles.step import TiledModel, predict
 
 
@@ -83,3 +83,28 @@ def test_dual_channel_positive_and_negative_pheromones_repel_common_attract_rare
     aff = field.route_affinity(ctx)[0, :, 0]        # affinity to tile 0 for [common, rare]
     assert float(aff[1]) > 0.0  # rare token attracted
     assert float(aff[0]) < 0.0  # common/repetitive token repelled
+
+
+def test_pheromone_bank_multi_timescale_and_activation_modulation():
+    """Fast/slow pheromone channels evaporate at distinct rates, flower channels allocate cleanly,
+    and act_pheromone modulates Tile.forward's gated FFN output."""
+    bank = PheromoneBank(n_tiles=4, d_model=16, batch_size=2)
+    vec = torch.ones(2, 16)
+    bank.channels["alarm"].deposit(0, vec)
+    bank.channels["pred"].deposit(0, vec)
+    fl = bank.flower_channel("animal")
+    fl.deposit(0, vec)
+    bank.evaporate_all()
+    # Fast alarm decays more than slow pred, which decays more than very-slow flower channel
+    assert float(bank.channels["alarm"].field.norm()) < float(bank.channels["pred"].field.norm()) < float(fl.field.norm())
+
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=4, visits=2, ffn_mult=2)
+    tile = Tile(cfg, seed=7)
+    core = Core(cfg, seed=7)
+    tokens = torch.randint(0, 32, (2, 8))
+    ctx = core.emb(tokens).reshape(-1, 16)
+    seq, pos = batch_grid(tokens)
+    idx = torch.tensor([0, 3, 9, 14])
+    out_plain = tile(ctx[idx], ctx, seq[idx], pos[idx], seq, 8)
+    out_mod = tile(ctx[idx], ctx, seq[idx], pos[idx], seq, 8, act_pheromone=torch.ones(2, 16))
+    assert not torch.allclose(out_plain, out_mod)

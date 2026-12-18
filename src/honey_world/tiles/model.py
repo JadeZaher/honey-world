@@ -44,7 +44,7 @@ class Tile(nn.Module):
             self.norm.weight.fill_(1.0)
 
     def forward(self, x: torch.Tensor, ctx: torch.Tensor, seq: torch.Tensor, pos: torch.Tensor, ctx_seq: torch.Tensor, width: int,
-                pheromone: torch.Tensor | None = None) -> torch.Tensor:
+                pheromone: torch.Tensor | None = None, act_pheromone: torch.Tensor | None = None) -> torch.Tensor:
         """`x` [n, D] inputs of visited positions; `ctx` [B*T, D] all context rows; `seq`/`pos` of each
         visited position; `ctx_seq` of each context row and `width` rows per sequence. A position attends
         only to rows of its own sequence at or before it (O(n*T) memory, linear in batch size B).
@@ -81,7 +81,13 @@ class Tile(nn.Module):
         if chunks:
             attended[torch.cat(order)] = torch.cat(chunks, dim=0)
         h = self.norm(x + attended)
-        return attended + self.w_down(F.silu(self.w_gate(h)) * self.w_up(h))
+        gate = self.w_gate(h)
+        if act_pheromone is not None:
+            # Activation-shaping pheromone modulates the FFN gate per visited token (bounded tanh gain)
+            ap = act_pheromone[seq] if act_pheromone.dim() == 2 else act_pheromone.view(1, d)
+            gain = torch.tanh(ap.mean(dim=-1, keepdim=True)) * 0.5
+            gate = gate * (1.0 + gain)
+        return attended + self.w_down(F.silu(gate) * self.w_up(h))
 
 
 class Core(nn.Module):

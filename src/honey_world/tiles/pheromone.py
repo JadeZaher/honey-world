@@ -113,3 +113,34 @@ class PheromoneField:
         b = batch_size or self.batch_size
         p = self._ensure_batch(b, device)[:, tile]  # [B, D]
         return p[0] if b == 1 else p
+
+
+class PheromoneBank:
+    """Multi-species, multi-timescale pheromone bank (route, act, pred, alarm, and flower-tagged channels)."""
+
+    DEFAULT_DECAYS: dict[str, float] = {"route": 0.10, "act": 0.25, "pred": 0.03, "alarm": 0.35}
+
+    def __init__(self, n_tiles: int, d_model: int, batch_size: int = 1,
+                 decays: dict[str, float] | None = None, device: torch.device | None = None) -> None:
+        self.n_tiles, self.d_model, self.batch_size = n_tiles, d_model, batch_size
+        spec = decays or self.DEFAULT_DECAYS
+        self.channels: dict[str, PheromoneField] = {
+            name: PheromoneField(n_tiles, d_model, PheromoneConfig(decay=rho), device=device, batch_size=batch_size)
+            for name, rho in spec.items()
+        }
+
+    def flower_channel(self, flower: str, decay: float = 0.01) -> PheromoneField:
+        """Return (or lazily allocate) a slow-evaporating flower-tagged cue pheromone channel."""
+        key = f"flower:{flower}"
+        if key not in self.channels:
+            dev = next(iter(self.channels.values())).field.device
+            self.channels[key] = PheromoneField(self.n_tiles, self.d_model, PheromoneConfig(decay=decay),
+                                                device=dev, batch_size=self.batch_size)
+        return self.channels[key]
+
+    @torch.no_grad()
+    def evaporate_all(self) -> None:
+        """Evaporate every pheromone species at its own timescale."""
+        for ch in self.channels.values():
+            ch.evaporate()
+
