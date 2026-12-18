@@ -47,13 +47,15 @@ class TiledModel:
             tok_ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none")
             surprisal = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
             surprisal[:, :-1] = tok_ce.view(tokens.size(0), tokens.size(1) - 1)
-            # Multi-layer signals: embedding distinctiveness + routing confidence margin + surprisal
+            # Multi-layer signals, z-scored per sequence so no single scale dominates softmax
+            def _z(t: torch.Tensor) -> torch.Tensor:
+                return (t - t.mean(dim=1, keepdim=True)) / (t.std(dim=1, keepdim=True, unbiased=False) + 1e-6)
             emb_dist = (ctx.detach() - ctx.detach().mean(dim=1, keepdim=True)).norm(dim=-1)
             r_logits = self.core.router(ctx.detach())
             top2 = r_logits.topk(min(2, self.cfg.n_tiles), dim=-1).values
             route_margin = top2[..., 0] - top2[..., -1]
-            pos_salience_flat = (surprisal + emb_dist + route_margin).reshape(-1)
-            neg_salience_flat = (-surprisal - emb_dist - route_margin).reshape(-1)
+            pos_salience_flat = (_z(surprisal) + _z(emb_dist) + _z(route_margin)).reshape(-1)
+            neg_salience_flat = (-pos_salience_flat)
         probs = F.softmax(self.core.router(ctx).reshape(-1, self.cfg.n_tiles), dim=-1).mean(dim=0)
         share = torch.tensor([visit_positions(routes, k).numel() for k in range(self.cfg.n_tiles)], device=tokens.device, dtype=torch.float32) / routes[..., 0].numel()
         total = loss + self.router_balance * self.cfg.n_tiles * (probs * share).sum()
@@ -64,7 +66,7 @@ class TiledModel:
             pred_lat = torch.bmm(seq_probs.unsqueeze(1), p_field).squeeze(1)  # [B, D]
             target_lat = (ctx + tile_sum.view_as(ctx)).mean(dim=1).detach()   # [B, D]
             jepa_mse = F.mse_loss(F.normalize(pred_lat, dim=-1), F.normalize(target_lat, dim=-1))
-            var_floor = F.relu(0.1 - pred_lat.std(dim=0, unbiased=False)).mean()
+            var_floor = F.relu(0.1 - pred_lat.std(dim=0, unbiased=False)).mean() if tokens.size(0) > 1 else torch.zeros((), device=ctx.device)
             jepa_loss = jepa_mse + var_floor
             total = total + self.jepa_weight * jepa_loss
             jepa_val = float(jepa_loss.detach())
@@ -77,7 +79,7 @@ class TiledModel:
             resident = self.cache.get(tile)
             x = x.detach().requires_grad_()  # a separate leaf: the context gradient must not include the input's own path
             p_vec = self.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if self.pheromone is not None else None
-            out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec)
+            out = resident(x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec)
             *gradients, g_x, g_ctx = torch.autograd.grad(out, (*tile_parameters(resident), x, flat), grad_outputs=g_tile[index])
             adam_step(tile_parameters(resident), gradients, self.cache.adam[tile], self.lr, self.weight_decay)
             if self.pheromone is not None:
@@ -96,7 +98,14 @@ class TiledModel:
         for index in list(self.cache.tiles):
             self.cache.evict(index)
         root.mkdir(parents=True, exist_ok=True)
-        torch.save({"core": self.core.state_dict(), "adam": self.core_adam, "cfg": vars(self.cfg)}, root / "core.pt")
+        payload = {"core": self.core.state_dict(), "adam": self.core_adam, "cfg": vars(self.cfg)}
+        if self.pheromone is not None:
+            payload["pheromone"] = {
+                "cfg": vars(self.pheromone.cfg),
+                "field": self.pheromone.field.detach().cpu(),
+                "neg_field": self.pheromone.neg_field.detach().cpu(),
+            }
+        torch.save(payload, root / "core.pt")
 
     def close(self) -> None:
         """Writes changed tiles back and releases every resident tile."""
@@ -120,7 +129,14 @@ def load(root: Path, capacity: int = 1 << 30) -> TiledModel:
     core = Core(config)
     core.load_state_dict(record["core"])
     cache = ResidentCache(config, PageStore(root), capacity)
-    model = TiledModel(config, core, cache)
+    p_field = None
+    if "pheromone" in record:
+        pr = record["pheromone"]
+        pcfg = PheromoneConfig(**{k: pr["cfg"][k] for k in PheromoneConfig.__dataclass_fields__ if k in pr["cfg"]})
+        p_field = PheromoneField(config.n_tiles, config.d_model, pcfg, batch_size=pr["field"].size(0))
+        p_field.field.copy_(pr["field"])
+        p_field.neg_field.copy_(pr["neg_field"])
+    model = TiledModel(config, core, cache, pheromone=p_field)
     model.core_adam = record["adam"]
     return model
 
@@ -139,7 +155,7 @@ def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes
             index = visit_positions(routes, tile)
             x, flat, s, p, all_seq, width = model._tile_inputs(ctx, index, seq, pos)
             p_vec = model.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if model.pheromone is not None else None
-            tile_sum[index] += model.cache.get(tile)(x.detach(), flat.detach(), s, p, all_seq, width, pheromone=p_vec)
+            tile_sum[index] += model.cache.get(tile)(x.detach(), flat.detach(), s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec)
     return tile_sum
 
 
