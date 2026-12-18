@@ -68,3 +68,20 @@ def test_p2_delta_pheromone_end_to_end_cross_window_gradient_and_checkpoint(tmp_
     m_c2.step(w1)
     info_c2 = m_c2.step(w2)
     assert info_c2["delta_write_grad_norm"] == 0.0
+
+
+def test_stream_centering_eliminates_global_bias_and_contrastive_margin_flows():
+    """Stream-centered S guarantees mean_b(S[b]) == 0 (preventing story-invariant global bias)
+    and contrastive shuffled-stream margin delivers gradients into (w_pk, w_pv, w_beta)."""
+    cfg = TilesConfig(vocab_size=32, d_model=16, n_tiles=6, visits=2, ffn_mult=2,
+                      n_heads=4, alibi=True, waves=2, pre_norm=True, residual_scale=0.5, delta_rank=8)
+    d_cfg = DeltaPheromoneConfig(rank=8, decay=0.05, alpha=0.5, center_streams=True)
+    m = build(cfg, None, capacity=2, seed=7, pheromone_streams=4, delta_cfg=d_cfg, delta_contrastive=0.25)
+    torch.manual_seed(41)
+    w1 = torch.randint(0, 32, (4, 10))
+    w2 = torch.randint(0, 32, (4, 10))
+    m.step(w1)
+    # Cross-stream mean of S must be identically zero
+    assert float(m.delta_pheromone.S.mean(dim=0).abs().max()) < 1e-6
+    info = m.step(w2)
+    assert info["delta_write_grad_norm"] > 0.0

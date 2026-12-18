@@ -22,11 +22,13 @@ class TiledModel:
 
     def __init__(self, cfg: TilesConfig, core: Core, cache: ResidentCache, lr: float = 1e-3, weight_decay: float = 0.01,
                  router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0,
-                 detach_write: bool = False, delta_pheromone: DeltaPheromoneField | None = None) -> None:
+                 detach_write: bool = False, delta_pheromone: DeltaPheromoneField | None = None,
+                 delta_contrastive: float = 0.0) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone = pheromone
         self.delta_pheromone = delta_pheromone
+        self.delta_contrastive = delta_contrastive
         self.jepa_weight = jepa_weight
         self.detach_write = detach_write
         self.core_adam = fresh_state()
@@ -178,14 +180,32 @@ class TiledModel:
             core_params = [*core_params, *w_params]
             core_grads = [*core_grads, *w_grads]
         delta_write_grad_norm = 0.0
+        contrastive_val = 0.0
         if delta_active and self.delta_pheromone is not None and self.core.w_pk is not None and self.core.w_pv is not None and self.core.w_beta is not None:
             dw_params = [self.core.w_pk.weight, self.core.w_pv.weight, self.core.w_beta.weight, self.core.w_beta.bias]
+            if self.delta_contrastive > 0.0 and tokens.size(0) > 1 and float(self.delta_pheromone.S.abs().sum()) > 0.0:
+                # Shuffled-stream contrastive margin: S[b] must predict stream b better than S[(b+1)%B]
+                s_mean = self.delta_pheromone.S.mean(dim=1)  # [B, r, r]
+                q_win = F.normalize(self.core.w_pq(ctx.detach().mean(dim=1)), dim=-1)  # [B, r]
+                v_win = F.normalize(self.core.w_pv(ctx.detach().mean(dim=1)), dim=-1).detach()  # [B, r]
+                m_pos = torch.bmm(s_mean, q_win.unsqueeze(-1)).squeeze(-1)  # [B, r]
+                m_neg = torch.bmm(s_mean.roll(1, dims=0), q_win.unsqueeze(-1)).squeeze(-1)  # [B, r]
+                c_loss = self.delta_contrastive * F.relu(
+                    0.2 + F.cosine_similarity(m_neg, v_win, dim=-1) - F.cosine_similarity(m_pos, v_win, dim=-1)
+                ).mean()
+                contrastive_val = float(c_loss.detach())
+                c_grads = torch.autograd.grad(c_loss, (self.core.w_pq.weight, *dw_params), allow_unused=True)
+                if g_wpq is not None and c_grads[0] is not None:
+                    g_wpq = g_wpq + c_grads[0]
+                c_dw = [g if g is not None else torch.zeros_like(p) for g, p in zip(c_grads[1:], dw_params)]
+            else:
+                c_dw = [torch.zeros_like(p) for p in dw_params]
             if self.delta_pheromone.S.requires_grad and s_grad is not None and float(s_grad.abs().sum()) > 0.0:
                 dw_raw = torch.autograd.grad(self.delta_pheromone.S, dw_params, grad_outputs=s_grad, allow_unused=True)
-                dw_grads = [g if g is not None else torch.zeros_like(p) for g, p in zip(dw_raw, dw_params)]
-                delta_write_grad_norm = float(sum(g.pow(2).sum() for g in dw_grads).sqrt())
+                dw_grads = [(g if g is not None else torch.zeros_like(p)) + cg for g, p, cg in zip(dw_raw, dw_params, c_dw)]
             else:
-                dw_grads = [torch.zeros_like(p) for p in dw_params]
+                dw_grads = c_dw
+            delta_write_grad_norm = float(sum(g.pow(2).sum() for g in dw_grads).sqrt())
             core_params = [*core_params, self.core.w_pq.weight, self.core.w_pk.weight, self.core.w_pv.weight,
                            self.core.w_po.weight, self.core.w_beta.weight, self.core.w_beta.bias]
             core_grads = [*core_grads, g_wpq, dw_grads[0], dw_grads[1], g_wpo, dw_grads[2], dw_grads[3]]
@@ -258,13 +278,14 @@ class TiledModel:
 def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
           pheromone_cfg: PheromoneConfig | None = None, jepa_weight: float = 0.0,
           pheromone_streams: int = 1, detach_write: bool = False, l2_tiles: int = 0,
-          delta_cfg: DeltaPheromoneConfig | None = None) -> TiledModel:
+          delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
     store = (L2PageStore(root, l2_tiles) if l2_tiles > 0 else PageStore(root)) if root else None
     field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg, batch_size=pheromone_streams) if pheromone_cfg is not None else None
     dfield = DeltaPheromoneField(cfg.n_tiles, delta_cfg, batch_size=pheromone_streams) if delta_cfg is not None else None
     return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field,
-                      jepa_weight=jepa_weight, detach_write=detach_write, delta_pheromone=dfield)
+                      jepa_weight=jepa_weight, detach_write=detach_write, delta_pheromone=dfield,
+                      delta_contrastive=delta_contrastive)
 
 
 def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0) -> TiledModel:

@@ -19,6 +19,7 @@ class DeltaPheromoneConfig:
     rank: int = 32
     decay: float = 0.05
     alpha: float = 0.50
+    center_streams: bool = True
 
 
 class DeltaPheromoneField:
@@ -87,4 +88,7 @@ class DeltaPheromoneField:
                 err = (vb - pred) * bb                         # [n_b, r]
                 upd = (err.T @ kb) / max(kb.size(0), 1)        # [r, r]
                 delta[bi, tile] = delta[bi, tile] + alpha * upd
+        if self.cfg.center_streams and self.batch_size > 1:
+            # Subtract cross-stream mean so story-invariant global biases cancel to identically 0
+            delta = delta - delta.mean(dim=0, keepdim=True)
         self.S = base + delta
