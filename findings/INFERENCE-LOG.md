@@ -357,3 +357,13 @@ Split our `1.5119 bpb` 32-tile parent (`tiles-grow-k16-to-k32-w2-s7`) via `grow.
 |---|---:|---:|---:|---|---|
 | tiles-grow-k32-to-k64-w2-s7 (greedy) | 1.5947 | **1.4767** | **2530** | `Once upon a time` | `, there was a little girl named Lily. She loved to play with the ball and said, "I will take the ball and saw the ball and started to make the ball and said, "I` |
 | tiles-grow-k32-to-k64-w2-s7 (nucleus `p=0.9, T=0.8`) | 1.5947 | **1.4767** | **2530** | `Once upon a time` | `, there was a big tree little girl named Lily went to the bathroom. She liked to play with her mom and play with her and became friends. One day, Tom and Sue ha` |
+
+## 2026-12-18 Arm P2 Rev 2: Contextual Delta-Rule `32×32` Matrix Pheromones (`tiles-p2-delta32-k16w2-s7`) vs Detached Control `C2` (`tiles-p2-c2-detach-k16w2-s7`)
+Raw: `honey-world/work/runs/tiles-p2-{c2-detach,delta32}-k16w2-s7/report.json`.
+100% parameter- & architecture-matched (`16` tiles, `2` disjoint waves, `4H-ALiBi`, `resident = 2`, `1,000` steps, `--delta-rank 32`).
+**Verdict — FALSIFIER TRIGGERED (honest negative result):** `P2` trailed `C2` on strided `dev_bpb` (`2.1105` vs `1.8118`) and showed `warm − shuf = -0.00002` despite `warm − cold = -0.03870` (`S_norm = 24.03` vs `6.79` in `C2`). 1-step cross-window backprop on raw TinyStories trained `S` into a **story-invariant global bias** (`warm == shuf`) rather than episodic key-value recall; training episodic memory requires either a **shuffled-stream contrastive margin** or **flower cue-gap episodes** where `w2` depends causally on `w1`.
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | seq w2 cold | seq w2 warm | warm−shuf | S_norm | peak MiB | prompt | greedy sample (160 B) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| tiles-p2-c2-detach-k16w2-s7 | **2.9738** | **1.8118** | 1.75016 | 1.74838 | +0.00014 | 6.79 | 2712 | `Once upon a time` | `, the bunny was a big big bag tree. The bird was sad and the big ball and the big ball and the big ball and the big ball and the big ball and the big ball and t` |
+| tiles-p2-delta32-k16w2-s7 | 3.1255 | 2.1105 | 2.02534 | 1.98664 | -0.00002 | 24.03 | 3038 | `Once upon a time` | `, the was a big ball and the ball and the ball to the ball to the ball to the ball to the ball to the ball to the ball to the ball to the ball to the ball to th` |
