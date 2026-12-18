@@ -328,3 +328,12 @@ Raw: `honey-world/work/runs/tiles-p4-1b-k1017-s7/report.json`.
 |---|---:|---:|---:|---:|---|---|---|
 | tiles-1b-k1017-v2-probe-s7 (before) | 7.8231 | 7.2272 | 14.95 | 2380 | 8390 / 4531 | skipped (`--sample-bytes 0`) | baseline 1B O(n*T) probe |
 | tiles-p4-1b-k1017-s7 (Arm P4 Rev 2) | 7.9461 | 7.8260 | **1.96** | **2941** | **7 / 479** | skipped (`--sample-bytes 0`) | **PASS: 7.6× faster (10k steps ~5.4h vs ~45h), 1,199× fewer SSD reads, 9.5× fewer SSD writes** |
+
+## 2026-12-18 1.001B 2-Wave 4H-ALiBi P4 Run (`tiles-1b-w2-p4-1000-s7`, 1,018 tiles, 1,001,061,376 params, batch 32, 1,000 steps, `--chunk-size 32 --max-active-tiles 8 --l2-tiles 16`)
+Raw: `honey-world/work/runs/tiles-1b-w2-p4-1000-s7/report.json`.
+Completed 1,000 steps of 1.001B params in `29m8s` (`1.636 s/step`, `3,057 MiB` peak commit, `resident = 2`), but stalled at the `4.41` byte-unigram floor (`4.4609` @ 500 → `4.4080` @ 1,000; greedy sample: 160 spaces).
+**Root cause (empirical confirmation of cold-tile starvation):** With `509` tiles/wave and `max_active_tiles = 8`/wave, each tile receives only `~15.7` Adam updates over 1,000 steps (vs `~500–1,000` updates/tile in 16-tile `P1` at `1.6216 bpb`). Scaling to 1B requires **progressive tile growth (splitting trained tiles)** rather than cold-initializing 1,018 random tiles at step 0.
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | s/step | peak MiB | pages R / W | prompt | greedy sample (160 B) | verdict |
+|---|---:|---:|---:|---:|---|---|---|
+| tiles-1b-w2-p4-1000-s7 | 4.4609 | 4.4080 | 1.636 | 3057 | 27062 / 14164 | `Once upon a time` | `                                                                                                                                                                ` | throughput PASS (1.64 s/step at 1.0B); quality FAIL (unigram floor — ~16 updates/tile cold starvation; motivates progressive tile splitting) |
