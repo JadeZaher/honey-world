@@ -54,7 +54,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     if resume and (root / "core.pt").exists():
-        model = S.load(root, capacity=resident)
+        model = S.load(root, capacity=resident, l2_tiles=l2_tiles)
         model.lr = lr
     else:
         model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,

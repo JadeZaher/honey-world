@@ -216,13 +216,14 @@ def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
                       jepa_weight=jepa_weight, detach_write=detach_write)
 
 
-def load(root: Path, capacity: int = 1 << 30) -> TiledModel:
+def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0) -> TiledModel:
     """Rebuilds a saved model; tiles come back from the store page by page."""
-    record = torch.load(root / "core.pt", weights_only=True)
+    record = torch.load(root / "core.pt", map_location="cpu", weights_only=True)
     config = TilesConfig(**{k: record["cfg"][k] for k in TilesConfig.__dataclass_fields__ if k in record["cfg"]})
     core = Core(config)
     core.load_state_dict(record["core"])
-    cache = ResidentCache(config, PageStore(root), capacity)
+    store = L2PageStore(root, l2_tiles) if l2_tiles > 0 else PageStore(root)
+    cache = ResidentCache(config, store, capacity)
     p_field = None
     if "pheromone" in record:
         pr = record["pheromone"]
