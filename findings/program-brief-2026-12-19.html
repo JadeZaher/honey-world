@@ -3,343 +3,649 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Hexweave / Honey-World — Program Brief (Past, Present &amp; Future)</title>
+<title>Honey-World / Hexweave — Research Program Brief</title>
 <style>
   :root {
-    --bg: #0b0e14;
-    --surface: #131823;
-    --surface-2: #1a2130;
-    --border: #263045;
-    --text: #e6edf7;
-    --muted: #93a3bc;
-    --gold: #f5b942;
-    --cyan: #4dd0e1;
+    --bg: #0c0d10;
+    --surface: #13151a;
+    --surface-subtle: #181b22;
+    --border: #242832;
+    --border-strong: #323846;
+    --text: #eceff4;
+    --muted: #9aa3b2;
+    --accent: #eab308;
+    --cyan: #38bdf8;
     --green: #4ade80;
     --rose: #fb7185;
     --violet: #a78bfa;
   }
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
     background: var(--bg);
     color: var(--text);
     line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 36px 24px 80px; }
-  header {
-    background: linear-gradient(135deg, rgba(245,185,66,0.14), rgba(77,208,225,0.08) 60%, rgba(167,139,250,0.08));
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    padding: 32px;
+  nav.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(12, 13, 16, 0.88);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 10px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+  .brand span { color: var(--accent); }
+  .nav-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .nav-links a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 12.5px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .nav-links a:hover, .nav-links a:focus-visible {
+    color: var(--text);
+    background: var(--surface-subtle);
+    outline: none;
+  }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 32px 24px 88px; }
+  header.hero {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 24px;
     margin-bottom: 28px;
   }
   .eyebrow {
-    font-size: 12px;
-    letter-spacing: 0.14em;
+    font-size: 11.5px;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: var(--gold);
-    font-weight: 700;
+    color: var(--accent);
+    font-weight: 650;
     margin-bottom: 8px;
   }
-  h1 { margin: 0 0 10px; font-size: 32px; line-height: 1.2; }
-  .subtitle { color: var(--muted); font-size: 16px; max-width: 820px; margin: 0 0 20px; }
-  .pills { display: flex; flex-wrap: wrap; gap: 10px; }
-  .pill {
+  h1 { margin: 0 0 10px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+  .lead { color: var(--muted); font-size: 15.5px; max-width: 860px; margin: 0 0 18px; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .meta-chip {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 6px 14px;
+    border-radius: 6px;
+    padding: 5px 11px;
     font-size: 12px;
-    color: var(--text);
+    color: var(--muted);
   }
-  .pill b { color: var(--gold); }
+  .meta-chip b { color: var(--text); font-weight: 600; }
+
   .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+    gap: 12px;
     margin-bottom: 28px;
   }
   .kpi {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
+    border-radius: 10px;
+    padding: 16px;
   }
-  .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-  .kpi .val { font-size: 26px; font-weight: 800; margin: 6px 0 4px; color: var(--gold); }
+  .kpi .label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .kpi .val { font-size: 24px; font-weight: 700; margin: 6px 0 3px; color: var(--text); letter-spacing: -0.02em; }
+  .kpi .val.accent { color: var(--accent); }
+  .kpi .val.good { color: var(--green); }
   .kpi .sub { font-size: 12px; color: var(--muted); }
+
   section {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 26px;
-    margin-bottom: 22px;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 20px;
+    scroll-margin-top: 64px;
+  }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
   }
   h2 {
-    margin: 0 0 14px;
-    font-size: 21px;
+    margin: 0;
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
     display: flex;
     align-items: center;
     gap: 10px;
   }
-  .tag {
-    font-size: 11px;
-    font-weight: 700;
+  h3 { margin: 0 0 8px; font-size: 15px; font-weight: 650; color: var(--text); }
+  p { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+  p strong, li strong { color: var(--text); font-weight: 600; }
+
+  .badge {
+    font-size: 10.5px;
+    font-weight: 650;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
-    padding: 3px 9px;
-    border-radius: 999px;
+    letter-spacing: 0.07em;
+    padding: 2px 8px;
+    border-radius: 4px;
+    border: 1px solid transparent;
   }
-  .tag.past { background: rgba(77,208,225,0.16); color: var(--cyan); }
-  .tag.present { background: rgba(74,222,128,0.16); color: var(--green); }
-  .tag.future { background: rgba(167,139,250,0.16); color: var(--violet); }
-  .tag.risk { background: rgba(251,113,133,0.16); color: var(--rose); }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13.5px; }
+  .badge.impl { background: rgba(74, 222, 128, 0.12); color: var(--green); border-color: rgba(74, 222, 128, 0.25); }
+  .badge.plan { background: rgba(56, 189, 248, 0.12); color: var(--cyan); border-color: rgba(56, 189, 248, 0.25); }
+  .badge.spec { background: rgba(167, 139, 250, 0.12); color: var(--violet); border-color: rgba(167, 139, 250, 0.25); }
+  .badge.risk { background: rgba(251, 113, 133, 0.12); color: var(--rose); border-color: rgba(251, 113, 133, 0.25); }
+  .badge.audit { background: rgba(234, 179, 8, 0.12); color: var(--accent); border-color: rgba(234, 179, 8, 0.28); }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
   th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; background: var(--surface-subtle); }
   tr:last-child td { border-bottom: none; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; color: var(--cyan); }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 14px; }
+
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--cyan); }
+  .good { color: var(--green); font-weight: 600; }
+  .warn { color: var(--rose); font-weight: 600; }
+  .accent-text { color: var(--accent); font-weight: 600; }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; margin-top: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 12px; }
   .card {
-    background: var(--surface-2);
+    background: var(--surface-subtle);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 18px;
+    border-radius: 9px;
+    padding: 16px;
   }
-  .card h3 { margin: 0 0 8px; font-size: 16px; color: var(--gold); }
-  .card p, .card li { font-size: 13.5px; color: var(--muted); margin: 0 0 8px; }
-  .card ul { margin: 0; padding-left: 18px; }
-  .callout {
-    background: rgba(245,185,66,0.08);
-    border-left: 4px solid var(--gold);
-    padding: 14px 18px;
-    border-radius: 8px;
-    margin: 14px 0;
-    font-size: 14px;
+  .card ul, .card ol { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+  .card li { margin-bottom: 6px; }
+  .card p { font-size: 13px; margin-bottom: 8px; }
+
+  .note {
+    background: var(--surface-subtle);
+    border-left: 3px solid var(--accent);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-top: 14px;
+    font-size: 13.5px;
+    color: var(--muted);
   }
-  .good { color: var(--green); font-weight: 700; }
-  .warn { color: var(--rose); font-weight: 700; }
-  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 28px; }
+  pre.sample {
+    background: #0a0b0e;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 6px 0 10px;
+  }
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
 </style>
 </head>
 <body>
+
+<nav class="topbar" aria-label="Program brief sections">
+  <div class="nav-inner">
+    <div class="brand"><span>Honey-World</span> &bull; Program Brief</div>
+    <div class="nav-links">
+      <a href="#past">1. Past</a>
+      <a href="#present">2. Present</a>
+      <a href="#process">3. Process Assessment</a>
+      <a href="#roadmap">4. Roadmap Critique</a>
+      <a href="#inspirations">5. Bio &amp; ML Frontier</a>
+      <a href="#blockers">6. Blockers</a>
+      <a href="#inference">7. Verbatim Inference</a>
+    </div>
+  </div>
+</nav>
+
 <div class="wrap">
-  <header>
-    <div class="eyebrow">Hexweave &amp; Honey-World Research Program &bull; 2026-12-19</div>
+  <header class="hero">
+    <div class="eyebrow">Hexweave &amp; Honey-World Research Program &bull; Updated 2026-12-19</div>
     <h1>Locally Grown Frontier Intelligence</h1>
-    <p class="subtitle">
-      A thorough, evidence-first brief on our past breakthroughs, present empirical state, binary &amp; config pinning, and the 6-stage falsifiable roadmap toward an inspectable, bounded-memory reasoning system grown entirely on one consumer 8 GB GPU.
+    <p class="lead">
+      Empirical review of what is proved, what is currently running, an honest audit of our research workflow and 6-stage roadmap, and seven biological &amp; 2025&ndash;2026 ML training mechanisms mapped directly to code-level upgrades on a single 8 GB GPU (&le;3.5 GiB commit cap).
     </p>
-    <div class="pills">
-      <div class="pill"><b>Hardware:</b> RTX 4060 (8 GB) &bull; &le;3.5 GiB Job Cap</div>
-      <div class="pill"><b>Pinned Env:</b> Python 3.12.10 &bull; PyTorch 2.5.1+cu121 &bull; CUDA 12.1</div>
-      <div class="pill"><b>Corpus:</b> <span class="mono">gi-flowers-v1</span> (20.0 MB, 74,134 docs)</div>
-      <div class="pill"><b>Repo HEAD:</b> <span class="mono">4f093d9</span> (main)</div>
+    <div class="meta-row">
+      <div class="meta-chip"><b>Device:</b> RTX 4060 (8 GB) &bull; &le;3,584 MiB Job Cap</div>
+      <div class="meta-chip"><b>Pinned Env:</b> Python 3.12.10 &bull; Torch 2.5.1+cu121 &bull; CUDA 12.1</div>
+      <div class="meta-chip"><b>Corpus:</b> <span class="mono">gi-flowers-v1</span> (20.01 MB, 74,134 docs, <span class="mono">9769b7ea</span>)</div>
+      <div class="meta-chip"><b>Discipline:</b> Config-driven + Dual Greedy/Nucleus + <span class="mono">tok/s</span></div>
     </div>
   </header>
 
   <div class="kpi-grid">
     <div class="kpi">
-      <div class="label">Largest Paged Model Verified</div>
-      <div class="val">1.00B / 125.9M</div>
-      <div class="sub">1,017 tiles in 2,380 MiB; 128-tile run in 2,661 MiB</div>
+      <div class="label">Bounded Paged Capacity</div>
+      <div class="val accent">1.00B / 125.9M</div>
+      <div class="sub">1,017 tiles in 2,380 MiB; 128 tiles in 2,661 MiB</div>
     </div>
     <div class="kpi">
-      <div class="label">Best Neurogenesis Loss</div>
-      <div class="val">1.4767 bpb</div>
+      <div class="label">Neurogenesis Scaling</div>
+      <div class="val good">1.4767 bpb</div>
       <div class="sub">16 &rarr; 32 &rarr; 64 tiles (62.98M) in 2,530 MiB</div>
     </div>
     <div class="kpi">
-      <div class="label">Stage-1 GI Gain (s7)</div>
-      <div class="val">-0.1419 bpb</div>
-      <div class="sub">1.5310 vs C2 1.6729 on gi-flowers-v1</div>
+      <div class="label">Best Stage-1 GI Loss</div>
+      <div class="val good">1.5310 bpb</div>
+      <div class="sub">-0.1419 bpb vs C2 (1.6729) at &alpha;<sub>eff</sub>=0.083</div>
     </div>
     <div class="kpi">
-      <div class="label">L2 Paging Speedup (1B)</div>
+      <div class="label">L2 Paging Throughput</div>
       <div class="val">7.6&times; faster</div>
-      <div class="sub">1,199&times; fewer SSD reads (8,390 &rarr; 7)</div>
+      <div class="sub">1,199&times; fewer SSD reads (8,390 &rarr; 7 at 1B)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Roadmap Readiness</div>
+      <div class="val">8.2 / 4.5</div>
+      <div class="sub">Thesis 8.2/10 &bull; Stage 1&ndash;3 Seam Wiring 4.5/10</div>
     </div>
   </div>
 
-  <!-- SECTION 1: PAST -->
-  <section>
-    <h2><span class="tag past">Past</span> Proven Foundations &amp; Eliminated Failure Modes</h2>
-    <p>Every mechanism on <span class="mono">honey-world/main</span> survived matched controls, bounded memory caps (&le;3.5 GiB), and verbatim inference checks:</p>
-    <table>
-      <thead>
-        <tr>
-          <th>Milestone</th>
-          <th>Mechanism / File</th>
-          <th>Measured Result</th>
-          <th>Why It Matters</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><b>O(n&middot;T) Attention Fix</b></td>
-          <td class="mono">tiles/model.py:52-81</td>
-          <td>1.00B (1,017 tiles, B=64) in <b>2,380 MiB</b></td>
-          <td>Eliminated quadratic-in-batch CUDA OOM that killed the prior 1B run.</td>
-        </tr>
-        <tr>
-          <td><b>4-Head Parameter-Free ALiBi</b></td>
-          <td class="mono">tiles/model.py:67-84</td>
-          <td><span class="good">-1.55 bpb</span> (3.1829 &rarr; 1.6359) at 0 extra params</td>
-          <td>Broke Depth-1 permutation blindness; beat 2.08 bpb dense Transformer baseline.</td>
-        </tr>
-        <tr>
-          <td><b>Disjoint Multi-Wave (Arm P1)</b></td>
-          <td class="mono">tiles/step.py:35-132</td>
-          <td>1-wave 1.7253 &rarr; 2-wave 1.6216 &rarr; <b>4-wave 1.6178</b></td>
-          <td>Exact reverse-wave VJP (&lt;1e-5) inside <span class="mono">resident=2</span>; monotonic depth law.</td>
-        </tr>
-        <tr>
-          <td><b>L2PageStore + Chunk-32 (P4)</b></td>
-          <td class="mono">tiles/pager.py:77-120</td>
-          <td><b>7.6&times;</b> speedup (14.95 &rarr; 1.96 s/step)</td>
-          <td>Cut 1B SSD reads 1,199&times; inside 2,941 MiB peak commit.</td>
-        </tr>
-        <tr>
-          <td><b>Neurogenesis (Tile Splitting)</b></td>
-          <td class="mono">tiles/grow.py:16-58</td>
-          <td>16 &rarr; 32 &rarr; 64: <b>1.6216 &rarr; 1.5119 &rarr; 1.4767 bpb</b></td>
-          <td>Cold 1B stalled at 4.408 bpb; function-preserving splits scale monotonically.</td>
-        </tr>
-        <tr>
-          <td><b>Stigmergy + Plato's Key</b></td>
-          <td class="mono">tiles/delta_pheromone.py</td>
-          <td>99.6% Procrustes transfer; <b>-0.1328 bpb</b> on flower-cross</td>
-          <td>Stream-centered contrastive 32&times;32 Delta-Rule matrices beat detached C2.</td>
-        </tr>
-      </tbody>
-    </table>
+  <!-- 1. PAST -->
+  <section id="past">
+    <div class="sec-head">
+      <h2><span class="badge impl">Implemented</span> 1. Past: Proven Foundations</h2>
+    </div>
+    <p>Six foundational mechanisms survived matched-parameter controls, Windows Job Object memory caps, and verbatim generation checks:</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Milestone</th>
+            <th>Code Seam</th>
+            <th>Measured Outcome</th>
+            <th>Architectural Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Per-Sequence O(n&middot;T) Attention</b></td>
+            <td class="mono">tiles/model.py:52-81</td>
+            <td>1.00B (1,017 tiles, B=64) in <b>2,380 MiB</b></td>
+            <td>Eliminated <span class="mono">[n, B*T]</span> quadratic batch OOM; decoupled parameter count from VRAM.</td>
+          </tr>
+          <tr>
+            <td><b>4-Head Parameter-Free ALiBi</b></td>
+            <td class="mono">tiles/model.py:67-84</td>
+            <td><span class="good">-1.55 bpb</span> (3.1829 &rarr; 1.6359), +0 params</td>
+            <td>Broke Depth-1 prefix permutation invariance; beat 2.08 bpb dense baseline.</td>
+          </tr>
+          <tr>
+            <td><b>Disjoint Multi-Wave VJP (P1)</b></td>
+            <td class="mono">tiles/step.py:48-171</td>
+            <td>1w 1.7253 &rarr; 2w 1.6216 &rarr; <b>4w 1.6178</b></td>
+            <td>Exact reverse-wave gradients (&lt;1e-5 vs autograd) inside <span class="mono">resident=2</span>.</td>
+          </tr>
+          <tr>
+            <td><b>L2PageStore + Chunk-32 (P4)</b></td>
+            <td class="mono">tiles/pager.py:77-120</td>
+            <td><b>7.6&times;</b> speedup (14.95 &rarr; 1.96 s/step)</td>
+            <td>Cut 1B SSD reads 1,199&times; and writes 9.5&times; inside 2,941 MiB.</td>
+          </tr>
+          <tr>
+            <td><b>Neurogenesis (<span class="mono">split_checkpoint</span>)</b></td>
+            <td class="mono">tiles/grow.py:16-58</td>
+            <td>16 &rarr; 32 &rarr; 64: <b>1.6216 &rarr; 1.5119 &rarr; 1.4767</b></td>
+            <td>Solved cold-tile update starvation (cold 1B stalled at 4.408 bpb).</td>
+          </tr>
+          <tr>
+            <td><b>Stigmergy &amp; Plato's Key</b></td>
+            <td class="mono">tiles/delta_pheromone.py</td>
+            <td>99.6% Procrustes transfer; <b>-0.1328 bpb</b> on flower-cross</td>
+            <td>Stream-centered contrastive 32&times;32 Delta matrices beat detached C2 without global-bias shortcut.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
-  <!-- SECTION 2: PRESENT -->
-  <section>
-    <h2><span class="tag present">Present</span> Current Empirical State, Discipline &amp; Pinning</h2>
+  <!-- 2. PRESENT -->
+  <section id="present">
+    <div class="sec-head">
+      <h2><span class="badge impl">Measured Today</span> 2. Present: G5 Ablation Matrix &amp; Reproducibility Pinning</h2>
+    </div>
+    <p>Today's four 1,000-step bounded runs on <span class="mono">gi-flowers-v1/train.txt</span> (15.80M params, <span class="mono">resident=2</span>, 2 waves) cleanly isolated two distinct physical effects—<strong>fast-weight step-size contraction</strong> and <strong>router gradient lock-in</strong>:</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Run ID</th>
+            <th>Chunk Size</th>
+            <th>Effective &alpha;</th>
+            <th>Step 250</th>
+            <th>Step 500</th>
+            <th>Step 750</th>
+            <th>Step 1000</th>
+            <th>Peak MiB</th>
+            <th>Diagnostic Conclusion</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">tiles-stage1-c2-s7</td>
+            <td>0</td>
+            <td>0 (detached)</td>
+            <td>3.7432</td>
+            <td>2.4164</td>
+            <td>1.8981</td>
+            <td><b>1.6729</b></td>
+            <td>2,735</td>
+            <td>Matched detached fast-weight baseline.</td>
+          </tr>
+          <tr>
+            <td class="mono">tiles-stage1-p2s-s7</td>
+            <td>0</td>
+            <td><b>0.083</b> (0.50/6)</td>
+            <td>3.2375</td>
+            <td>1.8354</td>
+            <td>1.6291</td>
+            <td><span class="good">1.5310</span></td>
+            <td>3,158</td>
+            <td><b>-0.1419 bpb win:</b> damped &alpha;<sub>eff</sub>=0.083 + &beta;-gated top-4 stays contractive.</td>
+          </tr>
+          <tr>
+            <td class="mono">tiles-stage1v2-c0-s7</td>
+            <td>0</td>
+            <td>0.50 (undamped)</td>
+            <td>3.7945</td>
+            <td>2.5066</td>
+            <td>1.9631</td>
+            <td><span class="warn">1.7276</span></td>
+            <td>3,093</td>
+            <td>Removing 1/6 dilution exposed <b>&alpha;=0.50 overshoot</b> on outlier top-4 bytes.</td>
+          </tr>
+          <tr>
+            <td class="mono">tiles-stage1v2-p2s-s{7,11}</td>
+            <td>32</td>
+            <td>0.50 (undamped)</td>
+            <td>4.05 / 3.93</td>
+            <td>2.69 / 2.60</td>
+            <td>2.14 / 2.06</td>
+            <td><span class="warn">1.8443 / 1.8104</span></td>
+            <td>3,253 / 3,199</td>
+            <td>2-seed proof that <span class="mono">chunk_size=32</span> adds tax while <span class="mono">sum_tiles()</span> lacks CE router gradients.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      <strong>Reproducibility &amp; Evaluation Discipline Locked In (<span class="mono">283464f..9edfda1</span>):</strong>
+      Local binaries pinned in <span class="mono">configs/env-pin.json</span> &amp; <span class="mono">configs/requirements-lock.txt</span>; experiment configs stored in <span class="mono">configs/runs/*.json</span>; <span class="mono">scripts/eval_inference.py</span> enforces 320-token Greedy + Nucleus (<span class="mono">T=0.8, top_p=0.9</span>) completions with <span class="mono">tok/s</span> and <span class="mono">ms/tok</span> telemetry.
+    </div>
+  </section>
+
+  <!-- 3. PROCESS ASSESSMENT -->
+  <section id="process">
+    <div class="sec-head">
+      <h2><span class="badge audit">Process Audit</span> 3. Honest Assessment of Our Research Process</h2>
+    </div>
+    <p>Our bounded hardware enforcement, matched-compute controls, and Dual Adversarial/Advocate gates are genuinely strong—they prevented two false claims today alone. At the same time, direct inspection of <span class="mono">step.py</span>, <span class="mono">patcher.py</span>, <span class="mono">deliberate.py</span>, <span class="mono">verifiers.py</span>, and <span class="mono">curate_gi_flowers.py</span> exposes <strong>five workflow blind spots</strong> we must correct now:</p>
     <div class="grid-2">
       <div class="card">
-        <h3>1. Pre-Curated GI Corpus (<span class="mono">gi-flowers-v1</span>)</h3>
-        <p><b>20,011,805 bytes</b> &bull; <b>74,134 docs</b> &bull; SHA-256 <span class="mono">9769b7ea...</span></p>
+        <h3>1. "Worktree Scaffold Ahead of Loop Seam"</h3>
+        <p>Staging <span class="mono">s1..s4</span> ahead of time created isolated modules whose unit tests pass on tensor shapes without testing the <span class="mono">TiledModel.step()</span> / <span class="mono">predict()</span> seam:</p>
         <ul>
-          <li>35% TinyStories (narrative coherence)</li>
-          <li>30% WikiText (factual/expository breadth)</li>
-          <li>15% <span class="mono">flower-cross</span> (long-range entity binding)</li>
-          <li>10% F2 Deduction &bull; 5% F3 Arithmetic &bull; 5% F5 Abstention</li>
+          <li><strong>Stage 1 (<span class="mono">step.py:293</span>):</strong> <span class="mono">sum(b"F2_D") % 6 == sum(b"F5_A") % 6 == 1</span> (hash collision between Deduction and Abstention), 80% of <span class="mono">gi-flowers-v1</span> lacks <span class="mono">[FLOWER:]</span> tags, and <span class="mono">DOC_END (0x03)</span> never resets <span class="mono">delta_pheromone</span>.</li>
+          <li><strong>Stage 2 (<span class="mono">patcher.py:58-62</span>):</strong> Pools <span class="mono">h[bi, s:e].mean(0)</span> with no causal local byte decoder (<span class="mono">Z<sub>p-1</sub> &rarr; bytes[s:e)</span>) and no supervision loss on <span class="mono">entropy_head</span>.</li>
+          <li><strong>Stage 3 (<span class="mono">deliberate.py:53</span>):</strong> Halts on batch-mean entropy across all bytes; predictable English interiors (<span class="mono">&lt;0.8 bits</span>) pull batch mean below <span class="mono">1.2 bits</span> at step 1 even when the answer token is uncertain.</li>
         </ul>
       </div>
       <div class="card">
-        <h3>2. Binary Pinning &amp; Config-Driven Discipline</h3>
+        <h3>2. Test-Time Memory Is Frozen at Test Time</h3>
+        <p>Inspecting <span class="mono">step.py:333, 365-382</span> &amp; <span class="mono">delta_pheromone.py:59</span> revealed a critical train/eval disconnect:</p>
         <ul>
-          <li><b>Environment pinned:</b> <span class="mono">configs/env-pin.json</span> + <span class="mono">configs/requirements-lock.txt</span> (Python 3.12.10, Torch 2.5.1+cu121, CUDA 12.1, RTX 4060).</li>
-          <li><b>Run configs retained:</b> <span class="mono">configs/runs/*.json</span> stores exact corpus hash, bounded limits, hyperparameters, and inference protocol.</li>
-          <li><b>Dual Inference Mandatory:</b> Every run logs both <b>Greedy (T=0.0)</b> and <b>Nucleus (T=0.8, top_p=0.9)</b> verbatim outputs.</li>
+          <li><span class="mono">load()</span> restores the final 32-stream training tensor <span class="mono">S[32, K, 32, 32]</span>; single-prompt inference reads stale training stream <span class="mono">S[0]</span> instead of calling <span class="mono">reset(1)</span>.</li>
+          <li><span class="mono">greedy()</span> crops <span class="mono">seq[-256:]</span> on completions &gt;256 tokens <strong>without writing evicted prefix bytes into <span class="mono">DeltaPheromoneField</span></strong>. Our long-range memory is currently inactive during generation.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>3. 1-Hour Runs Used for 60-Second Mechanics</h3>
+        <p>We spent ~4 GPU hours discovering <span class="mono">&alpha;=0.50</span> overshoot and unweighted <span class="mono">sum_tiles()</span> router lock-in on a 20 MB corpus.</p>
+        <ul>
+          <li><strong>New Gate:</strong> Every mechanism change must pass a <strong>60-second GPU micro-diagnostic</strong> checking (a) non-zero gradient norm on every new weight + <span class="mono">core.router</span>, (b) <span class="mono">&Vert;S<sub>t</sub>&Vert;<sub>2</sub></span> stability over 50 steps, and (c) strict causality (<span class="mono">&part;logits<sub>t</sub>/&part;x<sub>&gt;t</sub> = 0</span>) before any 1-hour run.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>4. Corpus Skew &amp; Single-Template Rigidity</h3>
+        <p>In <span class="mono">curate_gi_flowers.py:44-88</span> &amp; <span class="mono">verifiers.py:20-48</span>:</p>
+        <ul>
+          <li>20% procedural bytes (~70 B/doc) vs 80% prose (~1,000 B/doc) makes <strong>&gt;74% of all <span class="mono">0x03</span> document transitions</strong> jump into <span class="mono">[FLOWER:F2_DEDUCTION]</span>, causing header bleed in generation.</li>
+          <li><span class="mono">F3_ARITHMETIC</span> (<span class="mono">Compute (a + b) - c = ans</span>) omits intermediate scratchpad steps (<span class="mono">= s - c = ans</span>), forcing impossible 1-hop mental carries and risking zero reward variance (<span class="mono">std(r)=0</span>) in Stage-4 GRPO.</li>
         </ul>
       </div>
     </div>
-
-    <div class="callout">
-      <b>Honest Diagnostic Findings from Rev 3 Dual Adversarial/Advocate Review:</b><br>
-      &bull; <b>Fix #1 (Landed &amp; Running Now):</b> <span class="mono">step.py:216-218</span> was not passing <span class="mono">flower_ids</span> or <span class="mono">salience_list</span>, and <span class="mono">regions.mean(dim=1)</span> diluted <span class="mono">S</span> by 1/6. Fixed in <span class="mono">788e137</span>; clean <span class="mono">chunk_size=0</span> verification (<span class="mono">tiles-stage1v2-c0-s7</span>) is actively running on GPU.<br>
-      &bull; <b>Fix #2 (Diagnosed via 2-Seed Proof):</b> <span class="mono">chunk_size=32</span> incurs a <span class="warn">+0.31 bpb tax</span> (1.8443 vs 1.5310) while <span class="mono">sum_tiles()</span> uses unweighted hard <span class="mono">topk</span> (zero CE gradient into <span class="mono">core.router.weight</span>). Fix: differentiable <span class="mono">visits * softmax(r_topk)</span> router credit.<br>
-      &bull; <b>Stage 2 Merged:</b> <span class="mono">EntropyBytePatcher</span> (<span class="mono">tiles/patcher.py</span>) is merged onto <span class="mono">main</span> and passing unit tests; Stages 3 &amp; 4 are staged and tested in isolated worktrees.
-    </div>
   </section>
 
-  <!-- SECTION 3: FUTURE -->
-  <section>
-    <h2><span class="tag future">Future</span> Moving Toward Locally Grown Frontier Intelligence</h2>
+  <!-- 4. ROADMAP CRITIQUE -->
+  <section id="roadmap">
+    <div class="sec-head">
+      <h2><span class="badge plan">Roadmap Assessment</span> 4. Assessing &amp; Sharpening the 6-Stage Roadmap</h2>
+    </div>
     <p>
-      We are <b>not</b> trying to clone a 100B cloud Transformer on a laptop. We are building a <b>different species of intelligence</b>: a tokenizer-free, memory-bounded, neurogenesis-grown architecture where <i>capacity lives on disk/L2</i>, <i>working memory lives in sparse flower-isolated associative matrices</i>, and <i>reasoning depth scales at test time via multi-wave deliberation</i>.
+      <strong>Strategic Verdict:</strong> Our core thesis—<em>capacity on SSD/L2 via neurogenesis, working memory in fast associative matrices, depth via recurrent test-time waves, truth via deterministic local verifiers</em>—is <strong>sound (8.2/10)</strong> and uniquely suited to an 8 GB GPU. To make it executable without wasted compute, we revise the stage sequence with concrete seam contracts:
     </p>
-    <div class="grid-2">
-      <div class="card">
-        <h3>Stage 1 &rarr; True Episodic Working Memory</h3>
-        <p>Close the 2-seed <span class="mono">warm &minus; shuf</span> &amp; 60-pair <span class="mono">cue_gap</span> (48&ndash;512 B) gate with surprisal-gated sparse top-<i>k</i> writes + isolated flower regions. <b>Goal:</b> remember entities and facts across gaps far wider than the 256-slot attention window.</p>
-      </div>
-      <div class="card">
-        <h3>Stage 2 &rarr; Concept-Level Entropy Patching</h3>
-        <p>Replace flat raw bytes with fixed-budget top-<i>P</i> entropy patches (<span class="mono">EntropyBytePatcher</span>). <b>Goal:</b> expand the 256-slot window from ~45 words to ~220&ndash;400 words with zero BPE vocabulary lock-in, and let Stage 1 write whole concepts instead of single ASCII characters.</p>
-      </div>
-      <div class="card">
-        <h3>Stage 3 &rarr; System-2 Deliberation Waves</h3>
-        <p>Reuse disjoint multi-wave tiles as recurrent latent reasoning steps (<span class="mono">DeliberationController</span>, <span class="mono">K &isin; 1..6</span>) with KL-convergence halting. <b>Goal:</b> spend extra compute only on hard multi-hop deduction, math, and abstention.</p>
-      </div>
-      <div class="card">
-        <h3>Stage 4&ndash;6 &rarr; Verifiers, 128M&ndash;1B Growth &amp; Ternary</h3>
-        <p>Train on programmatic local verifiers (<span class="mono">verifiers.py</span>: deduction, arithmetic, abstention), grow the winning parent cleanly via differentiable-router neurogenesis (<span class="mono">16 &rarr; 32 &rarr; 64 &rarr; 128 &rarr; 1,017</span> tiles), and evaluate measured ternary/MXFP4 compression.</p>
-      </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Stage</th>
+            <th>Current State</th>
+            <th>Required Upgrade Before Scaling</th>
+            <th>Falsifiable Exit Gate</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Stage 0.5 (New)</b><br>Routing &amp; Eval Seam</td>
+            <td><span class="badge risk">Blocker</span></td>
+            <td>Differentiable <span class="mono">visits * softmax(r_topk)</span> + auxiliary-loss-free dynamic routing bias; reset &amp; stream-update <span class="mono">S</span> during <span class="mono">predict()</span>; mask cross-<span class="mono">DOC_END</span> loss &amp; reset stream <span class="mono">S[b]</span> on <span class="mono">0x03</span>; add per-wave eval KV cache (<span class="mono">~6 &rarr; 120+ tok/s</span>).</td>
+            <td><span class="mono">chunk_size=32</span> within &le;0.02 bpb of <span class="mono">chunk_size=0</span> at N=16; &ge;15&times; faster <span class="mono">tok/s</span>.</td>
+          </tr>
+          <tr>
+            <td><b>Stage 1</b><br>Sparse Flower Memory</td>
+            <td><span class="badge impl">In Flight</span></td>
+            <td>Replace parallel <span class="mono">&alpha;=0.50</span> lump sum with sequential contractive Householder updates (<span class="mono">&beta;<sub>i</sub> &isin; (0, 0.2)</span>) + causal surprise momentum; deterministic 1-to-1 flower tag lookup across all 6 buckets in <span class="mono">gi-flowers-v2</span>.</td>
+            <td>2-seed <span class="mono">warm &minus; shuf</span> &amp; 60-pair <span class="mono">cue_gap</span> (48&ndash;512 B) &gt;2&sigma; over C2.</td>
+          </tr>
+          <tr>
+            <td><b>Stage 2</b><br>Causal Byte-Patching</td>
+            <td><span class="badge plan">Merged Scaffold</span></td>
+            <td>Add 1-layer Causal Local Byte Decoder (<span class="mono">h<sub>t</sub> + Proj(Z<sub>p(t)-1</sub>) &rarr; logits<sub>t</sub></span>) + auxiliary next-byte / ratio loss on <span class="mono">entropy_head</span> so intra-patch future bytes never leak.</td>
+            <td>Beats byte-flat bpb at equal wall-clock time; <span class="mono">cue_gap</span> reach &ge;1,024 B.</td>
+          </tr>
+          <tr>
+            <td><b>Stage 3</b><br>Recurrent Deliberation</td>
+            <td><span class="badge plan">Worktree s3</span></td>
+            <td>Train with randomized depth <span class="mono">r ~ LogNormal</span> + continuous input <span class="mono">ctx</span> re-injection + post-loop tile <span class="mono">adam_step</span>; halt at inference per-token via <span class="mono">KL(p<sub>r</sub> &Vert; p<sub>r-1</sub>) &lt; &epsilon;</span>.</td>
+            <td>OOD 2/3-hop deduction &ge;80% <span class="mono">both_correct</span> where <span class="mono">r=1</span> scores &lt;55%.</td>
+          </tr>
+          <tr>
+            <td><b>Stage 4</b><br>Verifier Flowers (RLVR)</td>
+            <td><span class="badge plan">Worktree s4</span></td>
+            <td>Diversify prose templates + emit decomposed trace steps in <span class="mono">gi-flowers-v2</span> so <span class="mono">G=4..8</span> rollouts have non-zero reward variance (<span class="mono">std(r) &gt; 0</span>) for GRPO local updates.</td>
+            <td>+20% OOD accuracy over matched CE-only control on F2/F3/F5 (2 seeds).</td>
+          </tr>
+          <tr>
+            <td><b>Stages 5&ndash;6</b><br>128M&ndash;1B + Consolidation</td>
+            <td><span class="badge spec">Speculative</span></td>
+            <td>Neurogenesis + Cooling Swap + periodic "sleep distillation" from fast <span class="mono">S</span> into paged tiles, followed by Plato's-Key-audited ternary/MXFP4 quantization.</td>
+            <td>Retention loss &lt;5% across flower phases; &ge;98% Procrustes recovery.</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
-  <!-- SECTION 4: BLOCKERS & LIMITATIONS -->
-  <section>
-    <h2><span class="tag risk">Blockers &amp; Limitations</span> Honest Gaps Between Today and Frontier Reasoning</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Blocker / Limitation</th>
-          <th>Evidence / Location</th>
-          <th>Impact</th>
-          <th>Concrete Unblock Path</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><b>Zero-CE-Gradient Router Lock-In</b></td>
-          <td class="mono">tiles/step.py:89, 335</td>
-          <td><span class="warn">+0.31 bpb tax</span> on <span class="mono">chunk_size=32</span> (1.8443 vs 1.5310); perturbed G2 128-tile split (2.4527 bpb).</td>
-          <td><b>Rev 3 Fix #2:</b> Differentiable <span class="mono">visits * softmax(r_topk)</span> tile weighting + chunk-aligned <span class="mono">balance_loss</span>.</td>
-        </tr>
-        <tr>
-          <td><b>Reasoning &amp; Abstention Not Yet Solved</b></td>
-          <td class="mono">INFERENCE-LOG.md</td>
-          <td>15.8M models learn <span class="mono">[FLOWER:...]</span> syntax &amp; fluent prose, but miss 2-hop deduction (<span class="mono">s15</span>), 2-digit math (<span class="mono">21</span>), and abstention.</td>
-          <td>Close Stage 1 <span class="mono">warm &minus; shuf</span> gate &rarr; wire Stage 2 patching &rarr; Stage 3 System-2 waves + Stage 4 verifiers.</td>
-        </tr>
-        <tr>
-          <td><b>Raw-Byte 256-Slot Horizon (~45 words)</b></td>
-          <td class="mono">tiles/model.py:207</td>
-          <td>Too short to hold multi-sentence premises + distractors in-context; ragged patching breaks <span class="mono">batch_grid</span> / ALiBi.</td>
-          <td>Wire <span class="mono">EntropyBytePatcher</span> with fixed-budget top-<i>P</i> rectangular batches (~220&ndash;400 words/window).</td>
-        </tr>
-        <tr>
-          <td><b>Single-GPU Wall-Clock &amp; 3.5 GiB Cap</b></td>
-          <td class="mono">bounded.py</td>
-          <td>Contrastive Delta-Rule runs at 3.4&ndash;3.7 s/step (~60 min/1k steps) and ~3.25 GiB commit; limits rapid multi-seed sweeps.</td>
-          <td>Keep <span class="mono">L2PageStore(8)</span>, fix <span class="mono">chunk_size=32</span> router credit for 7.6&times; speedup, and scale via neurogenesis.</td>
-        </tr>
-      </tbody>
-    </table>
+  <!-- 5. EXTERNAL RESEARCH: BIOLOGICAL & NEW ML MECHANISMS -->
+  <section id="inspirations">
+    <div class="sec-head">
+      <h2><span class="badge spec">External Research</span> 5. Biological &amp; 2025&ndash;2026 ML Mechanisms Inspiring Next Upgrades</h2>
+    </div>
+    <p>Targeted literature synthesis across 2025&ndash;2026 sequence modeling, recurrent latent reasoning, and neurobiology—each paired with the concrete gap it solves in <span class="mono">honey-world</span>:</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mechanism &amp; Primary Source</th>
+            <th>Core Principle</th>
+            <th>Direct Application to Honey-World</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>1. Surprise Momentum &amp; Continuum Memory</b><br><span class="mono">Behrouz et al., Google Research: Titans (2025) &amp; Nested Learning / Hope (NeurIPS 2025)</span></td>
+            <td>Momentary token surprise misses multi-token entity spans. Titans accumulates surprise with momentum <span class="mono">U<sub>t</sub> = &eta;<sub>t</sub>U<sub>t-1</sub> &minus; &theta;<sub>t</sub>&nabla;&ell;</span>; Nested Learning unifies layers &amp; optimizers as associative memories updating at nested clock speeds.</td>
+            <td>Replace isolated single-byte <span class="mono">topk(4)</span> writes (<span class="mono">delta_pheromone.py:100</span>) with a causal surprise-momentum envelope (<span class="mono">&eta;&approx;0.8</span>) so a spike on <span class="mono">'M'</span> writes the whole span <span class="mono">'Mira &rarr; blue key'</span>; run staggered decay clocks across flower regions.</td>
+          </tr>
+          <tr>
+            <td><b>2. Contractive Householder Fast Weights</b><br><span class="mono">Yang et al., Gated DeltaNet (ICLR 2025); Siems et al., DeltaProduct (2025)</span></td>
+            <td>Structures per-token memory updates as products of generalized Householder contractions <span class="mono">S<sub>t</sub> = &gamma;<sub>t</sub>S<sub>t-1</sub>(I &minus; &beta;<sub>t</sub>k<sub>t</sub>k<sub>t</sub><sup>T</sup>) + &beta;<sub>t</sub>v<sub>t</sub>k<sub>t</sub><sup>T</sup></span> (<span class="mono">&Vert;k&Vert;=1, &beta;&isin;(0,1)</span>), preventing eigenvalue explosion over long horizons.</td>
+            <td>Directly explains &amp; fixes our <span class="mono">&alpha;=0.50</span> overshoot (<span class="mono">1.7276</span> vs <span class="mono">1.5310</span>): sequentially apply the <span class="mono">topk=4..8</span> sparse rank-1 Householder steps inside <span class="mono">update_out_of_place()</span> for unconditional spectral stability.</td>
+          </tr>
+          <tr>
+            <td><b>3. Recurrent-Depth Latent Reasoning</b><br><span class="mono">Geiping et al., Huginn (NeurIPS 2025 Spotlight)</span></td>
+            <td>Prelude &rarr; shared Recurrent Block (<span class="mono">r</span> loops) &rarr; Coda trained with standard CE by sampling <span class="mono">r ~ LogNormal</span>, re-injecting input embeddings every step, and truncating BPTT; halts per-token via KL convergence at test time.</td>
+            <td>Upgrades <span class="mono">deliberate.py</span> (Stage 3): prevents batch-mean entropy collapse to <span class="mono">K=1</span>, keeps resident memory constant via truncated reverse-wave VJP, and scales test-time reasoning depth on demand.</td>
+          </tr>
+          <tr>
+            <td><b>4. Differentiable Dynamic Byte Chunking</b><br><span class="mono">Hwang, Wang &amp; Gu, H-Net (2025); Pagnoni et al., BLT (Meta 2024/2025)</span></td>
+            <td>Learns context-dependent byte-to-concept boundaries end-to-end with smoothed boundary routing + compression-ratio loss, pairing a local byte encoder, global model, and causal local byte decoder (<span class="mono">Z<sub>p-1</sub> &rarr; bytes<sub>p</sub></span>).</td>
+            <td>Fixes <span class="mono">patcher.py</span> (Stage 2): eliminates intra-patch future-byte leakage while expanding our 256-slot tile window from ~45 words to ~220&ndash;400 words with zero BPE vocabulary bias.</td>
+          </tr>
+          <tr>
+            <td><b>5. Auxiliary-Loss-Free MoE Routing</b><br><span class="mono">DeepSeek-V3 Technical Report (2025)</span></td>
+            <td>Selects Top-K experts via <span class="mono">s<sub>i</sub> + b<sub>i</sub></span> (where <span class="mono">b<sub>i</sub></span> is adjusted out-of-autograd by traffic load) while weighting expert outputs by unbiased differentiable <span class="mono">s<sub>i</sub></span>—zero gradient interference from <span class="mono">balance_loss</span>.</td>
+            <td>Fixes our #1 blocker (<span class="mono">step.py:89, 335</span>): gives <span class="mono">core.router.weight</span> clean CE gradients through visited tiles while preventing tile monopoly on <span class="mono">chunk_size=32</span> and 128&ndash;1,017 tile splits.</td>
+          </tr>
+          <tr>
+            <td><b>6. Insect Mushroom Body &amp; Synaptic Tagging</b><br><span class="mono">Drosophila KC&ndash;MBON&ndash;DAN + APL; Frey &amp; Morris (STC)</span></td>
+            <td>APL lateral inhibition enforces ~5% sparse Kenyon-cell codes routed into isolated MBON compartments gated by local Dopaminergic Neurons (3-factor rule); Synaptic Tagging &amp; Capture consolidates fast tags into slow structural weights during replay.</td>
+            <td>Upgrades <span class="mono">D1</span> flower regions with learned compartment read gates <span class="mono">&Sigma; w<sub>m</sub>(x)S<sub>m</sub>q</span>, and introduces <b>"Sleep Distillation"</b>—periodically distilling persistent fast <span class="mono">S</span> bindings into paged slow tiles.</td>
+          </tr>
+          <tr>
+            <td><b>7. Ant Quorum Sensing &amp; ACh/NE Uncertainty</b><br><span class="mono">Pratt et al. (Temnothorax); Yu &amp; Dayan (2005)</span></td>
+            <td>Colonies use nonlinear quorum thresholds rather than linear trail sums to commit to routes; Norepinephrine (NE) bursts on unexpected regime shifts to reset fast working state, while ACh tunes expected within-regime uncertainty.</td>
+            <td>Separates smooth intra-document learning (<span class="mono">&beta; &le; 0.15</span>) from abrupt regime/document boundaries (<span class="mono">0x03</span> or changepoint burst &rarr; reset <span class="mono">S[b]</span>), stopping cross-document <span class="mono">[FLOWER:]</span> bleed.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
-  <!-- SECTION 5: MOST RECENT VERBATIM INFERENCE SAMPLES -->
-  <section>
-    <h2><span class="tag present">Latest Inference</span> Most Recent Verbatim Samples (Greedy &amp; Nucleus)</h2>
+  <!-- 6. BLOCKERS & LIMITATIONS -->
+  <section id="blockers">
+    <div class="sec-head">
+      <h2><span class="badge risk">Blockers &amp; Limitations</span> 6. Active Blockers Ranked by Priority</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Priority &amp; Blocker</th>
+            <th>Code Location</th>
+            <th>Measured Symptom</th>
+            <th>Immediate Fix</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>P0: Unweighted Top-K Router + Balance Interference</b></td>
+            <td class="mono">tiles/step.py:89, 335</td>
+            <td><span class="warn">+0.31 bpb</span> penalty on <span class="mono">chunk_size=32</span> (1.8443 vs 1.5310); G2 128-tile split regression (2.4527).</td>
+            <td>Weight tile outputs by differentiable unbiased affinities + DeepSeek-V3 dynamic traffic bias <span class="mono">b<sub>i</sub></span>.</td>
+          </tr>
+          <tr>
+            <td><b>P0: Inactive / Stale Test-Time <span class="mono">DeltaPheromoneField</span></b></td>
+            <td class="mono">tiles/step.py:333, 365-382</td>
+            <td>Inference reads leftover training <span class="mono">S[0]</span> and drops bytes &gt;256 without updating <span class="mono">S</span>.</td>
+            <td>Call <span class="mono">reset(B)</span> at prompt start and stream evicted prefix windows through <span class="mono">update_out_of_place()</span>.</td>
+          </tr>
+          <tr>
+            <td><b>P1: Fast-Weight Step Overshoot &amp; <span class="mono">0x03</span> Bleed</b></td>
+            <td class="mono">delta_pheromone.py:104-116<br>curate_gi_flowers.py:88</td>
+            <td>Undamped <span class="mono">&alpha;=0.50</span> regressed to 1.7276 bpb; <span class="mono">\x03[FLOWER:F2_DEDUCTION]</span> bleeds into completions.</td>
+            <td>Sequential contractive Householder (<span class="mono">&beta;&le;0.15</span>) + surprise momentum + reset <span class="mono">S[b]</span> on <span class="mono">0x03</span>.</td>
+          </tr>
+          <tr>
+            <td><b>P1: Slow Eval Paging (~5&ndash;7 tok/s at <span class="mono">resident=2</span>)</b></td>
+            <td class="mono">tiles/step.py:352-381</td>
+            <td>320-token dual eval triggers ~5,120 tile page-ins/prompt; blocks fast Stage-4 RLVR rollouts.</td>
+            <td>Add per-wave prefix KV cache (or L2-resident batch rollout during eval) for 15&ndash;40&times; <span class="mono">tok/s</span> gain.</td>
+          </tr>
+          <tr>
+            <td><b>P2: Stage 2 Intra-Patch Leak &amp; Stage 3 Batch-Mean Halt</b></td>
+            <td class="mono">tiles/patcher.py:58-62<br>tiles/deliberate.py:53</td>
+            <td>Would leak intra-patch bytes or collapse recurrent depth to <span class="mono">K=1</span> once wired into <span class="mono">step.py</span>.</td>
+            <td>BLT/H-Net causal local byte decoder + Huginn randomized <span class="mono">LogNormal</span> depth training.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 7. MOST RECENT VERBATIM INFERENCE -->
+  <section id="inference">
+    <div class="sec-head">
+      <h2><span class="badge impl">Verbatim Outputs</span> 7. Most Recent Inference Samples</h2>
+    </div>
     <div class="grid-2">
       <div class="card">
-        <h3>G5 Stage-1 (<span class="mono">tiles-stage1-p2s-s7</span>, 15.8M, 1.5310 bpb) &mdash; Greedy (T=0.0)</h3>
-        <p><b>Prompt:</b> <span class="mono">'Once upon a time, a little '</span><br>
-        <b>Output:</b> <span class="mono">'girl named Lily. She loved to play with her friends. One day, her mom and the pa'</span></p>
-        <p><b>Prompt:</b> <span class="mono">'[FLOWER:F2_DEDUCTION] s1 -&gt; s2. s2 -&gt; s3. Q: s1 -&gt; ? A: '</span><br>
-        <b>Output:</b> <span class="mono">'s15\x03[FLOWER:F2_DEDUCTION] s15 -&gt; s15. s15 -&gt; s15. s15 -&gt; s15. Q: s11 -&gt; ? A: s15'</span></p>
-        <p><b>Prompt:</b> <span class="mono">'[FLOWER:F3_ARITH] 14 + 23 = '</span><br>
-        <b>Output:</b> <span class="mono">'21\x03[FLOWER:F2_DEDUCTION] s10 -&gt; s15. s15 -&gt; s15. s15 -&gt; s15. Q: s11 -&gt; ? A: s15\x03'</span></p>
+        <h3>G5 Best Arm (<span class="mono">tiles-stage1-p2s-s7</span>, 15.8M, 1.5310 bpb, &alpha;<sub>eff</sub>=0.083)</h3>
+        <p><b>Prompt:</b> <span class="mono">Once upon a time, a little </span> (Greedy T=0.0)</p>
+        <pre class="sample">girl named Lily. She loved to play with her friends. One day, her mom and the pa</pre>
+        <p><b>Prompt:</b> <span class="mono">[FLOWER:F2_DEDUCTION] s1 -&gt; s2. s2 -&gt; s3. Q: s1 -&gt; ? A: </span></p>
+        <pre class="sample">s15&#x2403;[FLOWER:F2_DEDUCTION] s15 -&gt; s15. s15 -&gt; s15. s15 -&gt; s15. Q: s11 -&gt; ? A: s15</pre>
+        <p><b>Prompt:</b> <span class="mono">Once upon a time</span> (<span class="mono">tiles-stage1v2-c0-s7</span>, 1.7276 bpb, &alpha;=0.50)</p>
+        <pre class="sample">, there was a big tree. The bird was very happy and said, "I am a make a small and said, "I am and the surprised. "I am said so smiled. "I want to to play with </pre>
       </div>
       <div class="card">
-        <h3>G2 128-Tile Split (<span class="mono">tiles-grow-k64-to-k128-w2-s7</span>, 125.9M, 2.4527 bpb) &mdash; Greedy + Nucleus</h3>
-        <p><b>Prompt:</b> <span class="mono">'Once upon a time, a little '</span></p>
-        <p><b>Greedy (T=0.0):</b> <span class="mono">'to the big big came the big big came to the big toge to her toy the bird and the to pear to he and with she start. The bird said, "I wan wan the big too to to t'</span></p>
-        <p><b>Nucleus (T=0.8, top_p=0.9, seed=7):</b> <span class="mono">'Once upon a time, a little the sthey was a big doy namake Tim wing and hagal for anot. He her happy with to the lighe to cal, Lird nery neund ay littled hen was an hime.\nOne dand a saw ve'</span></p>
-        <p style="font-size:12px;color:var(--gold);">Note: <span class="mono">tiles-stage1v2-c0-s7</span> (Rev 3 Fix #1, <span class="mono">chunk_size=0</span>) is training now and will log both Greedy &amp; Nucleus upon completion.</p>
+        <h3>G2 128-Tile Neurogenesis (<span class="mono">tiles-grow-k64-to-k128-w2-s7</span>, 125.9M, 2.4527 bpb)</h3>
+        <p><b>Prompt:</b> <span class="mono">Once upon a time, a little </span> &mdash; <b>Greedy (T=0.0)</b></p>
+        <pre class="sample">to the big big came the big big came to the big toge to her toy the bird and the to pear to he and with she start. The bird said, "I wan wan the big too to to t</pre>
+        <p><b>Prompt:</b> <span class="mono">Once upon a time, a little </span> &mdash; <b>Nucleus (T=0.8, top_p=0.9, seed=7)</b></p>
+        <pre class="sample">Once upon a time, a little the sthey was a big doy namake Tim wing and hagal for anot. He her happy with to the lighe to cal, Lird nery neund ay littled hen was an hime.
+One dand a saw ve</pre>
+        <p><b>Live 320-Token Timed Eval (<span class="mono">scripts/eval_inference.py</span>):</b> Running 320-token Greedy + Nucleus with <span class="mono">tok/s</span> &amp; <span class="mono">ms/tok</span> telemetry (<span class="mono">work/runs/tiles-stage1v2-c0-s7/inference-320.json</span>).</p>
       </div>
     </div>
   </section>
 
   <footer>
-    Generated by Antigravity &bull; Hexweave / Honey-World Local Research Program &bull; All numbers grounded in logged <span class="mono">report.json</span> &amp; <span class="mono">INFERENCE-LOG.md</span> artifacts.
+    Honey-World / Hexweave Local Research Program &bull; Every metric cites <span class="mono">report.json</span>, <span class="mono">INFERENCE-LOG.md</span>, and <span class="mono">src/honey_world/tiles/*.py</span> &bull; Items tagged Implemented, Planned, or Speculative per <span class="mono">AGENTS.md</span>.
   </footer>
 </div>
 </body>

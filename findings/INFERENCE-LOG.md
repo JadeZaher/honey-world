@@ -445,3 +445,12 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim Greedy (`'Once upon a time'`):**
   - **Seed 7:** `', there was a little girl named Tim. Tim loved to play with her was a big best and said, "I want to said, "I want to the said, "I want to the said, "I want to s'`
   - **Seed 11:** `', there was a big book named Tim. Tim loved to play with the big because to toy the toy toy to the toy toy to the park. They was sad happy to her toy the said, '`
+
+---
+
+## `tiles-stage1v2-c0-s7` (Skate G5 Clean Apple-to-Apple — Rev 3 Fix #1, `chunk_size=0`, Seed 7)
+- **Date:** 2026-12-19
+- **Config:** `configs/runs/g5-stage1-v2.json` — `16` tiles (`15,798,784` params), `resident=2`, `waves=2`, `visits=4`, `heads=4`, `alibi=True`, `chunk_size=0`, `delta_rank=32`, `delta_contrastive=0.25`, `sparse_write_topk=4`, `flower_regions=6`, `batch=32`, `steps=1000`, `lr=1e-3`, `seed=7`
+- **Result:** Exit `0` in `1h0m43s` (`3.55 s/step`), peak job commit **`3,093 MiB`**, `dev_bpb`: `3.7945 → 2.5066 → 1.9631 →` **`1.7276`**.
+- **Diagnostic Conclusion:** Comparing `C2` (`1.6729`), `p2s-s7` (`alpha_eff = 0.50/6 = 0.083` → **`1.5310`**), `c0-s7` (`alpha = 0.50` undamped, `chunk_size=0` → **`1.7276`**), and `v2-p2s-s7/s11` (`alpha = 0.50`, `chunk_size=32` → **`1.8443 / 1.8104`**) cleanly separates two effects: (1) undamped `alpha = 0.50` overshoots on top-4 outlier bytes (needs contractive `beta <= 0.15` Householder updates), and (2) `chunk_size=32` adds a `+0.12 to +0.31 bpb` tax until `sum_tiles()` receives differentiable CE router credit.
+- **Verbatim Greedy (`'Once upon a time'`):** `', there was a big tree. The bird was very happy and said, "I am a make a small and said, "I am and the surprised. "I am said so smiled. "I want to to play with '`

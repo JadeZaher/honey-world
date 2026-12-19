@@ -127,3 +127,26 @@ Synthesized from independent Adversarial + Advocate reviews after `G2` (`125.93M
 3. **Stage 2 (`EntropyBytePatcher`) & Stage 3 (`DeliberationController`) Integration Fixes:**
    - **Stage 2:** Use fixed-budget top-`P` entropy-boundary selection per sequence so `[B, P, D]` stays rectangular for `batch_grid` / ALiBi, and backprop `emb_grad` through the local byte encoder VJP.
    - **Stage 3:** Accumulate per-tile gradients across all waves before a single post-loop `adam_step` per tile (safe variable-`K` tile reuse without in-place corruption), and decouple training (`K ~ Uniform(1..K_max)`) from inference-time halting (`KL(p_w || p_{w-1}) < ε`).
+
+---
+
+## Process Audit & External Bio/ML Synthesis (2026-12-19)
+
+### 1. Five Process & Code-Seam Findings (`[implemented]` audit)
+1. **Worktree-Scaffold vs. Loop-Seam Gap:** Pre-staging `s1..s4` tested isolated module shapes rather than `TiledModel.step()` / `predict()` invariants:
+   - `step.py:293` `_extract_flower_ids` collides on `sum(b"F2_D") % 6 == sum(b"F5_A") % 6 == 1`, 80% of `gi-flowers-v1` lacks `[FLOWER:]` headers, and `DOC_END (0x03)` does not reset `delta_pheromone`.
+   - `patcher.py:58-62` pools `h[bi, s:e].mean(0)` without a causal local byte decoder (`Z_{p-1} -> bytes[s:e)`) or `entropy_head` loss.
+   - `deliberate.py:53` halts on batch-mean byte entropy (`< 1.2` bits), which collapses to `1` step on predictable word-interior English bytes.
+2. **Test-Time Memory Frozen at Inference (`step.py:333, 365-382`):** `load()` restores training `S[32, K, 32, 32]` (reading stale `S[0]` at `B=1`) and `greedy()`/`predict()` crop `seq[-256:]` without writing evicted prefix bytes into `DeltaPheromoneField`.
+3. **60-Second Micro-Diagnostic Gate Required:** Check gradient flow (`core.router`, new heads), fast-weight spectral norm `||S_t||_2`, and strict causality (`grad(logits_t, x_{>t}) == 0`) in 60s before launching 1h bounded runs.
+4. **Corpus Document-Count Skew & Missing Traces (`curate_gi_flowers.py:44-88`, `verifiers.py:20-48`):** Short ~70 B procedural items represent >74% of `0x03` transitions (causing `[FLOWER:F2_DEDUCTION]` bleed) and omit intermediate arithmetic steps (risking GRPO `std(r) = 0`).
+5. **Eval Paging Bottleneck (`step.py:352-381`):** Re-evaluating 256 prefix bytes through `capacity=2` causes ~5,120 tile page-ins per 320-token completion (~5–7 tok/s); needs per-wave prefix KV caching before Stage-4 RLVR.
+
+### 2. Seven External Biological & 2025–2026 ML Upgrades (`[planned]` / `[speculative]`)
+- **Titans Surprise Momentum & Nested Continuum Memory (Behrouz et al., 2025; NeurIPS 2025):** Replace single-byte `topk(4)` with causal surprise momentum `U_t = eta * U_{t-1} + surprisal_t` so multi-byte entity spans are written intact; run nested decay rates across regions.
+- **Gated DeltaNet / DeltaProduct Householder Contractions (Yang et al., ICLR 2025; Siems et al., 2025):** Explains `tiles-stage1v2-c0-s7` (`alpha=0.50` -> `1.7276` vs `alpha_eff=0.083` -> `1.5310`); apply `topk` sparse rank-1 Householder contractions sequentially with `||k||=1, beta in (0, 1)`.
+- **Recurrent-Depth Latent Reasoning — Huginn (Geiping et al., NeurIPS 2025):** Train Stage 3 with `r ~ LogNormal`, continuous input `ctx` re-injection, and post-wave accumulated tile `adam_step`; halt per-token at inference via `KL(p_r || p_{r-1}) < eps`.
+- **H-Net Dynamic Chunking & BLT Causal Local Decoder (Hwang, Wang & Gu, 2025; Pagnoni et al., 2024/2025):** Pair `EntropyBytePatcher` with a 1-layer causal local byte decoder (`h_t + Proj(Z_{p(t)-1}) -> logits_t`) and compression-ratio loss.
+- **DeepSeek-V3 Auxiliary-Loss-Free Routing (2025):** Select tiles via `s_i + b_i` (out-of-autograd traffic bias `b_i`) and weight visited tile outputs by unbiased differentiable affinities (`0` gradient conflict, fixing `chunk_size=32` `+0.31 bpb` tax).
+- **Insect Mushroom Body (KC-MBON-DAN + APL) & Synaptic Tagging/Capture (Frey & Morris):** Learned compartment read gates `sum_m w_m(x) S_m q` + periodic "sleep distillation" from persistent fast `S` bindings into paged slow tiles.
+- **Ant Quorum Sensing & ACh/NE Uncertainty Gating (Pratt et al.; Yu & Dayan, 2005):** Smooth contractive updates (`beta <= 0.15`) within documents; reset `S[b]` on `DOC_END = 0x03` / regime shifts.
