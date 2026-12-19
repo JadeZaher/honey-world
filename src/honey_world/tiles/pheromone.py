@@ -114,6 +114,37 @@ class PheromoneField:
         p = self._ensure_batch(b, device)[:, tile]  # [B, D]
         return p[0] if b == 1 else p
 
+    def update_after_step(self, staged: list, diff_active: bool, write_proj: torch.nn.Linear | None,
+                          write_gate: torch.nn.Linear | None, detach_write: bool, d_model: int,
+                          all_doc_end: bool = False, stream_count: int = 1) -> None:
+        """Post-`adam_step` 1-step differentiable or standard deposit+evaporate update across staged tiles."""
+        if diff_active and write_proj is not None and write_gate is not None:
+            rho = self.cfg.decay
+            base_pos, base_neg = self.field.detach() * (1.0 - rho), self.neg_field.detach() * (1.0 - rho)
+            pos_delta, neg_delta = torch.zeros_like(base_pos), torch.zeros_like(base_neg)
+            d_scale = d_model ** 0.5 * 0.05 * max(rho, 0.05)
+            for tile, out_d, s, ps, ns in staged:
+                if out_d.numel() == 0:
+                    continue
+                u_dir = F.normalize(out_d + write_proj(out_d), dim=-1)
+                gate = torch.sigmoid(write_gate(out_d))
+                if detach_write:
+                    u_dir, gate = u_dir.detach(), gate.detach()
+                for bi in range(self.batch_size):
+                    mask = torch.ones_like(s, dtype=torch.bool) if self.batch_size == 1 else (s == bi)
+                    if not mask.any():
+                        continue
+                    w_pos, w_neg = F.softmax(ps[mask], dim=0).unsqueeze(-1), F.softmax(ns[mask], dim=0).unsqueeze(-1)
+                    pos_delta[bi, tile] = pos_delta[bi, tile] + d_scale * (w_pos * gate[mask] * u_dir[mask]).sum(dim=0)
+                    neg_delta[bi, tile] = neg_delta[bi, tile] + d_scale * (w_neg * (1.0 - gate[mask]) * u_dir[mask].detach()).sum(dim=0)
+            self.field, self.neg_field = base_pos + pos_delta, base_neg + neg_delta
+        else:
+            for tile, out_d, s, ps, ns in staged:
+                self.deposit(tile, out_d, seq=s, salience=ps, neg_salience=ns)
+            self.evaporate()
+        if all_doc_end:
+            self.reset(stream_count)
+
 
 class PheromoneBank:
     """Multi-species, multi-timescale pheromone bank (route, act, pred, alarm, and flower-tagged channels)."""

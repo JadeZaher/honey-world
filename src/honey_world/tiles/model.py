@@ -29,6 +29,9 @@ class TilesConfig:
     chunk_size: int = 0
     max_active_tiles: int = 0
     delta_rank: int = 0
+    diff_route: bool = False
+    aux_free_balance: bool = False
+    bias_lr: float = 1e-3
 
 
 class Tile(nn.Module):
@@ -140,6 +143,10 @@ class Core(nn.Module):
         self.norm = nn.RMSNorm(cfg.d_model)
         nn.init.normal_(self.emb.weight, std=0.02)
         nn.init.normal_(self.router.weight, std=0.02)
+        if cfg.aux_free_balance:
+            self.register_buffer("router_bias", torch.zeros(cfg.n_tiles))
+        else:
+            self.router_bias = None
         if cfg.diff_write:
             self.write_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
             self.write_gate = nn.Linear(cfg.d_model, 1, bias=True)
@@ -164,10 +171,8 @@ class Core(nn.Module):
         else:
             self.w_pq = self.w_pk = self.w_pv = self.w_po = self.w_beta = None
 
-    def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
-               cap_active: bool = True) -> torch.Tensor:
-        """Top-visit tile ids per position [B, T, visits] within disjoint `wave` bank.
-        When `cfg.chunk_size > 0`, routes chunk c causally from the previous completed chunk c-1 (zero future leakage)."""
+    def route_logits(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
+        """Causal router logits [B, T, bank] within disjoint `wave` bank (chunk-pooled from chunk c-1 when chunk_size > 0)."""
         bank = self.cfg.n_tiles // self.cfg.waves
         start, end = wave * bank, (wave + 1) * bank
         r_in = F.rms_norm(ctx, (ctx.size(-1),)) if self.cfg.pre_norm else ctx
@@ -180,20 +185,45 @@ class Core(nn.Module):
             n_chunks = (t + cs - 1) // cs
             chunk_logits = []
             for ci in range(n_chunks):
-                if ci == 0:
-                    c_vec = logits[:, :1, :]  # byte 0 only: strictly causal for chunk 0
-                else:
-                    c_vec = logits[:, (ci - 1) * cs : ci * cs, :].mean(dim=1, keepdim=True)
-                span = min(cs, t - ci * cs)
-                chunk_logits.append(c_vec.expand(b, span, bank))
+                c_vec = logits[:, :1, :] if ci == 0 else logits[:, (ci - 1) * cs : ci * cs, :].mean(dim=1, keepdim=True)
+                chunk_logits.append(c_vec.expand(b, min(cs, t - ci * cs), bank))
             logits = torch.cat(chunk_logits, dim=1)
-        if cap_active and self.cfg.max_active_tiles > 0 and self.cfg.max_active_tiles < bank:
-            m = max(self.cfg.max_active_tiles, min(self.cfg.visits, bank))
-            active = F.softmax(logits, dim=-1).sum(dim=(0, 1)).topk(m).indices
-            mask = torch.full((bank,), float("-inf"), device=logits.device, dtype=logits.dtype)
-            mask[active] = 0.0
-            logits = logits + mask
-        return logits.topk(min(self.cfg.visits, bank), dim=-1).indices + start
+        return logits
+
+    def route_gates(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
+                    cap_active: bool = True, fixed_routes: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor | None]:
+        """Select Top-K tiles (with DeepSeek-V3 dynamic bias when enabled) and return (routes, unbiased_gates)."""
+        bank = self.cfg.n_tiles // self.cfg.waves
+        start, end = wave * bank, (wave + 1) * bank
+        k_vis = min(self.cfg.visits, bank)
+        logits = self.route_logits(ctx, route_bias=route_bias, wave=wave)
+        if fixed_routes is None:
+            with torch.no_grad():
+                sel = torch.sigmoid(logits.detach()) if (self.cfg.diff_route or self.cfg.aux_free_balance) else logits.detach()
+                if self.cfg.aux_free_balance and self.router_bias is not None:
+                    sel = sel + self.router_bias[start:end]
+                if cap_active and 0 < self.cfg.max_active_tiles < bank:
+                    m = max(self.cfg.max_active_tiles, k_vis)
+                    probs = sel if (self.cfg.diff_route or self.cfg.aux_free_balance) else F.softmax(sel, dim=-1)
+                    active = probs.sum(dim=(0, 1)).topk(m).indices
+                    mask = torch.full((bank,), float("-inf"), device=sel.device, dtype=sel.dtype)
+                    mask[active] = 0.0
+                    sel = sel + mask
+                local_idx = sel.topk(k_vis, dim=-1).indices
+                routes = local_idx + start
+        else:
+            routes = fixed_routes
+            local_idx = routes - start
+        if not self.cfg.diff_route:
+            return routes, None
+        aff = torch.sigmoid(logits).gather(-1, local_idx)
+        gates = k_vis * (aff / (aff.sum(dim=-1, keepdim=True) + 1e-8))
+        return routes, gates
+
+    def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
+               cap_active: bool = True) -> torch.Tensor:
+        """Top-visit tile ids per position [B, T, visits] within disjoint `wave` bank."""
+        return self.route_gates(ctx, route_bias=route_bias, wave=wave, cap_active=cap_active)[0]
 
     def logits(self, h: torch.Tensor) -> torch.Tensor:
         """Tied output head; 1/sqrt(d) keeps initial logits O(1)."""

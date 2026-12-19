@@ -21,9 +21,12 @@ WINDOW = 256
 
 
 def parameters(cfg: TilesConfig) -> int:
-    """Trainable parameters: core (embedding, router, norm) plus every tile."""
+    """Trainable parameters: core (embedding, router, norm, optional write/delta heads) plus every tile."""
     d = cfg.d_model
-    return cfg.vocab_size * d + d * cfg.n_tiles + d + cfg.n_tiles * (3 * d * d + 3 * d * d * cfg.ffn_mult)
+    base = cfg.vocab_size * d + d * cfg.n_tiles + d + cfg.n_tiles * (3 * d * d + 3 * d * d * cfg.ffn_mult + d)
+    dw = (d * d + d + 1) if cfg.diff_write else 0
+    dp = (4 * d * cfg.delta_rank + d + 1) if cfg.delta_rank > 0 else 0
+    return base + dw + dp
 
 
 def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, windows: int = 32) -> float:
@@ -33,7 +36,12 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
         saved = (model.pheromone.batch_size, model.pheromone.field.clone(), model.pheromone.neg_field.clone())
     saved_d = None
     if model.delta_pheromone is not None:
-        saved_d = (model.delta_pheromone.batch_size, model.delta_pheromone.S.detach().clone())
+        saved_d = (
+            model.delta_pheromone.batch_size,
+            model.delta_pheromone.S.detach().clone(),
+            model.delta_pheromone.regions.detach().clone(),
+            model.delta_pheromone.active_flower.detach().clone(),
+        )
     try:
         total, count = 0.0, 0
         for x in torch.chunk(corpus.dev_windows(windows).to(device), 8):
@@ -52,9 +60,11 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
             model.pheromone.field.copy_(f_pos)
             model.pheromone.neg_field.copy_(f_neg)
         if saved_d is not None and model.delta_pheromone is not None:
-            bs_d, s_old = saved_d
+            bs_d, s_old, reg_old, af_old = saved_d
             model.delta_pheromone.reset(bs_d)
             model.delta_pheromone.S.copy_(s_old)
+            model.delta_pheromone.regions.copy_(reg_old)
+            model.delta_pheromone.active_flower.copy_(af_old)
 
 
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
@@ -66,6 +76,9 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     if resume and (root / "core.pt").exists():
         model = S.load(root, capacity=resident, l2_tiles=l2_tiles)
         model.lr = lr
+        model.jepa_weight = jepa_weight
+        model.detach_write = detach_write
+        model.delta_contrastive = delta_contrastive
         for name in list(model.core_adam.get("names", [])):
             if name in model.core_adam:
                 m_t, v_t = model.core_adam[name]
@@ -143,21 +156,33 @@ def main() -> None:
     p.add_argument("--resume", action="store_true", help="Resume/continue training from existing `work/runs/<out>/pages/core.pt`.")
     p.add_argument("--delta-rank", type=int, default=0, help="Arm P2: Delta-Rule fast-weight matrix pheromone rank (e.g. 32).")
     p.add_argument("--delta-decay", type=float, default=0.05)
-    p.add_argument("--delta-alpha", type=float, default=0.50)
+    p.add_argument("--delta-alpha", type=float, default=0.20)
     p.add_argument("--delta-contrastive", type=float, default=0.0, help="Shuffled-stream contrastive margin weight for Delta-Rule S.")
     p.add_argument("--sparse-write-topk", type=int, default=0, help="Stage 1 B1 fix: write only top-k highest-salience tokens per stream/window.")
     p.add_argument("--flower-regions", type=int, default=1, help="Stage 1 D1 fix: isolated DeltaPheromoneField regions per flower family.")
+    p.add_argument("--diff-route", action="store_true", help="Enable differentiable unbiased Top-K tile affinity gating.")
+    p.add_argument("--aux-free-balance", action="store_true", help="Enable DeepSeek-V3 auxiliary-loss-free dynamic router_bias balancing.")
+    p.add_argument("--bias-lr", type=float, default=1e-3, help="Out-of-autograd step size for dynamic router_bias load balancing.")
+    p.add_argument("--delta-householder", action="store_true", help="Enable sequential contractive Householder fast-weight updates.")
+    p.add_argument("--surprise-momentum", type=float, default=0.0, help="Titans causal exponential momentum on token surprise before top-k.")
+    p.add_argument("--reset-on-doc-end", action="store_true", help="Reset stream fast-weight matrix S[b] across DOC_END (0x03) boundaries.")
     args = p.parse_args()
     res_scale = args.residual_scale if args.residual_scale is not None else (1.0 / max(args.waves, 1))
     use_pre_norm = args.pre_norm or (args.waves > 1)
     bank = args.tiles // args.waves
-    cfg = TilesConfig(n_tiles=args.tiles, visits=min(args.visits, bank), n_heads=args.heads, alibi=args.alibi,
-                      waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write,
-                      chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles, delta_rank=args.delta_rank)
+    cfg = TilesConfig(
+        n_tiles=args.tiles, visits=min(args.visits, bank), n_heads=args.heads, alibi=args.alibi,
+        waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write,
+        chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles, delta_rank=args.delta_rank,
+        diff_route=args.diff_route, aux_free_balance=args.aux_free_balance, bias_lr=args.bias_lr,
+    )
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
-    d_cfg = (DeltaPheromoneConfig(args.delta_rank, args.delta_decay, args.delta_alpha,
-                                  sparse_topk=args.sparse_write_topk, flower_regions=args.flower_regions)
-             if args.delta_rank > 0 else None)
+    d_cfg = (DeltaPheromoneConfig(
+        args.delta_rank, args.delta_decay, args.delta_alpha,
+        sparse_topk=args.sparse_write_topk, flower_regions=args.flower_regions,
+        householder=args.delta_householder, surprise_momentum=args.surprise_momentum,
+        reset_on_doc_end=args.reset_on_doc_end,
+    ) if args.delta_rank > 0 else None)
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,
                    args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight,
@@ -166,7 +191,8 @@ def main() -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": args.device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
-                                                  "pheromone": vars(p_cfg) if p_cfg else None, **report}, indent=2), encoding="utf-8")
+                                                  "pheromone": vars(p_cfg) if p_cfg else None,
+                                                  "delta_pheromone": vars(d_cfg) if d_cfg else None, **report}, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

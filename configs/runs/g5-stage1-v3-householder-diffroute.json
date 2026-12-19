@@ -1,0 +1,57 @@
+{
+  "run_id": "tiles-stage1v3-hh-dr-s7",
+  "stage": "G5-Stage1-v3 (Householder + Surprise Momentum + DiffRoute + AuxFreeBalance + Chunk32)",
+  "env_pin": "configs/env-pin.json",
+  "corpus": {
+    "path": "work/corpora/gi-flowers-v2/train.txt",
+    "version": "gi-flowers-v2",
+    "bytes": 20022180,
+    "documents": 19456,
+    "sha256": "e70524ddb820820433657e750df720b08ef82bf10ea83c46a0e9b15b14276646"
+  },
+  "bounded": {
+    "max_memory_mib": 3400,
+    "min_available_gb": 1.5,
+    "wall_seconds": 7200
+  },
+  "model": {
+    "tiles": 16,
+    "resident": 2,
+    "l2_tiles": 8,
+    "waves": 2,
+    "visits": 4,
+    "heads": 4,
+    "alibi": true,
+    "pre_norm": true,
+    "residual_scale": 0.5,
+    "chunk_size": 32,
+    "max_active_tiles": 16,
+    "diff_route": true,
+    "aux_free_balance": true,
+    "bias_lr": 0.001,
+    "delta_rank": 32,
+    "delta_alpha": 0.20,
+    "delta_contrastive": 0.25,
+    "sparse_write_topk": 4,
+    "flower_regions": 6,
+    "delta_householder": true,
+    "surprise_momentum": 0.75,
+    "reset_on_doc_end": true
+  },
+  "train": {
+    "batch": 32,
+    "steps": 1000,
+    "eval_every": 250,
+    "lr": 0.001,
+    "seed": 7,
+    "sequential": true
+  },
+  "inference_protocol": {
+    "script": "scripts/eval_inference.py",
+    "resident": 16,
+    "record_timing": true,
+    "stop_on_eos": true,
+    "greedy": { "temperature": 0.0, "top_p": 1.0, "bytes": 320 },
+    "nucleus": { "temperature": 0.8, "top_p": 0.9, "seed": 7, "bytes": 320 }
+  }
+}

@@ -2,15 +2,26 @@
 
 Duplicates each trained tile within its disjoint wave bank into `factor` daughter tiles with tiny
 symmetry-breaking jitter on `w_down` and `Core.router`, preserving function at step 0 while
-multiplying parameter capacity without cold-tile starvation.
+multiplying parameter capacity without cold-tile starvation. Also splits `router_bias` and fast-weight fields.
 """
 from __future__ import annotations
 
 from pathlib import Path
+
 import torch
 
 from .model import TilesConfig
 from .pager import PageStore, fresh_state
+
+
+def _repeat_tile_dim(tensor: torch.Tensor, old_bank: int, waves: int, factor: int, tile_dim: int) -> torch.Tensor:
+    """Duplicate each tile entry `factor` times within its disjoint wave bank along `tile_dim`."""
+    chunks = []
+    for w in range(waves):
+        sl = tensor.narrow(tile_dim, w * old_bank, old_bank)
+        rep = torch.repeat_interleave(sl, repeats=factor, dim=tile_dim)
+        chunks.append(rep)
+    return torch.cat(chunks, dim=tile_dim)
 
 
 def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: float = 1e-3, seed: int = 7) -> TilesConfig:
@@ -24,7 +35,7 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
 
     g = torch.Generator().manual_seed(seed)
     core_sd = {k: v.clone() for k, v in rec["core"].items()}
-    old_router = core_sd["router.weight"]  # [old_n, D]
+    old_router = core_sd["router.weight"]
     old_bank = old_cfg.n_tiles // old_cfg.waves
     new_rows = []
     for w in range(old_cfg.waves):
@@ -34,6 +45,8 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
                 noise = torch.randn(row.shape, generator=g, dtype=row.dtype) * (jitter if c > 0 else 0.0)
                 new_rows.append(row + noise)
     core_sd["router.weight"] = torch.stack(new_rows, dim=0)
+    if "router_bias" in core_sd and core_sd["router_bias"].numel() == old_cfg.n_tiles:
+        core_sd["router_bias"] = _repeat_tile_dim(core_sd["router_bias"], old_bank, old_cfg.waves, factor, tile_dim=0)
 
     dst_pages.mkdir(parents=True, exist_ok=True)
     src_store = PageStore(src_pages)
@@ -55,5 +68,24 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
 
     new_adam = fresh_state()
     new_adam["names"] = rec["adam"]["names"]
-    torch.save({"core": core_sd, "adam": new_adam, "cfg": vars(new_cfg)}, dst_pages / "core.pt")
+    payload: dict = {"core": core_sd, "adam": new_adam, "cfg": vars(new_cfg)}
+    if "pheromone" in rec:
+        pr = rec["pheromone"]
+        payload["pheromone"] = {
+            "cfg": pr["cfg"],
+            "field": _repeat_tile_dim(pr["field"], old_bank, old_cfg.waves, factor, tile_dim=1),
+            "neg_field": _repeat_tile_dim(pr["neg_field"], old_bank, old_cfg.waves, factor, tile_dim=1),
+        }
+    if "delta_pheromone" in rec:
+        dr = rec["delta_pheromone"]
+        dp_out = {
+            "cfg": dr["cfg"],
+            "S": _repeat_tile_dim(dr["S"], old_bank, old_cfg.waves, factor, tile_dim=1),
+        }
+        if "regions" in dr:
+            dp_out["regions"] = _repeat_tile_dim(dr["regions"], old_bank, old_cfg.waves, factor, tile_dim=2)
+        if "active_flower" in dr:
+            dp_out["active_flower"] = dr["active_flower"].clone()
+        payload["delta_pheromone"] = dp_out
+    torch.save(payload, dst_pages / "core.pt")
     return new_cfg
