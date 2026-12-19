@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hexweave / Honey-World — Program Brief (Past, Present &amp; Future)</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --surface: #131823;
+    --surface-2: #1a2130;
+    --border: #263045;
+    --text: #e6edf7;
+    --muted: #93a3bc;
+    --gold: #f5b942;
+    --cyan: #4dd0e1;
+    --green: #4ade80;
+    --rose: #fb7185;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 36px 24px 80px; }
+  header {
+    background: linear-gradient(135deg, rgba(245,185,66,0.14), rgba(77,208,225,0.08) 60%, rgba(167,139,250,0.08));
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 32px;
+    margin-bottom: 28px;
+  }
+  .eyebrow {
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gold);
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  h1 { margin: 0 0 10px; font-size: 32px; line-height: 1.2; }
+  .subtitle { color: var(--muted); font-size: 16px; max-width: 820px; margin: 0 0 20px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 10px; }
+  .pill {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .pill b { color: var(--gold); }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+  }
+  .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .kpi .val { font-size: 26px; font-weight: 800; margin: 6px 0 4px; color: var(--gold); }
+  .kpi .sub { font-size: 12px; color: var(--muted); }
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 26px;
+    margin-bottom: 22px;
+  }
+  h2 {
+    margin: 0 0 14px;
+    font-size: 21px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .tag {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .tag.past { background: rgba(77,208,225,0.16); color: var(--cyan); }
+  .tag.present { background: rgba(74,222,128,0.16); color: var(--green); }
+  .tag.future { background: rgba(167,139,250,0.16); color: var(--violet); }
+  .tag.risk { background: rgba(251,113,133,0.16); color: var(--rose); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13.5px; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+  tr:last-child td { border-bottom: none; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; color: var(--cyan); }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 14px; }
+  .card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 16px; color: var(--gold); }
+  .card p, .card li { font-size: 13.5px; color: var(--muted); margin: 0 0 8px; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .callout {
+    background: rgba(245,185,66,0.08);
+    border-left: 4px solid var(--gold);
+    padding: 14px 18px;
+    border-radius: 8px;
+    margin: 14px 0;
+    font-size: 14px;
+  }
+  .good { color: var(--green); font-weight: 700; }
+  .warn { color: var(--rose); font-weight: 700; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Hexweave &amp; Honey-World Research Program &bull; 2026-12-19</div>
+    <h1>Locally Grown Frontier Intelligence</h1>
+    <p class="subtitle">
+      A thorough, evidence-first brief on our past breakthroughs, present empirical state, binary &amp; config pinning, and the 6-stage falsifiable roadmap toward an inspectable, bounded-memory reasoning system grown entirely on one consumer 8 GB GPU.
+    </p>
+    <div class="pills">
+      <div class="pill"><b>Hardware:</b> RTX 4060 (8 GB) &bull; &le;3.5 GiB Job Cap</div>
+      <div class="pill"><b>Pinned Env:</b> Python 3.12.10 &bull; PyTorch 2.5.1+cu121 &bull; CUDA 12.1</div>
+      <div class="pill"><b>Corpus:</b> <span class="mono">gi-flowers-v1</span> (20.0 MB, 74,134 docs)</div>
+      <div class="pill"><b>Repo HEAD:</b> <span class="mono">4f093d9</span> (main)</div>
+    </div>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">Largest Paged Model Verified</div>
+      <div class="val">1.00B / 125.9M</div>
+      <div class="sub">1,017 tiles in 2,380 MiB; 128-tile run in 2,661 MiB</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Best Neurogenesis Loss</div>
+      <div class="val">1.4767 bpb</div>
+      <div class="sub">16 &rarr; 32 &rarr; 64 tiles (62.98M) in 2,530 MiB</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Stage-1 GI Gain (s7)</div>
+      <div class="val">-0.1419 bpb</div>
+      <div class="sub">1.5310 vs C2 1.6729 on gi-flowers-v1</div>
+    </div>
+    <div class="kpi">
+      <div class="label">L2 Paging Speedup (1B)</div>
+      <div class="val">7.6&times; faster</div>
+      <div class="sub">1,199&times; fewer SSD reads (8,390 &rarr; 7)</div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: PAST -->
+  <section>
+    <h2><span class="tag past">Past</span> Proven Foundations &amp; Eliminated Failure Modes</h2>
+    <p>Every mechanism on <span class="mono">honey-world/main</span> survived matched controls, bounded memory caps (&le;3.5 GiB), and verbatim inference checks:</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Milestone</th>
+          <th>Mechanism / File</th>
+          <th>Measured Result</th>
+          <th>Why It Matters</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>O(n&middot;T) Attention Fix</b></td>
+          <td class="mono">tiles/model.py:52-81</td>
+          <td>1.00B (1,017 tiles, B=64) in <b>2,380 MiB</b></td>
+          <td>Eliminated quadratic-in-batch CUDA OOM that killed the prior 1B run.</td>
+        </tr>
+        <tr>
+          <td><b>4-Head Parameter-Free ALiBi</b></td>
+          <td class="mono">tiles/model.py:67-84</td>
+          <td><span class="good">-1.55 bpb</span> (3.1829 &rarr; 1.6359) at 0 extra params</td>
+          <td>Broke Depth-1 permutation blindness; beat 2.08 bpb dense Transformer baseline.</td>
+        </tr>
+        <tr>
+          <td><b>Disjoint Multi-Wave (Arm P1)</b></td>
+          <td class="mono">tiles/step.py:35-132</td>
+          <td>1-wave 1.7253 &rarr; 2-wave 1.6216 &rarr; <b>4-wave 1.6178</b></td>
+          <td>Exact reverse-wave VJP (&lt;1e-5) inside <span class="mono">resident=2</span>; monotonic depth law.</td>
+        </tr>
+        <tr>
+          <td><b>L2PageStore + Chunk-32 (P4)</b></td>
+          <td class="mono">tiles/pager.py:77-120</td>
+          <td><b>7.6&times;</b> speedup (14.95 &rarr; 1.96 s/step)</td>
+          <td>Cut 1B SSD reads 1,199&times; inside 2,941 MiB peak commit.</td>
+        </tr>
+        <tr>
+          <td><b>Neurogenesis (Tile Splitting)</b></td>
+          <td class="mono">tiles/grow.py:16-58</td>
+          <td>16 &rarr; 32 &rarr; 64: <b>1.6216 &rarr; 1.5119 &rarr; 1.4767 bpb</b></td>
+          <td>Cold 1B stalled at 4.408 bpb; function-preserving splits scale monotonically.</td>
+        </tr>
+        <tr>
+          <td><b>Stigmergy + Plato's Key</b></td>
+          <td class="mono">tiles/delta_pheromone.py</td>
+          <td>99.6% Procrustes transfer; <b>-0.1328 bpb</b> on flower-cross</td>
+          <td>Stream-centered contrastive 32&times;32 Delta-Rule matrices beat detached C2.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- SECTION 2: PRESENT -->
+  <section>
+    <h2><span class="tag present">Present</span> Current Empirical State, Discipline &amp; Pinning</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h3>1. Pre-Curated GI Corpus (<span class="mono">gi-flowers-v1</span>)</h3>
+        <p><b>20,011,805 bytes</b> &bull; <b>74,134 docs</b> &bull; SHA-256 <span class="mono">9769b7ea...</span></p>
+        <ul>
+          <li>35% TinyStories (narrative coherence)</li>
+          <li>30% WikiText (factual/expository breadth)</li>
+          <li>15% <span class="mono">flower-cross</span> (long-range entity binding)</li>
+          <li>10% F2 Deduction &bull; 5% F3 Arithmetic &bull; 5% F5 Abstention</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>2. Binary Pinning &amp; Config-Driven Discipline</h3>
+        <ul>
+          <li><b>Environment pinned:</b> <span class="mono">configs/env-pin.json</span> + <span class="mono">configs/requirements-lock.txt</span> (Python 3.12.10, Torch 2.5.1+cu121, CUDA 12.1, RTX 4060).</li>
+          <li><b>Run configs retained:</b> <span class="mono">configs/runs/*.json</span> stores exact corpus hash, bounded limits, hyperparameters, and inference protocol.</li>
+          <li><b>Dual Inference Mandatory:</b> Every run logs both <b>Greedy (T=0.0)</b> and <b>Nucleus (T=0.8, top_p=0.9)</b> verbatim outputs.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout">
+      <b>Honest Diagnostic Findings from Rev 3 Dual Adversarial/Advocate Review:</b><br>
+      &bull; <b>Fix #1 (Landed &amp; Running Now):</b> <span class="mono">step.py:216-218</span> was not passing <span class="mono">flower_ids</span> or <span class="mono">salience_list</span>, and <span class="mono">regions.mean(dim=1)</span> diluted <span class="mono">S</span> by 1/6. Fixed in <span class="mono">788e137</span>; clean <span class="mono">chunk_size=0</span> verification (<span class="mono">tiles-stage1v2-c0-s7</span>) is actively running on GPU.<br>
+      &bull; <b>Fix #2 (Diagnosed via 2-Seed Proof):</b> <span class="mono">chunk_size=32</span> incurs a <span class="warn">+0.31 bpb tax</span> (1.8443 vs 1.5310) while <span class="mono">sum_tiles()</span> uses unweighted hard <span class="mono">topk</span> (zero CE gradient into <span class="mono">core.router.weight</span>). Fix: differentiable <span class="mono">visits * softmax(r_topk)</span> router credit.<br>
+      &bull; <b>Stage 2 Merged:</b> <span class="mono">EntropyBytePatcher</span> (<span class="mono">tiles/patcher.py</span>) is merged onto <span class="mono">main</span> and passing unit tests; Stages 3 &amp; 4 are staged and tested in isolated worktrees.
+    </div>
+  </section>
+
+  <!-- SECTION 3: FUTURE -->
+  <section>
+    <h2><span class="tag future">Future</span> Moving Toward Locally Grown Frontier Intelligence</h2>
+    <p>
+      We are <b>not</b> trying to clone a 100B cloud Transformer on a laptop. We are building a <b>different species of intelligence</b>: a tokenizer-free, memory-bounded, neurogenesis-grown architecture where <i>capacity lives on disk/L2</i>, <i>working memory lives in sparse flower-isolated associative matrices</i>, and <i>reasoning depth scales at test time via multi-wave deliberation</i>.
+    </p>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Stage 1 &rarr; True Episodic Working Memory</h3>
+        <p>Close the 2-seed <span class="mono">warm &minus; shuf</span> &amp; 60-pair <span class="mono">cue_gap</span> (48&ndash;512 B) gate with surprisal-gated sparse top-<i>k</i> writes + isolated flower regions. <b>Goal:</b> remember entities and facts across gaps far wider than the 256-slot attention window.</p>
+      </div>
+      <div class="card">
+        <h3>Stage 2 &rarr; Concept-Level Entropy Patching</h3>
+        <p>Replace flat raw bytes with fixed-budget top-<i>P</i> entropy patches (<span class="mono">EntropyBytePatcher</span>). <b>Goal:</b> expand the 256-slot window from ~45 words to ~220&ndash;400 words with zero BPE vocabulary lock-in, and let Stage 1 write whole concepts instead of single ASCII characters.</p>
+      </div>
+      <div class="card">
+        <h3>Stage 3 &rarr; System-2 Deliberation Waves</h3>
+        <p>Reuse disjoint multi-wave tiles as recurrent latent reasoning steps (<span class="mono">DeliberationController</span>, <span class="mono">K &isin; 1..6</span>) with KL-convergence halting. <b>Goal:</b> spend extra compute only on hard multi-hop deduction, math, and abstention.</p>
+      </div>
+      <div class="card">
+        <h3>Stage 4&ndash;6 &rarr; Verifiers, 128M&ndash;1B Growth &amp; Ternary</h3>
+        <p>Train on programmatic local verifiers (<span class="mono">verifiers.py</span>: deduction, arithmetic, abstention), grow the winning parent cleanly via differentiable-router neurogenesis (<span class="mono">16 &rarr; 32 &rarr; 64 &rarr; 128 &rarr; 1,017</span> tiles), and evaluate measured ternary/MXFP4 compression.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Generated by Antigravity &bull; Hexweave / Honey-World Local Research Program &bull; All numbers grounded in logged <span class="mono">report.json</span> &amp; <span class="mono">INFERENCE-LOG.md</span> artifacts.
+  </footer>
+</div>
+</body>
+</html>

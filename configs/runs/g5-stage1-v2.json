@@ -1,0 +1,44 @@
+{
+  "run_id": "tiles-stage1v2-c0-s7",
+  "stage": "G5-Stage1-v2",
+  "env_pin": "configs/env-pin.json",
+  "corpus": {
+    "path": "work/corpora/gi-flowers-v1/train.txt",
+    "bytes": 20011805,
+    "documents": 74134,
+    "sha256_prefix": "9769b7ea"
+  },
+  "bounded": {
+    "max_memory_mib": 3400,
+    "min_available_gb": 1.5,
+    "wall_seconds": 7200
+  },
+  "model": {
+    "tiles": 16,
+    "resident": 2,
+    "waves": 2,
+    "visits": 4,
+    "heads": 4,
+    "alibi": true,
+    "pre_norm": true,
+    "residual_scale": 0.5,
+    "chunk_size": 0,
+    "max_active_tiles": 0,
+    "delta_rank": 32,
+    "delta_contrastive": 0.25,
+    "sparse_write_topk": 4,
+    "flower_regions": 6
+  },
+  "train": {
+    "batch": 32,
+    "steps": 1000,
+    "eval_every": 250,
+    "lr": 0.001,
+    "seed": 7,
+    "sequential": true
+  },
+  "inference_protocol": {
+    "greedy": { "temperature": 0.0, "top_p": 1.0, "bytes": 160 },
+    "nucleus": { "temperature": 0.8, "top_p": 0.9, "seed": 7, "bytes": 160 }
+  }
+}
