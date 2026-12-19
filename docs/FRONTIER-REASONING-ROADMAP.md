@@ -111,3 +111,19 @@ To reach **frontier-level reasoning from a fully local corpus without external L
 1. **Finish `Skate G3` (`tiles-p1-4wave-k16v2-s7`, running now):** Settle whether `4` disjoint waves beat `2` disjoint waves (`1.6216 bpb`) at `15.80M` params & `8` tile evals/token.
 2. **Finish `Skate G2` (`64 → 128` Neurogenesis Rung 3, `125.9M` params):** Confirm monotonic scaling below `1.4767 bpb` on mixed curriculum with `L2PageStore(16)`.
 3. **Build Stage-1 `B1` Fix (`--sparse-write-topk 4` + per-flower `DeltaPheromoneField` regions `M_i`):** Run the 2-seed 60-pair `cue_gap` (`48–512 B`) & `honey_world.probes` mirrored-twin gate to officially pass `TILED-CORE-SPEC.md` Step 3.
+
+---
+
+## Rev 3 Dual Adversarial/Advocate Review Fixes (2026-12-19)
+
+Synthesized from independent Adversarial + Advocate reviews after `G2` (`125.93M`, `2,661 MiB`, `2.8275 → 2.4527 bpb`) and `G5` (`step 750: 1.6291` vs `C2 1.8981 bpb`):
+
+1. **Stage 1 (`G5`) Wiring Fix (`step.py:216-218`, `delta_pheromone.py:98-115`):**
+   - **Bug caught:** `step.py:216-218` called `delta_pheromone.update_out_of_place(...)` without `flower_ids` or `salience_list`, routing all streams to `region 0`, diluting `S` by `1/flower_regions` via `regions.mean(dim=1)`, falling back to `w_beta` instead of surprisal, and omitting `regions` from `core.pt` save/load (`step.py:265-269, 307-311`).
+   - **Fix:** Pass per-stream `flower_ids` and `salience_list` into `update_out_of_place()`, normalize readout over active regions (or flower-conditioned weights), and serialize `regions` in `core.pt`. Re-verify `G5` on 2 seeds (`s7, s11`) after this fix before claiming `D1 + B1` closure.
+2. **G2 Chunk-32 Router Mismatch & Differentiable Router Credit (`step.py:89, 335`):**
+   - **Bug caught:** `sum_tiles()` (`step.py:335`) uses unweighted hard `topk` (zero CE gradient into `core.router.weight`), and `balance_loss` (`step.py:89`) computes `probs_w` on un-chunked logits even when `chunk_size=32`.
+   - **Fix:** Weight visited tile outputs by differentiable `visits * softmax(r_topk)` in `sum_tiles()` and Phase-B backward; compute `balance_loss` on chunk-pooled logits when `chunk_size > 0`; train the new `G5` parent with `chunk_size=32` from step 0 so `16 → 32 → 64 → 128` neurogenesis has zero router distribution shift.
+3. **Stage 2 (`EntropyBytePatcher`) & Stage 3 (`DeliberationController`) Integration Fixes:**
+   - **Stage 2:** Use fixed-budget top-`P` entropy-boundary selection per sequence so `[B, P, D]` stays rectangular for `batch_grid` / ALiBi, and backprop `emb_grad` through the local byte encoder VJP.
+   - **Stage 3:** Accumulate per-tile gradients across all waves before a single post-loop `adam_step` per tile (safe variable-`K` tile reuse without in-place corruption), and decouple training (`K ~ Uniform(1..K_max)`) from inference-time halting (`KL(p_w || p_{w-1}) < ε`).

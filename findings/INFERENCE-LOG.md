@@ -409,3 +409,26 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Prompt 2:** `'Lily went to the park with her '`
   - **Greedy (`T=0.0`):** `'and the to stoys the to the saing the bard to the bard the back to the to cat care. The was said to mom the can the barther the bact the to sanged the to the sa'`
   - **Nucleus (`T=0.8, top_p=0.9, seed=7`):** `'Lily went to the park with her and he cof togeing the and not they lod tole. Tim said to packed and the trooses and the pand their chan the bath mollowed, to selter booked together ther strag'`
+
+---
+
+## `tiles-stage1-c2-s7` vs `tiles-stage1-p2s-s7` (Skate G5 — Seed 7 on `gi-flowers-v1/train.txt`)
+- **Date:** 2026-12-19
+- **Config:** `16` tiles (`15,798,784` params), `resident=2`, `waves=2`, `visits=4`, `heads=4`, `alibi=True`, `sequential=True`, `batch=32`, `steps=1000`, `lr=1e-3`, `seed=7`, `delta_rank=32`
+- **Results:**
+  - **`C2` Detached Control (`tiles-stage1-c2-s7`):** Exit `0`, peak **`2,735 MiB`** (`2.27 s/step`), `dev_bpb`: `3.7432 → 2.4164 → 1.8981 →` **`1.6729`**
+  - **`Stage-1` (`tiles-stage1-p2s-s7`, `--delta-contrastive 0.25 --sparse-write-topk 4 --flower-regions 6`):** Exit `0`, peak **`3,158 MiB`** (`3.68 s/step`), `dev_bpb`: `3.2375 → 1.8354 → 1.6291 →` **`1.5310`** (**`-0.1419 bpb`** vs matched `C2`)
+- **Caveat (Rev 3 Adversarial Review):** `step.py:216-218` did not yet pass `flower_ids` or `salience_list`, so this `-0.1419 bpb` win is attributable to `delta_contrastive=0.25` + `beta`-gated top-4 writes + `alpha/6` damping rather than true `D1` flower-region isolation.
+- **Side-by-Side Verbatim Greedy (`T=0.0`):**
+  - Prompt: `'Once upon a time, a little '`
+    - `C2`: `'bird came to the bird. The bird was so happy to her friends and the bird and sai'`
+    - `p2s`: `'girl named Lily. She loved to play with her friends. One day, her mom and the pa'`
+  - Prompt: `'[FLOWER:F2_DEDUCTION] s1 -> s2. s2 -> s3. Q: s1 -> ? A: '`
+    - `C2`: `'s15\x03[FLOWER:F2_DEDUCTION] s10 -> s1. s10 -> s1. s10 -> s1. s10 -> s1. Q: s10 -> '`
+    - `p2s`: `'s15\x03[FLOWER:F2_DEDUCTION] s15 -> s15. s15 -> s15. s15 -> s15. Q: s11 -> ? A: s15'`
+  - Prompt: `'[FLOWER:F3_ARITH] 14 + 23 = '`
+    - `C2`: `'11\x03[FLOWER:F2_DEDUCTION] s10 -> s1. s10 -> s1. s10 -> s1. s10 -> s1. Q: s10 -> ?'`
+    - `p2s`: `'21\x03[FLOWER:F2_DEDUCTION] s10 -> s15. s15 -> s15. s15 -> s15. Q: s11 -> ? A: s15\x03'`
+  - Prompt: `'[FLOWER:F5_ABSTAIN] Q: What is the secret code of the hidden vault? A: '`
+    - `C2`: `'s19\x03[FLOWER:F2_DEDUCTION] s10 -> s1. s10 -> s1. s10 -> s1. s10 -> s1. Q: s10 -> '`
+    - `p2s`: `'gother and the store and the store and the store and the store and the store of '`
