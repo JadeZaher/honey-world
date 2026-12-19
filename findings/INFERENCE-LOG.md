@@ -375,3 +375,12 @@ Stream-centering (`S_mean_max = 0.000000`) + contrastive margin eliminated the g
 | run | dev_bpb @ 500 | dev_bpb @ 1000 | seq w2 warm | warm−shuf | S_norm / mean | peak MiB | prompt | greedy sample (160 B) |
 |---|---:|---:|---:|---:|---|---:|---|---|
 | tiles-p2c-contrastive-k16w2-s7 | **2.8977** | 1.8692 | 1.79558 | +0.00045 | 6.20 / 0.0000 | 3089 | `Once upon a time` | `, there was a big bance to the band said, "I want to play with you to the band said, "I sorrry weas to the bark together. I was so happy to play with you to the` |
+
+## 2026-12-19 Skate G1: Flower-Cross Episodic Test (`tiles-flower-{c2,p2c}-k16w2-s7`, 16 tiles, 2 waves, 4H-ALiBi, 600 steps, `flower-cross/train.txt`)
+Raw: `honey-world/work/runs/tiles-flower-{c2,p2c}-k16w2-s7/report.json`.
+**PASS (`-0.1328 bpb` win over matched detached control `C2`):** Stream-centered contrastive Delta-Rule `32×32` (`P2c`) beat `C2` by **`-0.1328 bpb`** on strided `dev_bpb` (`2.9862` vs `3.1190`) and **`-0.1444 bpb`** on sequential `w2` (`2.93846` vs `3.08285`, `warm − shuf = -0.00011` vs `-0.00057`) inside `3,131 MiB` peak commit.
+
+| run | dev_bpb @ 300 | dev_bpb @ 600 | seq w2 warm | warm−shuf | peak MiB | prompt | greedy sample (160 B) |
+|---|---:|---:|---:|---:|---:|---|---|
+| tiles-flower-c2-k16w2-s7 | 3.8990 | 3.1190 | 3.08285 | -0.00057 | 2739 | `Once upon a time` | ` a a a a the the the to the the the the the the the the the to the the the the the the the the the to the the the the the the the the the to the the the the the` |
+| tiles-flower-p2c-k16w2-s7 | **3.8663** | **2.9862** | **2.93846** | -0.00011 | 3131 | `Once upon a time` | ` the the to the the to the the to the the to the to the to the to the to the to the to the to the to the to the to the to the to the to the to the to the to the` |
