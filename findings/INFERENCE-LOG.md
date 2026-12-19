@@ -494,3 +494,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
     - `DEDUCTION` Greedy (`24 tok | 0.335s | 71.61 tok/s`): `'s1 -> s10 -> s10. A: s18'`
     - `ARITHMETIC` Greedy (`33 tok | 0.460s | 71.69 tok/s`): `'13 + 15 = 11; 11 - 10 = 13. A: 15'`
     - `ABSTENTION` Greedy (`7 tok | 0.103s | 67.85 tok/s`): `'UNKNOWN'`
+
+---
+
+## `tiles-grow-v3-k16-to-k32-s7` (Zero-Shift Neurogenesis v3: 16 → 32 tiles, 31.57M, `Chunk-32` + `DiffRoute` + `AuxFreeBalance`)
+- **Date:** 2026-12-19
+- **Config:** Split directly from `tiles-stage1v3-c2-s7/pages` (`factor=2`, `jitter=1e-3`, `chunk_size=32`, `max_active_tiles=16`, `l2_tiles=16`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `lr=5e-4`, `steps=800`, `gi-flowers-v2/train.txt`)
+- **Result:** Exit `0` in `40m56s` (`3.05 s/step`), peak job commit **`3,174 MiB`**, `dev_bpb`: **`1.5761`** (step 400) / **`1.5821`** (step 800) — **`-0.1321 bpb` monotonic drop** from the `1.7082` 16-tile parent with zero router-perturbation spike.
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=32`, **15s total**, **`47.2 – 75.8 tok/s`**):**
+  - `STORY` Greedy (`320 tok | 5.47s | 58.54 tok/s`): `'girl named Lily. Tim loved to play with his mom and said, "I will be thing the store. I will my the started to the store. It is not a big tree...'`
+  - `STORY` Nucleus (`320 tok | 4.85s | 65.98 tok/s`): `'girl named Lucy went do all who house, there lived happily and wanted to play with her friends. [FLOWER:F2_YUCTION]\ns21 -> s22. s5 -> s20. Q: s20 -> ? Trace: s20 -> s19 -> s10. A: s10...'`
+  - `DEDUCTION` Greedy (`21 tok | 0.296s | 71.05 tok/s`): `'s1 -> s1 -> s1. A: s1'` | Nucleus (`21 tok | 0.318s | 66.12 tok/s`): `'s1 -> s0 -> s4. A: s4'`
+  - `ARITHMETIC` Greedy (`32 tok | 0.422s | 75.81 tok/s`): `'43 + 5 = 28; 28 - 14 = 11. A: 11'` | Nucleus (`31 tok | 0.442s | 70.13 tok/s`): `'4 + 23 = 26; 30 - 6 = 16. A: 16'`
+  - `ABSTENTION` Greedy (`7 tok | 0.148s | 47.24 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.145s | 48.23 tok/s`): **`'UNKNOWN'`**
