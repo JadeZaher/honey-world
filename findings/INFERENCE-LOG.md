@@ -507,3 +507,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `DEDUCTION` Greedy (`21 tok | 0.296s | 71.05 tok/s`): `'s1 -> s1 -> s1. A: s1'` | Nucleus (`21 tok | 0.318s | 66.12 tok/s`): `'s1 -> s0 -> s4. A: s4'`
   - `ARITHMETIC` Greedy (`32 tok | 0.422s | 75.81 tok/s`): `'43 + 5 = 28; 28 - 14 = 11. A: 11'` | Nucleus (`31 tok | 0.442s | 70.13 tok/s`): `'4 + 23 = 26; 30 - 6 = 16. A: 16'`
   - `ABSTENTION` Greedy (`7 tok | 0.148s | 47.24 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.145s | 48.23 tok/s`): **`'UNKNOWN'`**
+
+---
+
+## `tiles-grow-v3-k32-to-k64-s7` (Zero-Shift Neurogenesis v3 Rung 2: 32 → 64 tiles, 63.05M — **NEW RECORD `1.4605 bpb`**)
+- **Date:** 2026-12-19
+- **Config:** Split from `tiles-grow-v3-k16-to-k32-s7/pages` (`factor=2`, `jitter=1e-3`, `chunk_size=32`, `max_active_tiles=16`, `l2_tiles=16`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `lr=3e-4`, `steps=800`, `gi-flowers-v2/train.txt`)
+- **Result:** Exit `0` in `43m26s` (`3.23 s/step`), peak job commit **`3,156 MiB`**, `dev_bpb`: `1.4893` (step 400) → **`1.4605`** (step 800) — **beats prior `1.4767 bpb` TinyStories-only record** on the harder 6-flower `gi-flowers-v2` corpus!
+- **Monotonic Zero-Shift Ladder:** `16` tiles `1.7082` → `32` tiles `1.5761` → **`64` tiles `1.4605 bpb`** (zero router-perturbation spikes).
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=64`, **16s total**, **`47.6 – 73.2 tok/s`**):**
+  - `STORY` Greedy (`320 tok | 5.70s | 56.17 tok/s`): `'girl named Lily. Sue lived in a big park. The shin was very happy. He was very happy...'`
+  - `STORY` Nucleus (`320 tok | 4.99s | 64.10 tok/s`): `'girl named Lucy. Sue lived in a pray boy named Tom. They loved to play with his friends and loved to the silly... One day, the sharing to his friends in the sail and shouted to find it...'`
+  - `DEDUCTION` Greedy (`21 tok | 0.351s | 59.89 tok/s`): `'s1 -> s1 -> s1. A: s1'` | Nucleus (`21 tok | 0.294s | 71.33 tok/s`): `'s1 -> s0 -> s5. A: s6'`
+  - `ARITHMETIC` Greedy (`32 tok | 0.461s | 69.43 tok/s`): **`'14 + 23 = 48; 49 - 5 = 31. A: 31'`** *(now copying all 3 operands `14, 23, 5` accurately!)* | Nucleus (`32 tok | 0.437s | 73.16 tok/s`): `'13 + 23 = 41; 31 - 5 = 44. A: 44'`
+  - `ABSTENTION` Greedy (`7 tok | 0.135s | 51.91 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.147s | 47.62 tok/s`): **`'UNKNOWN'`**
