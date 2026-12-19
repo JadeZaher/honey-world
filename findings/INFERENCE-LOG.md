@@ -395,3 +395,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 | 1 × 8 (`C1b`) | **2.8040** | 1.9335 | 1.7253 | -0.2082 | 3099 | `Once upon a time` | `, there was a little boy named Tim. The bird was sad and had a big ball and the ball...` |
 | 2 × 4 (`P1`) | 3.0461 | **1.9299** | 1.6216 | -0.3083 | **2519** | `Once upon a time` | `, there was a little boy named Tim. The bird was scared and said, "I will too...` |
 | **4 × 2 (`G3`)** | 3.1804 | 1.9641 | **1.6178** | **-0.3463** | 2660 | `Once upon a time` | `, there was a little girl named Tim. Tim loved to play with his friends with his friends. The bird was so happy and said, "I want to play with the bird and said` |
+
+---
+
+## `tiles-grow-k64-to-k128-w2-s7` (Skate G2 — Neurogenesis Rung 3: 64 → 128 tiles, 125.93M params, chunk-32)
+- **Date:** 2026-12-19
+- **Config:** `128` tiles (`125,927,936` params), `resident=2`, `waves=2`, `visits=4`, `heads=4`, `alibi=True`, `chunk_size=32`, `max_active_tiles=16`, `l2_tiles=16`, `batch=32`, `steps=600`, `lr=2.5e-4`, `seed=19`
+- **Result:** Exit `0` in `34m58s` (`3.41 s/step`), peak job commit **`2,661 MiB`**, `dev_bpb`: **`2.8275`** (step 300) → **`2.4527`** (step 600, `-0.3748 bpb` in 300 steps).
+- **Honest Finding:** Did **not** beat the `1.4767 bpb` 64-tile parent within 600 steps because switching the resumed checkpoint to `chunk_size=32, max_active_tiles=16` perturbed the per-byte-trained router. Confirmed `125.93M` params train cleanly inside `2,661 MiB` peak commit.
+- **Prompt 1:** `'Once upon a time, a little '`
+  - **Greedy (`T=0.0`):** `'to the big big came the big big came to the big toge to her toy the bird and the to pear to he and with she start. The bird said, "I wan wan the big too to to t'`
+  - **Nucleus (`T=0.8, top_p=0.9, seed=7`):** `'Once upon a time, a little the sthey was a big doy namake Tim wing and hagal for anot. He her happy with to the lighe to cal, Lird nery neund ay littled hen was an hime.\nOne dand a saw ve'`
+- **Prompt 2:** `'Lily went to the park with her '`
+  - **Greedy (`T=0.0`):** `'and the to stoys the to the saing the bard to the bard the back to the to cat care. The was said to mom the can the barther the bact the to sanged the to the sa'`
+  - **Nucleus (`T=0.8, top_p=0.9, seed=7`):** `'Lily went to the park with her and he cof togeing the and not they lod tole. Tim said to packed and the trooses and the pand their chan the bath mollowed, to selter booked together ther strag'`
