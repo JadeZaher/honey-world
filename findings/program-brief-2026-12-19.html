@@ -601,10 +601,10 @@
             <td>Sequential contractive Householder (<span class="mono">&beta;&le;0.15</span>) + surprise momentum + reset <span class="mono">S[b]</span> on <span class="mono">0x03</span>.</td>
           </tr>
           <tr>
-            <td><b>P1: Slow Eval Paging (~5&ndash;7 tok/s at <span class="mono">resident=2</span>)</b></td>
-            <td class="mono">tiles/step.py:352-381</td>
-            <td>320-token dual eval triggers ~5,120 tile page-ins/prompt; blocks fast Stage-4 RLVR rollouts.</td>
-            <td>Add per-wave prefix KV cache (or L2-resident batch rollout during eval) for 15&ndash;40&times; <span class="mono">tok/s</span> gain.</td>
+            <td><b>P1: Slow Eval Paging (2.29&ndash;2.61 tok/s at <span class="mono">resident=2</span>)</b></td>
+            <td class="mono">tiles/step.py:352-381<br>text_data.py (decode)</td>
+            <td>Measured <b>383.6&ndash;437.4 ms/tok</b> on 320-tok dual eval (~5,120 tile page-ins/prompt); <span class="mono">decode()</span> turns <span class="mono">DOC_END (0x03)</span> into space instead of halting EOS.</td>
+            <td>Add per-wave prefix KV cache + stop-on-<span class="mono">0x03</span> EOS handling for 20&ndash;50&times; faster <span class="mono">tok/s</span> &amp; clean single-doc completions.</td>
           </tr>
           <tr>
             <td><b>P2: Stage 2 Intra-Patch Leak &amp; Stage 3 Batch-Mean Halt</b></td>
@@ -639,7 +639,12 @@
         <p><b>Prompt:</b> <span class="mono">Once upon a time, a little </span> &mdash; <b>Nucleus (T=0.8, top_p=0.9, seed=7)</b></p>
         <pre class="sample">Once upon a time, a little the sthey was a big doy namake Tim wing and hagal for anot. He her happy with to the lighe to cal, Lird nery neund ay littled hen was an hime.
 One dand a saw ve</pre>
-        <p><b>Live 320-Token Timed Eval (<span class="mono">scripts/eval_inference.py</span>):</b> Running 320-token Greedy + Nucleus with <span class="mono">tok/s</span> &amp; <span class="mono">ms/tok</span> telemetry (<span class="mono">work/runs/tiles-stage1v2-c0-s7/inference-320.json</span>).</p>
+        <p><b>320-Token Timed Dual Eval (<span class="mono">tiles-stage1v2-c0-s7</span>, <span class="mono">resident=2</span>):</b></p>
+        <p><span class="mono">Once upon a time, a little </span> &mdash; <b>Nucleus (2.33 tok/s | 429.3 ms/tok)</b></p>
+        <pre class="sample">boy named Tim. She was very happy.
+They went to the sky was playing with her toys and went to play with his was very share, and he was a smile and day, Tim said good for a rest and said, "Let, a and "Hell was girl and said," che smiled. "I have a fird, Mom. I want to have be bean it.</pre>
+        <p><span class="mono">[FLOWER:F5_ABSTAIN] Q: What is the secret code of the hidden vault? A: </span> &mdash; <b>Greedy (2.36 tok/s) &amp; Nucleus (2.29 tok/s)</b></p>
+        <pre class="sample">UNKNOWN [0x03 DOC_END emitted; decode() mapped 0x03 to space and continued into next doc]</pre>
       </div>
     </div>
   </section>

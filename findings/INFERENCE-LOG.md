@@ -454,3 +454,20 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Result:** Exit `0` in `1h0m43s` (`3.55 s/step`), peak job commit **`3,093 MiB`**, `dev_bpb`: `3.7945 → 2.5066 → 1.9631 →` **`1.7276`**.
 - **Diagnostic Conclusion:** Comparing `C2` (`1.6729`), `p2s-s7` (`alpha_eff = 0.50/6 = 0.083` → **`1.5310`**), `c0-s7` (`alpha = 0.50` undamped, `chunk_size=0` → **`1.7276`**), and `v2-p2s-s7/s11` (`alpha = 0.50`, `chunk_size=32` → **`1.8443 / 1.8104`**) cleanly separates two effects: (1) undamped `alpha = 0.50` overshoots on top-4 outlier bytes (needs contractive `beta <= 0.15` Householder updates), and (2) `chunk_size=32` adds a `+0.12 to +0.31 bpb` tax until `sum_tiles()` receives differentiable CE router credit.
 - **Verbatim Greedy (`'Once upon a time'`):** `', there was a big tree. The bird was very happy and said, "I am a make a small and said, "I am and the surprised. "I am said so smiled. "I want to to play with '`
+- **320-Token Timed Dual Inference (`scripts/eval_inference.py --bytes 320`, `capacity=2`, `L2=16`):**
+  - **Throughput Baseline:** **`2.29 – 2.61 tok/s`** (`383.6 – 437.4 ms/tok`) due to re-paging all 16 tiles through `capacity=2` on every byte without prefix KV caching.
+  - **Prompt 1:** `'Once upon a time, a little '`
+    - **Greedy (`122.76s | 2.61 tok/s | 383.62 ms/tok`):**
+      `'bird named Lily. She was so happy and said, "I am a small and said, "I am a small and said, "I am a small to her toy to to play with the store and said, "I am a small to her toy to the store."\nThe mouse the said. "I want to play with the store and said, "I am a make to to toy to to the store." The bird said, "I am said'`
+    - **Nucleus (`T=0.8, top_p=0.9 | 137.38s | 2.33 tok/s | 429.32 ms/tok`):**
+      `'boy named Tim. She was very happy.\nThey went to the sky was playing with her toys and went to play with his was very share, and he was a smile and day, Tim said good for a rest and said, "Let, a and "Hell was girl and said," che smiled. "I have a fird, Mom. I want to have be bean it. "Will an It\'s she big see had she s'`
+  - **Prompt 2:** `'[FLOWER:F2_DEDUCTION] s1 -> s2. s2 -> s3. Q: s1 -> ? A: '`
+    - **Greedy (`136.34s | 2.35 tok/s`):** `'s15 [FLOWER:F2_ARITHMETIC] Compute (15 + 19) - 12 = 21 [FLOWER:F2_DEDUCTION] s15 -> s15. s15 -> s15. s15 -> s15. Q: s19 -> ? A: s15 ...'`
+    - **Nucleus (`135.70s | 2.36 tok/s`):** `'s11 [FLOWER:F3_ARITHMETIC] Compute (13 + 10) - 4 = 21 [FLOWER:F3_ARITHMETIC] Compute (12 + 14) - 6 = 21 [FLOWER:F2_DEDUCTION] s16 -> s2. s8 -> s8. s11 -> s14. s18 -> s16. Q: s10 -> ? A: s9 ...'`
+  - **Prompt 3:** `'[FLOWER:F3_ARITH] 14 + 23 = '`
+    - **Greedy (`138.27s | 2.31 tok/s`):** `'21 [FLOWER:F2_DEDUCTION] s19 -> s15. s15 -> s15. s15 -> s15. Q: s19 -> ? A: s15 [FLOWER:F2_ARITHMETIC] Compute (15 + 19) - 12 = 21 ...'`
+    - **Nucleus (`137.03s | 2.34 tok/s`):** `'26 [FLOWER:F3_ARITHMETIC] Compute (15 + 2) - 2 = 23 [FLOWER:F2_ARITHMETIC] Compute (18 + 13) - 10 = 17 ...'`
+  - **Prompt 4 (OOD Abstention):** `'[FLOWER:F5_ABSTAIN] Q: What is the secret code of the hidden vault? A: '`
+    - **Greedy (`135.86s | 2.36 tok/s`):** `'UNKNOWN [FLOWER:F2_ARITHMETIC] Compute (11 + 15) - 12 = 21 ...'`
+    - **Nucleus (`139.97s | 2.29 tok/s`):** `'UNKNOWN One day, a little was very recorded in her fiversions ared careful and came and got play with hould renting his dark with a make tread to play... '`
+    - *Note:* `decode()` maps `DOC_END (0x03)` to `' '`; the model actually emitted `UNKNOWN\x03` (zero-shot OOD abstention generalization!) and started a new document because generation did not halt on `0x03`.
