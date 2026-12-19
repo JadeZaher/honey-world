@@ -384,3 +384,14 @@ Raw: `honey-world/work/runs/tiles-flower-{c2,p2c}-k16w2-s7/report.json`.
 |---|---:|---:|---:|---:|---:|---|---|
 | tiles-flower-c2-k16w2-s7 | 3.8990 | 3.1190 | 3.08285 | -0.00057 | 2739 | `Once upon a time` | ` a a a a the the the to the the the the the the the the the to the the the the the the the the the to the the the the the the the the the to the the the the the` |
 | tiles-flower-p2c-k16w2-s7 | **3.8663** | **2.9862** | **2.93846** | -0.00011 | 3131 | `Once upon a time` | ` the the to the the to the the to the the to the to the to the to the to the to the to the to the to the to the to the to the to the to the to the to the to the` |
+
+## 2026-12-19 Skate G3: 4-Wave Disjoint Composition (`tiles-p1-4wave-k16v2-s7`, 16 tiles, 4 waves × 2 visits, 4H-ALiBi, `resident = 2`, 1,500 steps)
+Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
+100% parameter-matched (`15,798,784` params), FLOP-matched (`8` tile evals/token), and page-I/O-matched (`48,268` reads / `23,960` writes) against 1-wave `C1b` (`1.7253`) and 2-wave `P1` (`1.6216`).
+**PASS — New 16-Tile Best (`1.6178 bpb`):** Monotonic depth law confirmed (`1-wave 1.7253` → `2-wave 1.6216` → **`4-wave 1.6178`** inside `2,660 MiB` peak commit), with the steepest late-stage learning slope (`-0.3463 bpb` from step 1,000 → 1,500 vs `-0.3083` for 2-wave and `-0.2082` for 1-wave).
+
+| waves × visits | dev_bpb @ 500 | dev_bpb @ 1000 | dev_bpb @ 1500 | slope (1k→1.5k) | peak MiB | prompt | greedy sample (160 B) |
+|---|---:|---:|---:|---:|---:|---|---|
+| 1 × 8 (`C1b`) | **2.8040** | 1.9335 | 1.7253 | -0.2082 | 3099 | `Once upon a time` | `, there was a little boy named Tim. The bird was sad and had a big ball and the ball...` |
+| 2 × 4 (`P1`) | 3.0461 | **1.9299** | 1.6216 | -0.3083 | **2519** | `Once upon a time` | `, there was a little boy named Tim. The bird was scared and said, "I will too...` |
+| **4 × 2 (`G3`)** | 3.1804 | 1.9641 | **1.6178** | **-0.3463** | 2660 | `Once upon a time` | `, there was a little girl named Tim. Tim loved to play with his friends with his friends. The bird was so happy and said, "I want to play with the bird and said` |
