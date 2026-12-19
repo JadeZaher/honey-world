@@ -432,3 +432,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - Prompt: `'[FLOWER:F5_ABSTAIN] Q: What is the secret code of the hidden vault? A: '`
     - `C2`: `'s19\x03[FLOWER:F2_DEDUCTION] s10 -> s1. s10 -> s1. s10 -> s1. s10 -> s1. Q: s10 -> '`
     - `p2s`: `'gother and the store and the store and the store and the store and the store of '`
+
+---
+
+## `tiles-stage1v2-p2s-s7` & `tiles-stage1v2-p2s-s11` (Skate G5 v2 — Rev 3 Fix #1 + `chunk_size=32` Parent, Seeds 7 & 11)
+- **Date:** 2026-12-19
+- **Config:** `16` tiles (`15,798,784` params), `resident=2`, `waves=2`, `visits=4`, `heads=4`, `alibi=True`, `chunk_size=32`, `max_active_tiles=16`, `l2_tiles=8`, `delta_rank=32`, `delta_contrastive=0.25`, `sparse_write_topk=4`, `flower_regions=6`, `batch=32`, `steps=1000`, `lr=1e-3`
+- **Results:**
+  - **Seed 7 (`tiles-stage1v2-p2s-s7`):** Exit `0`, peak **`3,253 MiB`** (`3.35 s/step`), `dev_bpb`: `4.0546 → 2.6935 → 2.1392 →` **`1.8443`**
+  - **Seed 11 (`tiles-stage1v2-p2s-s11`):** Exit `0`, peak **`3,199 MiB`** (`3.40 s/step`), `dev_bpb`: `3.9349 → 2.5997 → 2.0644 →` **`1.8104`**
+- **Honest Finding:** Both seeds confirm end-to-end stability of Rev 3 Fix #1 (`flower_ids`, `salience_list`, active-region readout, `regions` checkpointing) inside `<= 3,253 MiB`, **and** expose a `+0.31 bpb` tax from `chunk_size=32` (`1.8443` vs `1.5310` at `chunk_size=0`) while `sum_tiles()` lacks differentiable `visits * softmax(r_topk)` router credit (Rev 3 Fix #2).
+- **Verbatim Greedy (`'Once upon a time'`):**
+  - **Seed 7:** `', there was a little girl named Tim. Tim loved to play with her was a big best and said, "I want to said, "I want to the said, "I want to the said, "I want to s'`
+  - **Seed 11:** `', there was a big book named Tim. Tim loved to play with the big because to toy the toy toy to the toy toy to the park. They was sad happy to her toy the said, '`
