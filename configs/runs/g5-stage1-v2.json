@@ -38,7 +38,9 @@
     "sequential": true
   },
   "inference_protocol": {
-    "greedy": { "temperature": 0.0, "top_p": 1.0, "bytes": 160 },
-    "nucleus": { "temperature": 0.8, "top_p": 0.9, "seed": 7, "bytes": 160 }
+    "script": "scripts/eval_inference.py",
+    "record_timing": true,
+    "greedy": { "temperature": 0.0, "top_p": 1.0, "bytes": 320 },
+    "nucleus": { "temperature": 0.8, "top_p": 0.9, "seed": 7, "bytes": 320 }
   }
 }
