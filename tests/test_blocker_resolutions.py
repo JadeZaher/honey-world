@@ -222,3 +222,24 @@ def test_huginn_deliberation_and_entity_safe_verifiers() -> None:
     for item in (generate_f2_deduction(rng, 3), generate_f3_arithmetic(rng), generate_f5_abstention(rng)):
         assert verify_exact(item, f"Steps: {item.trace} A: {item.expected}") == 1.0
         assert verify_exact(item, "A: wrong_token") == 0.0
+
+
+def test_hierarchy_wired_into_tiled_model_step_and_predict() -> None:
+    from honey_world.tiles.hierarchy import attach_hierarchy, hierarchical_predict
+
+    cfg = TilesConfig(vocab_size=64, d_model=16, n_tiles=4, visits=2, n_heads=4, alibi=True, waves=2, pre_norm=True, residual_scale=0.5)
+    model = S.build(cfg, None, capacity=2, seed=7)
+    attach_hierarchy(
+        model,
+        patcher_cfg=PatcherConfig(vocab_size=64, d_model=16, entropy_threshold=1.5, max_patch_bytes=4, fixed_patches=5),
+        delib_cfg=DeliberationConfig(d_model=16, max_steps=3, mean_train_steps=2.0, kl_threshold=0.05),
+    )
+    toks = torch.randint(0, 64, (2, 16))
+    info = model.step(toks)
+    assert info["peak_resident"] <= 2
+    assert info["patch_count"] == 5
+    assert 1 <= info["delib_steps"] <= 3
+    assert info["loss"] > 0.0 and info["aux_entropy_loss"] > 0.0
+    logits, eval_steps = hierarchical_predict(model, toks)
+    assert logits.shape == (2, 16, 64) and 2 <= eval_steps <= 3
+

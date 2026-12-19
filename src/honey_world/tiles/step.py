@@ -280,6 +280,9 @@ class TiledModel:
 
     def step(self, tokens: torch.Tensor) -> dict:
         """One next-byte step on a [B, T] batch across `cfg.waves` disjoint waves; only the cache is resident."""
+        if getattr(self, "patcher", None) is not None or getattr(self, "deliberation", None) is not None:
+            from .hierarchy import hierarchical_step
+            return hierarchical_step(self, tokens)
         ctx = self.core.emb(tokens)
         states, routes_list, gates_list, total_delta, loss, balance_loss, total, jepa_val, pos_sal, wave_counts = self._forward_and_salience(tokens, ctx)
         core_params = [self.core.emb.weight, self.core.router.weight, self.core.norm.weight]
