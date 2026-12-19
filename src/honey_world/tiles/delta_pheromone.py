@@ -20,6 +20,8 @@ class DeltaPheromoneConfig:
     decay: float = 0.05
     alpha: float = 0.50
     center_streams: bool = True
+    sparse_topk: int = 0       # Stage 1 B1 fix: >0 writes only top-k highest-salience tokens per stream/window
+    flower_regions: int = 1    # Stage 1 D1 fix: isolated memory regions M_f per flower family
 
 
 class DeltaPheromoneField:
@@ -31,16 +33,20 @@ class DeltaPheromoneField:
         self.n_tiles = n_tiles
         self.rank = self.cfg.rank
         self.batch_size = batch_size
+        self.n_regions = max(1, self.cfg.flower_regions)
         self.S = torch.zeros(batch_size, n_tiles, self.rank, self.rank, device=device)
+        self.regions = torch.zeros(batch_size, self.n_regions, n_tiles, self.rank, self.rank, device=device)
 
     def to(self, device: torch.device) -> DeltaPheromoneField:
         self.S = self.S.to(device)
+        self.regions = self.regions.to(device)
         return self
 
     def reset(self, batch_size: int | None = None) -> None:
         b = batch_size if batch_size is not None else self.batch_size
         self.batch_size = b
         self.S = torch.zeros(b, self.n_tiles, self.rank, self.rank, device=self.S.device)
+        self.regions = torch.zeros(b, self.n_regions, self.n_tiles, self.rank, self.rank, device=self.S.device)
 
     def tile_matrix(self, tile: int, device: torch.device, batch_size: int) -> torch.Tensor:
         """Return S[:, tile] of shape [B, r, r] on `device`."""
@@ -63,32 +69,51 @@ class DeltaPheromoneField:
         w_pv: nn.Linear,
         w_beta: nn.Linear,
         detach: bool = False,
+        salience_list: list[torch.Tensor] | None = None,
+        flower_ids: torch.Tensor | None = None,
     ) -> None:
-        """Out-of-place Delta-Rule update after Core adam_step, globally detaching t-2 graphs."""
+        """Out-of-place Delta-Rule update after Core adam_step, globally detaching t-2 graphs.
+        Supports Stage 1 B1 sparse top-k writes and D1 isolated flower regions."""
         rho = self.cfg.decay
         alpha = self.cfg.alpha
+        topk = self.cfg.sparse_topk
         base = self.S.detach() * (1.0 - rho)
         delta = torch.zeros_like(base)
-        for tile, att_d, out_d, seq in staged:
+        reg_base = self.regions.detach() * (1.0 - rho)
+        reg_delta = torch.zeros_like(reg_base)
+        for idx_s, (tile, att_d, out_d, seq) in enumerate(staged):
             if att_d.numel() == 0:
                 continue
             k = F.normalize(w_pk(att_d), dim=-1)               # [n, r]
             v = torch.tanh(w_pv(out_d))                        # [n, r]
             beta = torch.sigmoid(w_beta(att_d))                # [n, 1]
+            sal = salience_list[idx_s] if salience_list is not None else None
             if detach:
                 k, v, beta = k.detach(), v.detach(), beta.detach()
             for bi in range(self.batch_size):
                 mask = seq == bi
                 if not mask.any():
                     continue
-                kb = k[mask]                                   # [n_b, r]
-                vb = v[mask]                                   # [n_b, r]
-                bb = beta[mask]                                # [n_b, 1]
-                pred = kb @ base[bi, tile].T                   # [n_b, r]
+                kb, vb, bb = k[mask], v[mask], beta[mask]
+                if topk > 0 and kb.size(0) > topk:
+                    score = sal[mask] if sal is not None else bb.squeeze(-1)
+                    keep = score.topk(topk).indices
+                    kb, vb, bb = kb[keep], vb[keep], bb[keep]
+                f_id = int(flower_ids[bi]) % self.n_regions if flower_ids is not None else 0
+                target_base = reg_base[bi, f_id, tile] if self.n_regions > 1 else base[bi, tile]
+                pred = kb @ target_base.T                      # [n_b, r]
                 err = (vb - pred) * bb                         # [n_b, r]
                 upd = (err.T @ kb) / max(kb.size(0), 1)        # [r, r]
-                delta[bi, tile] = delta[bi, tile] + alpha * upd
-        if self.cfg.center_streams and self.batch_size > 1:
-            # Subtract cross-stream mean so story-invariant global biases cancel to identically 0
-            delta = delta - delta.mean(dim=0, keepdim=True)
-        self.S = base + delta
+                if self.n_regions > 1:
+                    reg_delta[bi, f_id, tile] = reg_delta[bi, f_id, tile] + alpha * upd
+                else:
+                    delta[bi, tile] = delta[bi, tile] + alpha * upd
+        if self.n_regions > 1:
+            if self.cfg.center_streams and self.batch_size > 1:
+                reg_delta = reg_delta - reg_delta.mean(dim=0, keepdim=True)
+            self.regions = reg_base + reg_delta
+            self.S = self.regions.mean(dim=1)  # uniform 1/S region read (FLOWER-SPEC D1)
+        else:
+            if self.cfg.center_streams and self.batch_size > 1:
+                delta = delta - delta.mean(dim=0, keepdim=True)
+            self.S = base + delta
