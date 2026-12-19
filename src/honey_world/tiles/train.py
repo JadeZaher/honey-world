@@ -145,6 +145,8 @@ def main() -> None:
     p.add_argument("--delta-decay", type=float, default=0.05)
     p.add_argument("--delta-alpha", type=float, default=0.50)
     p.add_argument("--delta-contrastive", type=float, default=0.0, help="Shuffled-stream contrastive margin weight for Delta-Rule S.")
+    p.add_argument("--sparse-write-topk", type=int, default=0, help="Stage 1 B1 fix: write only top-k highest-salience tokens per stream/window.")
+    p.add_argument("--flower-regions", type=int, default=1, help="Stage 1 D1 fix: isolated DeltaPheromoneField regions per flower family.")
     args = p.parse_args()
     res_scale = args.residual_scale if args.residual_scale is not None else (1.0 / max(args.waves, 1))
     use_pre_norm = args.pre_norm or (args.waves > 1)
@@ -153,7 +155,9 @@ def main() -> None:
                       waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write,
                       chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles, delta_rank=args.delta_rank)
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
-    d_cfg = DeltaPheromoneConfig(args.delta_rank, args.delta_decay, args.delta_alpha) if args.delta_rank > 0 else None
+    d_cfg = (DeltaPheromoneConfig(args.delta_rank, args.delta_decay, args.delta_alpha,
+                                  sparse_topk=args.sparse_write_topk, flower_regions=args.flower_regions)
+             if args.delta_rank > 0 else None)
     root = Path("work/runs") / args.out
     report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,
                    args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight,
