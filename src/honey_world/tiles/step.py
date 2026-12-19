@@ -114,6 +114,7 @@ class TiledModel:
         g_wpo = torch.zeros_like(self.core.w_po.weight) if delta_active else None
         staged_deposits: list[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = []
         staged_delta: list[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor]] = []
+        staged_delta_sal: list[torch.Tensor] = []
         for w in reversed(range(n_waves)):  # phase B: reverse-wave exact VJP through disjoint wave tile banks
             rw = routes_list[w]
             u_w = states[w]
@@ -145,6 +146,7 @@ class TiledModel:
                     if g_wpo is not None and g_o is not None:
                         g_wpo += g_o
                     staged_delta.append((tile, att_ctx.detach(), out.detach(), s))
+                    staged_delta_sal.append(pos_salience_flat[index])
                 elif diff_active and p_vec is not None:
                     p_leaf = p_vec.detach().requires_grad_()
                     out = resident(x, flat, s, p, all_seq, width, pheromone=p_leaf, act_pheromone=p_leaf)
@@ -213,8 +215,10 @@ class TiledModel:
         emb_total = core_grads[0] + torch.zeros_like(self.core.emb.weight).index_add(0, tokens.reshape(-1), emb_grad)
         adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, self.lr, self.weight_decay)
         if delta_active and self.delta_pheromone is not None and self.core.w_pk is not None and self.core.w_pv is not None and self.core.w_beta is not None:
+            flower_ids = _extract_flower_ids(tokens, self.delta_pheromone.n_regions)
             self.delta_pheromone.update_out_of_place(
-                staged_delta, self.core.w_pk, self.core.w_pv, self.core.w_beta, detach=self.detach_write
+                staged_delta, self.core.w_pk, self.core.w_pv, self.core.w_beta,
+                detach=self.detach_write, salience_list=staged_delta_sal, flower_ids=flower_ids,
             )
         if self.pheromone is not None:
             if diff_active and self.core.write_proj is not None and self.core.write_gate is not None:
@@ -266,6 +270,7 @@ class TiledModel:
             payload["delta_pheromone"] = {
                 "cfg": vars(self.delta_pheromone.cfg),
                 "S": self.delta_pheromone.S.detach().cpu(),
+                "regions": self.delta_pheromone.regions.detach().cpu(),
             }
         torch.save(payload, root / "core.pt")
 
@@ -273,6 +278,23 @@ class TiledModel:
         """Writes changed tiles back and releases every resident tile."""
         for index in list(self.cache.tiles):
             self.cache.evict(index)
+
+
+def _extract_flower_ids(tokens: torch.Tensor, n_regions: int) -> torch.Tensor | None:
+    """Derive per-stream flower region IDs from `[FLOWER:<tag>]` markers, falling back to `bi % n_regions`."""
+    if n_regions <= 1:
+        return None
+    marker = b"[FLOWER:"
+    ids: list[int] = []
+    for bi, row in enumerate(tokens.detach().cpu().tolist()):
+        raw = bytes(b for b in row if 0 <= b < 256)
+        pos = raw.rfind(marker)
+        if pos >= 0 and pos + len(marker) + 2 <= len(raw):
+            tag = raw[pos + len(marker):pos + len(marker) + 4]
+            ids.append(sum(tag) % n_regions)
+        else:
+            ids.append(bi % n_regions)
+    return torch.tensor(ids, dtype=torch.long, device=tokens.device)
 
 
 def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
@@ -309,6 +331,8 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0) -> TiledModel:
         dcfg = DeltaPheromoneConfig(**{k: dr["cfg"][k] for k in DeltaPheromoneConfig.__dataclass_fields__ if k in dr["cfg"]})
         d_field = DeltaPheromoneField(config.n_tiles, dcfg, batch_size=dr["S"].size(0))
         d_field.S.copy_(dr["S"])
+        if "regions" in dr and dr["regions"].shape == d_field.regions.shape:
+            d_field.regions.copy_(dr["regions"])
     model = TiledModel(config, core, cache, pheromone=p_field, delta_pheromone=d_field)
     model.core_adam = record["adam"]
     return model

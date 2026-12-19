@@ -112,7 +112,8 @@ class DeltaPheromoneField:
             if self.cfg.center_streams and self.batch_size > 1:
                 reg_delta = reg_delta - reg_delta.mean(dim=0, keepdim=True)
             self.regions = reg_base + reg_delta
-            self.S = self.regions.mean(dim=1)  # uniform 1/S region read (FLOWER-SPEC D1)
+            active = (self.regions.detach().abs().sum(dim=(2, 3, 4), keepdim=True) > 0).float()
+            self.S = self.regions.sum(dim=1) / active.sum(dim=1).clamp_min(1.0)
         else:
             if self.cfg.center_streams and self.batch_size > 1:
                 delta = delta - delta.mean(dim=0, keepdim=True)
