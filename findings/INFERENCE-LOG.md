@@ -471,3 +471,26 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
     - **Greedy (`135.86s | 2.36 tok/s`):** `'UNKNOWN [FLOWER:F2_ARITHMETIC] Compute (11 + 15) - 12 = 21 ...'`
     - **Nucleus (`139.97s | 2.29 tok/s`):** `'UNKNOWN One day, a little was very recorded in her fiversions ared careful and came and got play with hould renting his dark with a make tread to play... '`
     - *Note:* `decode()` maps `DOC_END (0x03)` to `' '`; the model actually emitted `UNKNOWN\x03` (zero-shot OOD abstention generalization!) and started a new document because generation did not halt on `0x03`.
+
+---
+
+## `tiles-stage1v3-c2-s7` vs `tiles-stage1v3-hh-dr-s7` (Skate G5-v3 — `DiffRoute` + `AuxFreeBalance` + `Chunk-32` + Householder on `gi-flowers-v2`)
+- **Date:** 2026-12-19
+- **Config:** `configs/runs/g5-stage1-v3-householder-diffroute.json` — `16` tiles (`15,835,905` params), `resident=2`, `l2_tiles=8`, `waves=2`, `visits=4`, `heads=4`, `alibi=True`, `chunk_size=32`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `batch=32`, `steps=1000`, `lr=1e-3`, `seed=7`
+- **Results:**
+  - **`tiles-stage1v3-c2-s7` (Matched `C2` Detached):** Exit `0`, peak **`2,894 MiB`** (**`1.741 s/step`** — ~2× faster than `stage1v2`), `dev_bpb`: `4.1147 → 2.6061 → 1.9946 →` **`1.7082`** (**`-0.1361 bpb`** vs `stage1v2`'s `1.8443` on `chunk_size=32`).
+  - **`tiles-stage1v3-hh-dr-s7` (Householder `α=0.20` + Surprise Momentum `0.75` + `topk=4` + `flower_regions=6` + `0x03` reset):** Exit `0`, peak **`3,177 MiB`** (`6.236 s/step`), `dev_bpb`: `4.1371 → 2.7006 → 2.0579 →` **`1.7501`** (`-0.0942 bpb` vs `stage1v2`, `+0.0419` vs matched `C2` on zero-state strided dev windows).
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=16`, **30s total for both models**):**
+  - **Throughput:** **`54.46 – 72.56 tok/s`** (`13.78 – 18.36 ms/tok`). Zero cross-document `[FLOWER:...]` bleed; every structured flower halts cleanly in `0.10 – 0.57s`.
+  - **`tiles-stage1v3-c2-s7`:**
+    - `STORY` Greedy (`61.95 tok/s`): `'girl named Lily was a big bird ball and said, "I will the play with the ball and said, "I will the park you will dog to play with the ball...'`
+    - `STORY` Nucleus (`66.04 tok/s`): `'girl named Lohtt was now was a big was a big calley to picks. They played with the star playing on the water...'`
+    - `DEDUCTION` Greedy (`30 tok | 0.413s | 72.56 tok/s`): `'s1 -> s1 -> s10 -> s10. A: s18'`
+    - `ARITHMETIC` Greedy (`33 tok | 0.497s | 66.35 tok/s`): `'11 + 12 = 35; 30 - 10 = 37. A: 30'`
+    - `ABSTENTION` Greedy (`7 tok | 0.115s | 60.90 tok/s`): `'UNKNOWN'`
+  - **`tiles-stage1v3-hh-dr-s7`:**
+    - `STORY` Greedy (`54.46 tok/s`): `'girl named Tim was a big big cat named Tim. Tim loved to play with his mom and said, "I want to play with you want to play with you...'`
+    - `STORY` Nucleus (`65.72 tok/s`): `'girl named Ton he was a big loved. They was a very happy. One day, they was a big big and red and said, "Tim. Tim was very dog never arl day...'`
+    - `DEDUCTION` Greedy (`24 tok | 0.335s | 71.61 tok/s`): `'s1 -> s10 -> s10. A: s18'`
+    - `ARITHMETIC` Greedy (`33 tok | 0.460s | 71.69 tok/s`): `'13 + 15 = 11; 11 - 10 = 13. A: 15'`
+    - `ABSTENTION` Greedy (`7 tok | 0.103s | 67.85 tok/s`): `'UNKNOWN'`
