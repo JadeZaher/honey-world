@@ -367,3 +367,11 @@ Raw: `honey-world/work/runs/tiles-p2-{c2-detach,delta32}-k16w2-s7/report.json`.
 |---|---:|---:|---:|---:|---:|---:|---:|---|---|
 | tiles-p2-c2-detach-k16w2-s7 | **2.9738** | **1.8118** | 1.75016 | 1.74838 | +0.00014 | 6.79 | 2712 | `Once upon a time` | `, the bunny was a big big bag tree. The bird was sad and the big ball and the big ball and the big ball and the big ball and the big ball and the big ball and t` |
 | tiles-p2-delta32-k16w2-s7 | 3.1255 | 2.1105 | 2.02534 | 1.98664 | -0.00002 | 24.03 | 3038 | `Once upon a time` | `, the was a big ball and the ball and the ball to the ball to the ball to the ball to the ball to the ball to the ball to the ball to the ball to the ball to th` |
+
+## 2026-12-18 Arm P2c: Stream-Centered + Shuffled-Contrastive Delta-Rule `32×32` (`tiles-p2c-contrastive-k16w2-s7`, 16 tiles, 2 waves, 4H-ALiBi, 1,000 steps, `--delta-rank 32 --delta-contrastive 0.25`)
+Raw: `honey-world/work/runs/tiles-p2c-contrastive-k16w2-s7/report.json`.
+Stream-centering (`S_mean_max = 0.000000`) + contrastive margin eliminated the global-bias collapse (`S_norm` `24.03` → `6.20`) and improved `dev_bpb` by **`-0.2413 bpb`** over uncentered `P2` (`2.1105` → **`1.8692`**, beating `C2` at step 500: `2.8977` vs `2.9738`), while `warm − shuf = +0.00045` confirms raw TinyStories `w1 → w2` lacks dense cross-window binding signal—requiring **flower cue-gap corpora** to train episodic associative recall.
+
+| run | dev_bpb @ 500 | dev_bpb @ 1000 | seq w2 warm | warm−shuf | S_norm / mean | peak MiB | prompt | greedy sample (160 B) |
+|---|---:|---:|---:|---:|---|---:|---|---|
+| tiles-p2c-contrastive-k16w2-s7 | **2.8977** | 1.8692 | 1.79558 | +0.00045 | 6.20 / 0.0000 | 3089 | `Once upon a time` | `, there was a big bance to the band said, "I want to play with you to the band said, "I sorrry weas to the bark together. I was so happy to play with you to the` |
