@@ -563,3 +563,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `DEDUCTION` Greedy (`24 tok | 0.428s | 56.01 tok/s`): `'1 s1 -> s12 -> s1. A: s1'` | Nucleus (`84 tok | 1.151s | 72.95 tok/s`): `'10 implies s2. s2 implies s10. Q: s2 implies ? Trace: s2 -> s2 -> s10 -> s10. A: s10'`
   - `ARITHMETIC` Greedy (`39 tok | 0.543s | 71.78 tok/s`): `'1 teps: 1 + 32 = 47; 47 - 5 = 41. A: 41'` | Nucleus (`30 tok | 0.395s | 75.94 tok/s`): `'10 + 2 = 4; 53 - 5 = 31. A: 31'`
   - `ABSTENTION` Greedy (`7 tok | 0.265s | 26.44 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.113s | 61.79 tok/s`): **`'UNKNOWN'`**
+
+---
+
+## `tiles-v3-k256-cont-s7` (`256`-Tile Champion Continuation, 251.89M — **ALL-TIME RECORD `1.3697 bpb`**)
+- **Date:** 2026-12-20
+- **Config:** Continued from `tiles-grow-v3-k128-to-k256-s7/pages` (`chunk_size=32`, `max_active_tiles=16`, `l2_tiles=16`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `lr=1e-4`, `steps=1200`, `seed=31`, `gi-flowers-v2/train.txt`)
+- **Result:** Exit `0` in `1h5m25s` (`3.238 s/step`), peak job commit **`3,201 MiB`**, `dev_bpb`: `1.4005` → `1.3836` (step 400) → `1.3825` (step 800) → **`1.3697`** (step 1,200).
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=64, l2_tiles=64`, **16s total**, **`30.8 – 66.4 tok/s`**):**
+  - `STORY` Greedy (`320 tok | 5.63s | 56.80 tok/s`): `'girl named Lucy was a big street. The bird was very happy... They were very happy and thanked the bird was so happy...'`
+  - `STORY` Nucleus (`320 tok | 4.82s | 66.41 tok/s`): `'girl named Lumpy was a small town... She was very sad and always in the shiny... One day, she did not know what to different to go on his mom.\nThe next day, Tim saw a big, red for that said in a sound. He wanted to rain.'`
+  - `DEDUCTION` Greedy (`21 tok | 0.417s | 50.39 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`21 tok | 0.332s | 63.30 tok/s`): **`'s1 -> s2 -> s1. A: s1'`**
+  - `ARITHMETIC` Greedy (`32 tok | 0.502s | 63.75 tok/s`): **`'14 + 23 = 53; 53 - 5 = 55. A: 55'`** | Nucleus (`31 tok | 0.479s | 64.74 tok/s`): **`'14 + 2 = 30; 30 - 5 = 14. A: 14'`**
+  - `ABSTENTION` Greedy (`7 tok | 0.227s | 30.79 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.140s | 49.96 tok/s`): **`'UNKNOWN'`**
