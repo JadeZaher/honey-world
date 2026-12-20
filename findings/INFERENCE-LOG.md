@@ -521,3 +521,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `DEDUCTION` Greedy (`21 tok | 0.351s | 59.89 tok/s`): `'s1 -> s1 -> s1. A: s1'` | Nucleus (`21 tok | 0.294s | 71.33 tok/s`): `'s1 -> s0 -> s5. A: s6'`
   - `ARITHMETIC` Greedy (`32 tok | 0.461s | 69.43 tok/s`): **`'14 + 23 = 48; 49 - 5 = 31. A: 31'`** *(now copying all 3 operands `14, 23, 5` accurately!)* | Nucleus (`32 tok | 0.437s | 73.16 tok/s`): `'13 + 23 = 41; 31 - 5 = 44. A: 44'`
   - `ABSTENTION` Greedy (`7 tok | 0.135s | 51.91 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.147s | 47.62 tok/s`): **`'UNKNOWN'`**
+
+---
+
+## `tiles-grow-v3-k64-to-k128-s7` (Zero-Shift Neurogenesis v3 Rung 3: 64 → 128 tiles, 125.99M — **ALL-TIME RECORD `1.4246 bpb`**)
+- **Date:** 2026-12-20
+- **Config:** Split from `tiles-grow-v3-k32-to-k64-s7/pages` (`factor=2`, `jitter=1e-3`, `chunk_size=32`, `max_active_tiles=16`, `l2_tiles=16`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `lr=2e-4`, `steps=800`, `gi-flowers-v2/train.txt`)
+- **Result:** Exit `0` in `43m51s` (`3.244 s/step`), peak job commit **`3,096 MiB`** (lower than 32 and 64 tiles!), `dev_bpb`: `1.4303` (step 400) → **`1.4246`** (step 800) — **`-1.0281 bpb`** better than the old `G2` 128-tile split (`2.4527 bpb`)!
+- **4-Rung Monotonic Zero-Shift Ladder:** `16` tiles `1.7082` (`2,894 MiB`) → `32` tiles `1.5761` (`3,174 MiB`) → `64` tiles `1.4605` (`3,156 MiB`) → **`128` tiles `1.4246 bpb` (`3,096 MiB`)**.
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=128`, **19s total**, **`22.1 – 69.1 tok/s`**):**
+  - `STORY` Greedy (`320 tok | 6.47s | 49.46 tok/s`): `'girl named Lucy. Tim loved to play in a big pork who lived in a big box. He was very happy and play with his friends. One day, he saw a big box in the park... The cat was so happy and said, "Thank you, Tim. I wanted to play with you...'`
+  - `STORY` Nucleus (`320 tok | 5.03s | 63.69 tok/s`): `'girl named Lily. She loved to play forest to play in the police. One day, he found a big rock and was very proud of her safe... One day, Lily was always light she saw a she car. She wanted to her mom, "That a race something many food...'`
+  - `DEDUCTION` Greedy (`21 tok | 0.398s | 52.76 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`23 tok | 0.333s | 69.11 tok/s`): **`'s1 -> s2 -> s13. A: s13'`** *(first model copying hop-1 `s1 -> s2` and matching trace-end to `A:`!)*
+  - `ARITHMETIC` Greedy (`32 tok | 0.547s | 58.51 tok/s`): **`'14 + 23 = 39; 39 - 5 = 29. A: 29'`** *(exact operand copy + exact intermediate carry `39 -> 39`, ±2 from `37`!)* | Nucleus (`32 tok | 0.541s | 59.15 tok/s`): **`'14 + 23 = 36; 35 - 5 = 34. A: 34'`** *(±1 from `37`, ±2 from `32`!)*
+  - `ABSTENTION` Greedy (`7 tok | 0.317s | 22.09 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.166s | 42.10 tok/s`): **`'UNKNOWN'`**
