@@ -549,3 +549,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `DEDUCTION` Greedy (`21 tok | 0.452s | 46.44 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`21 tok | 0.303s | 69.36 tok/s`): **`'s1 -> s2 -> s1. A: s1'`** *(both modes copy hop-1 `s1 -> s2` and match trace-end == `A:`!)*
   - `ARITHMETIC` Greedy (`32 tok | 0.519s | 61.69 tok/s`): **`'14 + 23 = 39; 39 - 5 = 29. A: 29'`** | Nucleus (`32 tok | 0.472s | 67.82 tok/s`): **`'14 + 23 = 33; 33 - 5 = 36. A: 36'`** *(both modes copy all 3 operands and carry intermediate sum `39->39`, `33->33` exactly!)*
   - `ABSTENTION` Greedy (`7 tok | 0.182s | 38.55 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.157s | 44.68 tok/s`): **`'UNKNOWN'`**
+
+---
+
+## `tiles-grow-v3-k256-to-k512-s7` (Zero-Shift Neurogenesis v3 Rung 5: 256 → 512 tiles, 503.68M — Half-Billion Milestone)
+- **Date:** 2026-12-20
+- **Config:** Split from `tiles-grow-v3-k128-to-k256-s7/pages` (`factor=2`, `jitter=1e-3`, `chunk_size=32`, `max_active_tiles=16`, `l2_tiles=8`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `lr=1e-4`, `steps=600`, `gi-flowers-v2/train.txt`)
+- **Result:** Exit `0` in `33m36s` (`3.288 s/step`), peak job commit **`3,473 MiB`**, `dev_bpb`: `1.4254` (step 300) → **`1.4120`** (step 600).
+- **Honest Finding:** Confirms **`503.68M` params (`31.8×` the 16-tile parent)** train cleanly inside `<= 3.5 GiB` at flat `3.29 s/step`, **and** shows `256` tiles (`1.4005 bpb`) is the data-efficiency knee on a 20 MB corpus (512 tiles need more steps/data or Stage-4 RLVR).
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=64, l2_tiles=64`, **16s total**, **`26.4 – 75.9 tok/s`**):**
+  - `STORY` Greedy (`320 tok | 5.37s | 59.63 tok/s`): `'gill girlage: wit the park. The bird was very happy... The bird was so happy and said, "Thank you, Tim! I will the bird and said, "I will help you find the box and the box.'`
+  - `STORY` Nucleus (`320 tok | 4.72s | 67.84 tok/s`): `'gill were was olly lived in a big parend. They had a small house to special people in the park... The little girl said, "I\'m worry, Lily. Do you want to stay in a broken onel."...'`
+  - `DEDUCTION` Greedy (`24 tok | 0.428s | 56.01 tok/s`): `'1 s1 -> s12 -> s1. A: s1'` | Nucleus (`84 tok | 1.151s | 72.95 tok/s`): `'10 implies s2. s2 implies s10. Q: s2 implies ? Trace: s2 -> s2 -> s10 -> s10. A: s10'`
+  - `ARITHMETIC` Greedy (`39 tok | 0.543s | 71.78 tok/s`): `'1 teps: 1 + 32 = 47; 47 - 5 = 41. A: 41'` | Nucleus (`30 tok | 0.395s | 75.94 tok/s`): `'10 + 2 = 4; 53 - 5 = 31. A: 31'`
+  - `ABSTENTION` Greedy (`7 tok | 0.265s | 26.44 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.113s | 61.79 tok/s`): **`'UNKNOWN'`**
