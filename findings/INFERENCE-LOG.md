@@ -589,3 +589,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `DEDUCTION` Greedy (`21 tok | 0.425s | 49.37 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`21 tok | 0.298s | 70.36 tok/s`): **`'s1 -> s2 -> s1. A: s1'`**
   - `ARITHMETIC` Greedy (`32 tok | 0.449s | 71.27 tok/s`): **`'14 + 23 = 43; 43 - 5 = 37. A: 37'`** | Nucleus (`32 tok | 0.429s | 74.54 tok/s`): **`'14 + 21 = 35; 35 - 5 = 24. A: 24'`**
   - `ABSTENTION` Greedy (`7 tok | 0.232s | 30.16 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.121s | 58.01 tok/s`): **`'UNKNOWN'`**
+
+---
+
+## `tiles-v3-k256-cont-s7` Phase 3 (`256`-Tile Champion Annealed, 251.89M — **ALL-TIME RECORD `1.3330 bpb`**)
+- **Date:** 2026-12-21
+- **Config:** Resumed from `1.3441 bpb` (`chunk_size=32`, `max_active_tiles=16`, `l2_tiles=16`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `lr=2.5e-5`, `steps=1200`, `seed=41`, `gi-flowers-v2/train.txt`)
+- **Result:** Exit `0` in `1h4m43s` (`3.199 s/step`), peak job commit **`3,388 MiB`**, `dev_bpb`: `1.3441` → `1.3394` (step 400) → `1.3450` (step 800) → **`1.3330`** (step 1,200).
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=64, l2_tiles=64`, **19s total**, **`30.5 – 65.9 tok/s`**):**
+  - `STORY` Greedy (`320 tok | 5.86s | 54.62 tok/s`): `'boy named Tim was very excited. The bird was very happy...\nOne day, they saw a big box in the park. The bird was sad because he could not find it...'`
+  - `STORY` Nucleus (`320 tok | 4.85s | 65.93 tok/s`): `'boy named Tim went to talk to play with his family. He was a big stick and said, "You are a new cake up, but you must like to caller around."\nSpot didn\'t like the game...'`
+  - `DEDUCTION` Greedy (`21 tok | 0.468s | 44.91 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`21 tok | 0.326s | 64.46 tok/s`): **`'s1 -> s2 -> s1. A: s1'`**
+  - `ARITHMETIC` Greedy (`32 tok | 0.495s | 64.70 tok/s`): **`'14 + 23 = 51; 51 - 5 = 33. A: 33'`** | Nucleus (`32 tok | 0.512s | 62.47 tok/s`): **`'14 + 23 = 49; 49 - 5 = 49. A: 49'`** *(both modes exact 3-operand copy + exact carry `51->51`, `49->49`!)*
+  - `ABSTENTION` Greedy (`7 tok | 0.230s | 30.47 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.128s | 54.80 tok/s`): **`'UNKNOWN'`**
