@@ -602,3 +602,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `DEDUCTION` Greedy (`21 tok | 0.468s | 44.91 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`21 tok | 0.326s | 64.46 tok/s`): **`'s1 -> s2 -> s1. A: s1'`**
   - `ARITHMETIC` Greedy (`32 tok | 0.495s | 64.70 tok/s`): **`'14 + 23 = 51; 51 - 5 = 33. A: 33'`** | Nucleus (`32 tok | 0.512s | 62.47 tok/s`): **`'14 + 23 = 49; 49 - 5 = 49. A: 49'`** *(both modes exact 3-operand copy + exact carry `51->51`, `49->49`!)*
   - `ABSTENTION` Greedy (`7 tok | 0.230s | 30.47 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.128s | 54.80 tok/s`): **`'UNKNOWN'`**
+
+---
+
+## `tiles-v3-k256-cont-s7` Phase 4 (`256`-Tile Champion Annealed, 251.89M — **ALL-TIME RECORD `1.3291 bpb`**)
+- **Date:** 2026-12-21
+- **Config:** Resumed from `1.3330 bpb` (`chunk_size=32`, `max_active_tiles=16`, `l2_tiles=16`, `diff_route=True`, `aux_free_balance=True`, `delta_rank=32`, `lr=1e-5`, `steps=1200`, `seed=43`, `gi-flowers-v2/train.txt`)
+- **Result:** Exit `0` in `1h5m13s` (`3.225 s/step`), peak job commit **`3,355 MiB`**, `dev_bpb`: `1.3330` → `1.3307` (step 400) → `1.3323` (step 800) → **`1.3291`** (step 1,200).
+- **Timed 320-Token Dual Inference (`scripts/eval_inference.py`, `resident=64, l2_tiles=64`, **16s total**, **`37.2 – 68.2 tok/s`**):**
+  - `STORY` Greedy (`320 tok | 5.68s | 56.34 tok/s`): `'boy named Tim went to the park. He was very happy. He wanted to play with his friends. One day, he saw a big box in the park...'`
+  - `STORY` Nucleus (`320 tok | 5.05s | 63.36 tok/s`): `'boy named Tim was playing in the woods... He liked to play with his toy cars and fast. His friends loved to him.\nOne day, Tim saw a big tree with his friend...'`
+  - `DEDUCTION` Greedy (`21 tok | 0.428s | 49.11 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`21 tok | 0.308s | 68.24 tok/s`): **`'s1 -> s2 -> s1. A: s1'`**
+  - `ARITHMETIC` Greedy (`32 tok | 0.563s | 56.86 tok/s`): **`'14 + 23 = 43; 43 - 5 = 37. A: 37'`** | Nucleus (`32 tok | 0.489s | 65.49 tok/s`): **`'14 + 23 = 54; 54 - 5 = 30. A: 30'`**
+  - `ABSTENTION` Greedy (`7 tok | 0.188s | 37.19 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.129s | 54.43 tok/s`): **`'UNKNOWN'`**
