@@ -6,12 +6,13 @@ multiplying parameter capacity without cold-tile starvation. Also splits `router
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import torch
 
 from .model import TilesConfig
-from .pager import PageStore, fresh_state
+from .pager import PackedSlabStore, PageStore, fresh_state
 
 
 def _repeat_tile_dim(tensor: torch.Tensor, old_bank: int, waves: int, factor: int, tile_dim: int) -> torch.Tensor:
@@ -35,26 +36,40 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
 
     g = torch.Generator().manual_seed(seed)
     core_sd = {k: v.clone() for k, v in rec["core"].items()}
-    old_router = core_sd["router.weight"]
     old_bank = old_cfg.n_tiles // old_cfg.waves
-    new_rows = []
-    for w in range(old_cfg.waves):
-        for i in range(old_bank):
-            row = old_router[w * old_bank + i]
-            for c in range(factor):
-                noise = torch.randn(row.shape, generator=g, dtype=row.dtype) * (jitter if c > 0 else 0.0)
-                new_rows.append(row + noise)
-    core_sd["router.weight"] = torch.stack(new_rows, dim=0)
+    if old_cfg.product_key_routing and "pk_k1.weight" in core_sd and "pk_k2.weight" in core_sd:
+        new_side = int(math.ceil(math.sqrt(new_n)))
+        for k_name in ("pk_k1.weight", "pk_k2.weight"):
+            old_k = core_sd[k_name]
+            reps = (new_side + old_k.size(0) - 1) // old_k.size(0)
+            grown = old_k.repeat_interleave(reps, dim=0)[:new_side].clone()
+            if grown.size(0) > old_k.size(0):
+                noise = torch.randn(grown.shape, generator=g, dtype=grown.dtype) * jitter
+                noise[::reps] = 0.0
+                grown = grown + noise
+            core_sd[k_name] = grown
+        core_sd.pop("router.weight", None)
+    elif "router.weight" in core_sd:
+        old_router = core_sd["router.weight"]
+        new_rows = []
+        for w in range(old_cfg.waves):
+            for i in range(old_bank):
+                row = old_router[w * old_bank + i]
+                for c in range(factor):
+                    noise = torch.randn(row.shape, generator=g, dtype=row.dtype) * (jitter if c > 0 else 0.0)
+                    new_rows.append(row + noise)
+        core_sd["router.weight"] = torch.stack(new_rows, dim=0)
     if "router_bias" in core_sd and core_sd["router_bias"].numel() == old_cfg.n_tiles:
         core_sd["router_bias"] = _repeat_tile_dim(core_sd["router_bias"], old_bank, old_cfg.waves, factor, tile_dim=0)
 
     dst_pages.mkdir(parents=True, exist_ok=True)
-    src_store = PageStore(src_pages)
-    dst_store = PageStore(dst_pages)
+    use_slab = (src_pages / "tiles.slab").exists()
+    src_store = PackedSlabStore(src_pages) if use_slab else PageStore(src_pages)
+    dst_store = PackedSlabStore(dst_pages) if use_slab else PageStore(dst_pages)
     for w in range(old_cfg.waves):
         for i in range(old_bank):
             src_idx = w * old_bank + i
-            if not src_store.path(src_idx).exists():
+            if not src_store.has(src_idx):
                 continue
             tile_rec = src_store.load(src_idx, device=torch.device("cpu"))
             for c in range(factor):
@@ -65,6 +80,7 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
                         w_copy["w_down.weight"].shape, generator=g, dtype=w_copy["w_down.weight"].dtype
                     ) * jitter
                 dst_store.save(dst_idx, {"weights": w_copy, "adam": fresh_state(), "seed": 1000 + dst_idx})
+    dst_store.flush()
 
     new_adam = fresh_state()
     new_adam["names"] = rec["adam"]["names"]

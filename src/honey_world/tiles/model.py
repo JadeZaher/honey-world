@@ -162,10 +162,9 @@ class Core(nn.Module):
         self.cfg = cfg
         torch.manual_seed(seed)
         self.emb = nn.Embedding(cfg.vocab_size, cfg.d_model)
-        self.router = nn.Linear(cfg.d_model, cfg.n_tiles, bias=False)
+        self.router = None if cfg.product_key_routing else nn.Linear(cfg.d_model, cfg.n_tiles, bias=False)
         self.norm = nn.RMSNorm(cfg.d_model)
         nn.init.normal_(self.emb.weight, std=0.02)
-        nn.init.normal_(self.router.weight, std=0.02)
         if cfg.product_key_routing:
             import math
             self.pk_side = int(math.ceil(math.sqrt(cfg.n_tiles)))
@@ -176,8 +175,13 @@ class Core(nn.Module):
             for layer in (self.pk_q1, self.pk_q2, self.pk_k1, self.pk_k2):
                 nn.init.normal_(layer.weight, std=0.02)
         else:
+            assert self.router is not None
+            nn.init.normal_(self.router.weight, std=0.02)
             self.pk_side = 0
             self.pk_q1 = self.pk_q2 = self.pk_k1 = self.pk_k2 = None
+        self.spec_proj: nn.Linear | None = None
+        self.base_n_tiles: int = cfg.n_tiles
+        self.freeze_base_router: bool = False
         if cfg.aux_free_balance:
             self.register_buffer("router_bias", torch.zeros(cfg.n_tiles))
         else:
@@ -206,14 +210,48 @@ class Core(nn.Module):
         else:
             self.w_pq = self.w_pk = self.w_pv = self.w_po = self.w_beta = None
 
-    def raw_router_logits(self, r_in: torch.Tensor) -> torch.Tensor:
-        """Compute full [B, T, n_tiles] routing scores via flat linear or O(sqrt(N)) Product-Key sub-keys."""
+    def router_parameters(self) -> list[tuple[str, nn.Parameter]]:
+        """Named trainable router parameters (Product-Key, dense linear, and/or mounted specialist router)."""
+        if self.spec_proj is not None and self.freeze_base_router:
+            return [("spec_proj", self.spec_proj.weight)]
         if self.cfg.product_key_routing and self.pk_q1 is not None:
-            s1 = self.pk_k1(self.pk_q1(r_in))  # [..., pk_side]
-            s2 = self.pk_k2(self.pk_q2(r_in))  # [..., pk_side]
-            grid = (s1.unsqueeze(-1) + s2.unsqueeze(-2)).reshape(*r_in.shape[:-1], self.pk_side * self.pk_side)
-            return grid[..., : self.cfg.n_tiles]
-        return self.router(r_in)
+            base = [
+                ("pk_q1", self.pk_q1.weight),
+                ("pk_q2", self.pk_q2.weight),
+                ("pk_k1", self.pk_k1.weight),
+                ("pk_k2", self.pk_k2.weight),
+            ]
+        else:
+            assert self.router is not None
+            base = [("router", self.router.weight)]
+        if self.spec_proj is not None:
+            base.append(("spec_proj", self.spec_proj.weight))
+        return base
+
+    def _base_router_logits(self, r_in: torch.Tensor, n_base: int) -> torch.Tensor:
+        if self.cfg.product_key_routing and self.pk_q1 is not None:
+            s1 = self.pk_k1(self.pk_q1(r_in))
+            s2 = self.pk_k2(self.pk_q2(r_in))
+            side = s1.size(-1)
+            grid = (s1.unsqueeze(-1) + s2.unsqueeze(-2)).reshape(*r_in.shape[:-1], side * side)
+            return grid[..., :n_base]
+        assert self.router is not None
+        return self.router(r_in)[..., :n_base]
+
+    def raw_router_logits(self, r_in: torch.Tensor) -> torch.Tensor:
+        """Compute full [B, T, n_tiles] routing scores (interleaving mounted specialist tiles per wave bank)."""
+        if self.spec_proj is None:
+            return self._base_router_logits(r_in, self.cfg.n_tiles)
+        b_log = self._base_router_logits(r_in, self.base_n_tiles)
+        s_log = self.spec_proj(r_in)
+        waves = self.cfg.waves
+        b_bank = self.base_n_tiles // waves
+        s_bank = s_log.size(-1) // waves
+        parts = []
+        for w in range(waves):
+            parts.append(b_log[..., w * b_bank : (w + 1) * b_bank])
+            parts.append(s_log[..., w * s_bank : (w + 1) * s_bank])
+        return torch.cat(parts, dim=-1)
 
     def route_logits(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
         """Causal router logits [B, T, bank] within disjoint `wave` bank (chunk-pooled from chunk c-1 when chunk_size > 0)."""

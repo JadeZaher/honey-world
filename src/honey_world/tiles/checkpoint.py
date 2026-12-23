@@ -48,12 +48,9 @@ def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
 
     if root is None:
         store = None
-    elif l2_tiles > 0:
-        store = L2PageStore(root, l2_tiles)
-    elif packed_slab:
-        store = PackedSlabStore(root)
     else:
-        store = PageStore(root)
+        backing = PackedSlabStore(root) if (packed_slab or (root / "tiles.slab").exists()) else PageStore(root)
+        store = L2PageStore(root, l2_tiles, backing=backing) if l2_tiles > 0 else backing
     field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg, batch_size=pheromone_streams) if pheromone_cfg is not None else None
     dfield = DeltaPheromoneField(cfg.n_tiles, delta_cfg, batch_size=pheromone_streams) if delta_cfg is not None else None
     return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field,
@@ -70,12 +67,8 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bo
     config = TilesConfig(**{k: record["cfg"][k] for k in TilesConfig.__dataclass_fields__ if k in record["cfg"]})
     core = Core(config)
     core.load_state_dict(record["core"], strict=False)
-    if l2_tiles > 0:
-        store = L2PageStore(root, l2_tiles)
-    elif packed_slab or (root / "tiles.slab").exists():
-        store = PackedSlabStore(root)
-    else:
-        store = PageStore(root)
+    backing = PackedSlabStore(root) if (packed_slab or (root / "tiles.slab").exists()) else PageStore(root)
+    store = L2PageStore(root, l2_tiles, backing=backing) if l2_tiles > 0 else backing
     cache = ResidentCache(config, store, capacity)
     p_field = None
     if "pheromone" in record:
@@ -95,5 +88,8 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bo
         if "active_flower" in dr and dr["active_flower"].shape == d_field.active_flower.shape:
             d_field.active_flower.copy_(dr["active_flower"])
     model = TiledModel(config, core, cache, pheromone=p_field, delta_pheromone=d_field)
-    model.core_adam = record["adam"]
+    expected_names = list(model.core_adam["names"])
+    loaded_adam = dict(record["adam"])
+    loaded_adam["names"] = expected_names
+    model.core_adam = loaded_adam
     return model

@@ -722,6 +722,12 @@
             <td><span class="good">54&ndash;75 tok/s</span> (Python GPU) | <span class="good">35.2 tok/s</span> (2-core CPU with <span class="mono">sticky_decode_span=16</span>).</td>
             <td>150&ndash;300+ tok/s via compiled Rust/CUDA slab runtime + async L2 chunk lookahead prefetch.</td>
           </tr>
+          <tr>
+            <td><span class="badge impl">NEW</span></td>
+            <td><b>Specialist Tile Packs ("Grow Your Own Experts")</b><br><span class="mono">tiles/specialist.py:1-295</span><br><span class="mono">tiles/train.py:224-225</span></td>
+            <td>Spawns portable domain packs (<span class="mono">manifest.json</span>, <span class="mono">router.pt</span>, <span class="mono">tiles.slab</span>) via warm mitosis + least-squares PK router alignment, mounts via <span class="mono">OverlayPageStore</span> + interleaved <span class="mono">spec_proj</span>.</td>
+            <td>Verified bit-exact <strong>zero base-model drift</strong> after <span class="mono">freeze_base=True</span> training &amp; <span class="mono">unmount</span>, plus bit-exact reload on re-mount.</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -730,10 +736,10 @@
   <!-- 6. ADVERSARIAL CODE-SEAM AUDIT -->
   <section id="seam-audit">
     <div class="sec-head">
-      <h2><span class="badge audit">Adversarial Code Audit</span> 6. Five Newly Identified Code Seams (V4.1 Closure Targets)</h2>
+      <h2><span class="badge impl">Resolved in V4.1</span> 6. Code-Seam Audit Closures &amp; Modular Specialist Tile Packs</h2>
     </div>
     <p>
-      Line-by-line inspection of <span class="mono">step.py</span>, <span class="mono">model.py</span>, <span class="mono">pager.py</span>, <span class="mono">checkpoint.py</span>, <span class="mono">hierarchy.py</span>, <span class="mono">grow.py</span>, and <span class="mono">bounded.py</span> surfaced five concrete seam gaps that must be closed before 1B+ Product-Key scaling and Stage 2/3 runs:
+      All four code seams identified in our line-by-line audit are now resolved and verified across <span class="mono">43/43 pytest</span> flow tests, alongside the new <strong>Specialist Tile Pack</strong> subsystem (<span class="mono">tiles/specialist.py</span>):
     </p>
     <div class="table-wrap">
       <table>
@@ -775,6 +781,12 @@
             <td><b>2-Seed &amp; Step-3 Far-Binding Evidence Gate</b><br><span class="mono">AGENTS.md:1-8</span><br><span class="mono">TILED-CORE-SPEC.md:50-56</span></td>
             <td>Neurogenesis v3 (<span class="mono">16&rarr;512</span>) and V4 CPU runs are 1-seed (<span class="mono">s7</span>) so far; 2-seed 60-pair <span class="mono">cue_gap</span> (48&ndash;512 B) vs unpaired control is not yet closed.</td>
             <td>Replicate winning V4 arms on <span class="mono">s11</span> + matched controls before promoting any reasoning/binding claim beyond <span class="mono">PARTIAL</span>.</td>
+          </tr>
+          <tr>
+            <td><span class="badge impl">NEW</span></td>
+            <td><b>Specialist Tile Packs ("Grow Your Own Experts")</b><br><span class="mono">tiles/specialist.py:1-295</span><br><span class="mono">tiles/train.py:224-225</span></td>
+            <td>Spawns portable domain packs (<span class="mono">manifest.json</span>, <span class="mono">router.pt</span>, <span class="mono">tiles.slab</span>) via warm mitosis + least-squares PK router alignment, mounts via <span class="mono">OverlayPageStore</span> + interleaved <span class="mono">spec_proj</span>.</td>
+            <td>Verified bit-exact <strong>zero base-model drift</strong> after <span class="mono">freeze_base=True</span> training &amp; <span class="mono">unmount</span>, plus bit-exact reload on re-mount.</td>
           </tr>
         </tbody>
       </table>

@@ -27,10 +27,11 @@ class TiledModel:
         self.delta_contrastive, self.jepa_weight, self.detach_write = delta_contrastive, jepa_weight, detach_write
         self.quantized_adam = quantized_adam
         self.core_lr_scale = core_lr_scale
+        self.frozen_tiles: set[int] = set()
+        self.specialist_step_hook = None
         self.core_adam = fresh_state()
-        names = ["emb", "router", "norm"]
-        if cfg.product_key_routing:
-            names += ["pk_q1", "pk_q2", "pk_k1", "pk_k2"]
+        r_names = [n for n, _ in core.router_parameters()]
+        names = ["emb", *r_names, "norm"]
         if cfg.diff_write:
             names += ["write_proj", "write_gate_w", "write_gate_b"]
         if cfg.delta_rank > 0:
@@ -76,7 +77,7 @@ class TiledModel:
                 return (t - t.mean(dim=1, keepdim=True)) / (t.std(dim=1, keepdim=True, unbiased=False) + 1e-6)
             emb_dist = (ctx.detach() - ctx.detach().mean(dim=1, keepdim=True)).norm(dim=-1)
             r_in0 = F.rms_norm(ctx.detach(), (ctx.size(-1),)) if self.cfg.pre_norm else ctx.detach()
-            top2 = self.core.router(r_in0).topk(min(2, self.cfg.n_tiles), dim=-1).values
+            top2 = self.core.raw_router_logits(r_in0).topk(min(2, self.cfg.n_tiles), dim=-1).values
             pos_sal = (_z(surprisal) + _z(emb_dist) + _z(top2[..., 0] - top2[..., -1])).reshape(-1)
         balance_loss = torch.zeros((), device=tokens.device)
         wave_counts: list[torch.Tensor] = []
@@ -91,7 +92,7 @@ class TiledModel:
         jepa_val = 0.0
         if self.jepa_weight > 0.0 and self.pheromone is not None and float(self.pheromone.field.abs().sum()) > 0.0:
             r_jepa = F.rms_norm(ctx, (ctx.size(-1),)) if self.cfg.pre_norm else ctx
-            seq_probs = F.softmax(self.core.router(r_jepa), dim=-1).mean(dim=1)
+            seq_probs = F.softmax(self.core.raw_router_logits(r_jepa), dim=-1).mean(dim=1)
             p_field = self.pheromone._ensure_batch(tokens.size(0), ctx.device).detach()
             pred_lat = torch.bmm(seq_probs.unsqueeze(1), p_field).squeeze(1)
             target_lat = (ctx + total_delta.view_as(ctx)).mean(dim=1).detach()
@@ -134,7 +135,8 @@ class TiledModel:
                 d_mem = (s_leaf, self.core.w_pq, self.core.w_po) if (delta_active and s_leaf is not None and self.core.w_pq is not None and self.core.w_po is not None) else None
                 out, att_ctx = resident(x, flat, s, p, all_seq, width, pheromone=p_in, act_pheromone=p_in, delta_mem=d_mem, return_attended=True)
                 grad_out = scale * (g_u[index] * g_tile if g_tile is not None else g_u[index])
-                t_params = list(tile_parameters(resident))
+                is_frozen = tile in self.frozen_tiles
+                t_params = [] if is_frozen else list(tile_parameters(resident))
                 extras = ([s_leaf, self.core.w_pq.weight, self.core.w_po.weight] if d_mem is not None else []) + ([p_in] if use_p else [])
                 all_g = torch.autograd.grad(out, (*t_params, x, flat, *extras), grad_outputs=grad_out, allow_unused=True)
                 n_tp = len(t_params)
@@ -170,12 +172,13 @@ class TiledModel:
                 if d_gw_flat is not None:
                     g_sc = (scale * g_u[index] * out.detach()).sum(dim=-1, keepdim=True)
                     d_gw_flat.index_add_(0, index, g_sc * (rw == tile).reshape(-1, rw.size(2))[index].to(u_w.dtype))
-                adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay, quantized=self.quantized_adam)
+                if not is_frozen:
+                    adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay, quantized=self.quantized_adam)
+                    self.cache.mark_dirty(tile)
                 if self.pheromone is not None:
                     staged_deposits.append((tile, out.detach(), s, pos_sal[index], -pos_sal[index]))
                 wave_in_grad.index_add_(0, index, g_x)
                 wave_in_grad += g_ctx
-                self.cache.mark_dirty(tile)
             if d_gw_flat is not None and self.cfg.diff_route:
                 self._accumulate_route_gate_vjp(tokens, u_w, rw, w, d_gw_flat, core_grads, wave_in_grad, diff_active, p_grad)
             g_u = g_u + wave_in_grad
@@ -197,17 +200,20 @@ class TiledModel:
         _, gw_live = self.core.route_gates(u_leaf, route_bias=bias_live, wave=wave, fixed_routes=rw)
         if gw_live is None:
             return
-        targets = (self.core.router.weight, u_leaf, *([p_route_leaf] if p_route_leaf is not None else []))
+        r_params = [p for _, p in self.core.router_parameters()]
+        nr = len(r_params)
+        targets = (*r_params, u_leaf, *([p_route_leaf] if p_route_leaf is not None else []))
         grads = torch.autograd.grad(gw_live, targets, grad_outputs=d_gw_flat.view_as(gw_live), allow_unused=True)
-        if grads[0] is not None:
-            core_grads[1] = core_grads[1] + grads[0]
-        if grads[1] is not None:
-            wave_in_grad.add_(grads[1].reshape_as(wave_in_grad))
-        if p_route_leaf is not None and p_grad is not None and grads[2] is not None:
-            if grads[2].size(0) == p_grad.size(0):
-                p_grad.add_(grads[2])
+        for i in range(nr):
+            if grads[i] is not None:
+                core_grads[1 + i] = core_grads[1 + i] + grads[i]
+        if grads[nr] is not None:
+            wave_in_grad.add_(grads[nr].reshape_as(wave_in_grad))
+        if p_route_leaf is not None and p_grad is not None and grads[nr + 1] is not None:
+            if grads[nr + 1].size(0) == p_grad.size(0):
+                p_grad.add_(grads[nr + 1])
             elif p_grad.size(0) == 1:
-                p_grad[0].add_(grads[2].sum(dim=0))
+                p_grad[0].add_(grads[nr + 1].sum(dim=0))
 
     def _finish_core_and_fast_weights(self, tokens: torch.Tensor, ctx: torch.Tensor, total_delta: torch.Tensor,
                                       g_top: torch.Tensor, g_u: torch.Tensor, core_params: list[torch.Tensor],
@@ -270,6 +276,8 @@ class TiledModel:
             with torch.no_grad():
                 for w, counts in enumerate(wave_counts):
                     self.core.router_bias[w * bank : (w + 1) * bank].add_(self.cfg.bias_lr * torch.sign(target_share - counts)).clamp_(-0.5, 0.5)
+        if self.specialist_step_hook is not None:
+            self.specialist_step_hook(self, core_grads)
         if delta_active and self.delta_pheromone is not None and self.core.w_pk is not None and self.core.w_pv is not None and self.core.w_beta is not None:
             flower_ids = extract_flower_ids(tokens, self.delta_pheromone.n_regions, fallback=self.delta_pheromone.active_flower)
             self.delta_pheromone.update_out_of_place(
@@ -294,9 +302,9 @@ class TiledModel:
         bpb = float(loss.detach()) / 0.6931471805599453
         if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
             return {"loss": float(loss.detach()), "bpb": bpb, "skipped": True, "visited": 0, "peak_resident": self.cache.peak_resident}
-        core_params = [self.core.emb.weight, self.core.router.weight, self.core.norm.weight]
-        if self.cfg.product_key_routing and self.core.pk_q1 is not None:
-            core_params += [self.core.pk_q1.weight, self.core.pk_q2.weight, self.core.pk_k1.weight, self.core.pk_k2.weight]
+        r_params = [p for _, p in self.core.router_parameters()]
+        nr = len(r_params)
+        core_params = [self.core.emb.weight, *r_params, self.core.norm.weight]
         g_top, *cg_raw = torch.autograd.grad(total, (total_delta, *core_params), allow_unused=True)
         core_grads = [g if g is not None else torch.zeros_like(p) for g, p in zip(cg_raw, core_params)]
         diff_active = self.cfg.diff_write and self.pheromone is not None and self.core.write_proj is not None
@@ -304,7 +312,7 @@ class TiledModel:
         g_u, visited_total, p_grad, s_grad, g_wpq, g_wpo, staged_dep, staged_del, staged_sal = self._backward_waves(
             tokens, states, routes_list, gates_list, g_top, core_grads, pos_sal, diff_active, delta_active
         )
-        router_grad_norm = float(core_grads[1].norm().detach())
+        router_grad_norm = float(sum(g.pow(2).sum() for g in core_grads[1 : 1 + nr]).sqrt().detach())
         w_gn, dw_gn, c_val = self._finish_core_and_fast_weights(
             tokens, ctx, total_delta, g_top, g_u, core_params, core_grads, wave_counts,
             diff_active, delta_active, p_grad, s_grad, g_wpq, g_wpo, staged_dep, staged_del, staged_sal,

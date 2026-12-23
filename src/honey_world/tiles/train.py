@@ -18,14 +18,17 @@ from .continual import ContinualConfig, MicroReplayBuffer, wsd_lr
 from .delta_pheromone import DeltaPheromoneConfig
 from .model import TilesConfig
 from .pheromone import PheromoneConfig
+from .specialist import mount_specialist_pack, save_specialist_pack, unmount_specialist_pack
 
 WINDOW = 256
 
 
 def parameters(cfg: TilesConfig) -> int:
-    """Trainable parameters: core (embedding, router, norm, optional write/delta heads) plus every tile."""
+    """Trainable parameters: core (embedding, router/PK, norm, optional write/delta heads) plus every tile."""
     d = cfg.d_model
-    base = cfg.vocab_size * d + d * cfg.n_tiles + d + cfg.n_tiles * (3 * d * d + 3 * d * d * cfg.ffn_mult + d)
+    side = int(math.ceil(math.sqrt(cfg.n_tiles)))
+    r_params = (2 * d * cfg.pk_dim + 2 * cfg.pk_dim * side) if cfg.product_key_routing else (d * cfg.n_tiles)
+    base = cfg.vocab_size * d + r_params + d + cfg.n_tiles * (3 * d * d + 3 * d * d * cfg.ffn_mult + d)
     dw = (d * d + d + 1) if cfg.diff_write else 0
     dp = (4 * d * cfg.delta_rank + d + 1) if cfg.delta_rank > 0 else 0
     return base + dw + dp
@@ -73,7 +76,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
           sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0,
           resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
-          packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None) -> dict:
+          packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None,
+          mount_pack: Path | None = None, freeze_base: bool = True) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -103,6 +107,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         model.pheromone.to(device)
     if model.delta_pheromone is not None:
         model.delta_pheromone.to(device)
+    if mount_pack is not None:
+        mount_specialist_pack(model, mount_pack, freeze_base=freeze_base)
     corpus = ByteCorpus.from_path(corpus_path, WINDOW, 0.02)
     rng = np.random.default_rng(seed)
     replay = MicroReplayBuffer(c_cfg.replay_capacity, seed=seed) if c_cfg.replay_capacity > 0 else None
@@ -128,13 +134,23 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
             replay.add(batch_tokens)
         step_seconds.append(time.monotonic() - tick)
         if index % eval_every == 0 or index == steps:
-            model.save(root)  # periodic checkpoint, so a wall-limited run keeps its state
+            if mount_pack is not None:
+                save_specialist_pack(model, mount_pack)
+                if not freeze_base:
+                    unmount_specialist_pack(model, save=False)
+                    model.save(root)
+                    mount_specialist_pack(model, mount_pack, freeze_base=False)
+            else:
+                model.save(root)  # periodic checkpoint, so a wall-limited run keeps its state
             curve.append({"step": index, "dev_bpb": round(dev_bits(model, corpus, device), 4), "seconds": round(time.monotonic() - started, 1),
                         "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2), "lr": round(model.lr, 7),
                         "skipped_steps": skipped_steps})
             print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} lr={model.lr:.2e} skipped={skipped_steps} elapsed={curve[-1]['seconds']}s", flush=True)
-    model.save(root)
-    return {"curve": curve, "parameters": parameters(cfg), "peak_resident_tiles": model.cache.peak_resident,
+    if mount_pack is not None:
+        save_specialist_pack(model, mount_pack)
+    else:
+        model.save(root)
+    return {"curve": curve, "parameters": parameters(model.cfg), "peak_resident_tiles": model.cache.peak_resident,
             "resident_bytes_before_save": model.cache.resident_bytes(), "pages_read": model.cache.store.reads if model.cache.store else 0,
             "pages_written": model.cache.store.writes if model.cache.store else 0,
             "skipped_steps": skipped_steps,
@@ -200,6 +216,8 @@ def main() -> None:
     p.add_argument("--replay-capacity", type=int, default=0, help="Micro-replay reservoir size (windows) for continual pretraining.")
     p.add_argument("--replay-ratio", type=float, default=0.25, help="Fraction of batch replaced by micro-replay windows.")
     p.add_argument("--core-lr-scale", type=float, default=1.0, help="LR multiplier for Core trunk (0.0 freezes core, 0.01 slow-clocks).")
+    p.add_argument("--mount-pack", type=Path, default=None, help="Mount a Specialist Tile Pack directory for training/eval.")
+    p.add_argument("--no-freeze-base", action="store_true", help="Allow base tiles & Core to update while a specialist pack is mounted.")
     args = p.parse_args()
     hw = detect_hardware(preferred_device=args.device, n_tiles=args.tiles)
     resolved_device = hw.device
@@ -236,7 +254,8 @@ def main() -> None:
                    args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight,
                    detach_write=args.detach_write, l2_tiles=args.l2_tiles, resume=args.resume, delta_cfg=d_cfg,
                    delta_contrastive=args.delta_contrastive, packed_slab=args.packed_slab,
-                   quantized_adam=args.quantized_adam, continual_cfg=c_cfg)
+                   quantized_adam=args.quantized_adam, continual_cfg=c_cfg,
+                   mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

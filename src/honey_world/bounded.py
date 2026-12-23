@@ -114,7 +114,15 @@ class Job:
             ctypes.windll.kernel32.QueryInformationJobObject(self.handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info), None)
             return {"peak_process": int(info.peak_process_memory), "peak_job": int(info.peak_job_memory)}
         self.sample_posix_peak()
-        return {"peak_process": self._peak_rss, "peak_job": self._peak_rss}
+        peak = self._peak_rss
+        if peak == 0:
+            try:
+                import resource
+                ru = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+                peak = int(ru * (1 if sys.platform == "darwin" else 1024))
+            except (ImportError, OSError):
+                pass
+        return {"peak_process": peak, "peak_job": peak}
 
     def close(self) -> None:
         if self.is_win32 and self.handle:
@@ -148,10 +156,14 @@ def start_in_job(job: Job, command: list[str], env: dict | None, run_dir: Path) 
     return process, logs
 
 
-def wait_bounded(process: subprocess.Popen, wall_seconds: int, stop_file: Path) -> str:
+def wait_bounded(process: subprocess.Popen, wall_seconds: int, stop_file: Path, job: Job | None = None) -> str:
     """Blocks until the child exits, the wall limit passes or STOP appears; returns the reason it ended."""
     started = time.monotonic()
+    if job is not None:
+        job.sample_posix_peak()
     while process.poll() is None:
+        if job is not None:
+            job.sample_posix_peak()
         if stop_file.exists():
             process.kill()
             return "STOP"
@@ -187,7 +199,7 @@ def run_bounded(path: Path, config: dict, args: argparse.Namespace, out_root: Pa
         process, logs[:] = start_in_job(job, command, env, run_dir)
         (run_dir / "bounded-start.json").write_text(json.dumps({**start, "pid": process.pid, "started": time.strftime("%Y-%m-%dT%H:%M:%S")}), encoding="utf-8")
         print(f"[bounded] starting {config['name']} (cap {args.max_memory_mib} MiB, wall {args.wall_seconds} s)", flush=True)
-        ended = wait_bounded(process, args.wall_seconds, Path(args.stop_file))
+        ended = wait_bounded(process, args.wall_seconds, Path(args.stop_file), job=job)
         record = {"name": config["name"], "exit_code": process.returncode, "elapsed_seconds": round(time.monotonic() - started), "ended_by": ended, **job.peaks()}
     finally:
         for log in logs:
@@ -214,7 +226,7 @@ def run_command(args: argparse.Namespace) -> int:
         process, logs[:] = start_in_job(job, [sys.executable, "-W", "ignore", *args.command], None, run_dir)
         (run_dir / "bounded-start.json").write_text(json.dumps({"pid": process.pid, "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                                                  "max_memory_mib": args.max_memory_mib, "wall_seconds": args.wall_seconds}), encoding="utf-8")
-        ended = wait_bounded(process, args.wall_seconds, Path(args.stop_file))
+        ended = wait_bounded(process, args.wall_seconds, Path(args.stop_file), job=job)
         record = {"name": name, "exit_code": process.returncode, "elapsed_seconds": round(time.monotonic() - started), "ended_by": ended, **job.peaks()}
     finally:
         for log in logs:

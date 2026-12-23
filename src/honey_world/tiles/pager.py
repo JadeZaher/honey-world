@@ -131,18 +131,19 @@ class PageStore:
 
 
 class L2PageStore(PageStore):
-    """Arm P4 Rev 2: Unpinned Host-RAM L2 LRU cache wrapping disk PageStore.
+    """Arm P4 Rev 2: Unpinned Host-RAM L2 LRU cache wrapping a backing PageStore or PackedSlabStore.
     Absorbs Phase-A/Phase-B evictions in CPU RAM and flushes dirty tiles to SSD only on L2 eviction or flush()."""
 
-    def __init__(self, root: Path, l2_capacity: int = 32) -> None:
+    def __init__(self, root: Path, l2_capacity: int = 32, backing: PageStore | None = None) -> None:
         super().__init__(root)
         self.l2_capacity = l2_capacity
+        self.backing = backing or PageStore(root)
         self.cache: dict[int, dict] = {}
         self.dirty: set[int] = set()
         self.l2_hits = 0
 
     def has(self, index: int) -> bool:
-        return index in self.cache or self.path(index).exists()
+        return index in self.cache or self.backing.has(index)
 
     def load(self, index: int, device: torch.device | None = None) -> dict:
         if index in self.cache:
@@ -157,14 +158,17 @@ class L2PageStore(PageStore):
                 },
                 "seed": rec["seed"],
             }
-        return super().load(index, device)
+        rec = self.backing.load(index, device)
+        self.reads = self.backing.reads
+        return rec
 
     def save(self, index: int, record: dict) -> None:
         if index not in self.cache and len(self.cache) >= self.l2_capacity:
             old_idx = next(iter(self.cache))
             old_rec = self.cache.pop(old_idx)
             if old_idx in self.dirty:
-                super().save(old_idx, old_rec)
+                self.backing.save(old_idx, old_rec)
+                self.writes = self.backing.writes
                 self.dirty.discard(old_idx)
         self.cache[index] = record
         self.cache[index] = self.cache.pop(index)
@@ -173,12 +177,14 @@ class L2PageStore(PageStore):
     def flush(self) -> None:
         for idx in list(self.dirty):
             if idx in self.cache:
-                super().save(idx, self.cache[idx])
+                self.backing.save(idx, self.cache[idx])
         self.dirty.clear()
+        self.backing.flush()
+        self.writes = self.backing.writes
 
 
 class PackedSlabStore(PageStore):
-    """Contiguous sequential binary slab store (`tiles.slab` + `tiles.idx.json`) for high-throughput NVMe reads."""
+    """Slot-reusing contiguous binary slab store (`tiles.slab` + `tiles.idx.json`) for sequential NVMe reads."""
 
     def __init__(self, root: Path) -> None:
         super().__init__(root)
@@ -194,7 +200,8 @@ class PackedSlabStore(PageStore):
         if key not in self.index:
             return super().load(index, device)
         self.reads += 1
-        offset, length = self.index[key]
+        entry = self.index[key]
+        offset, length = entry[0], entry[1]
         with open(self.slab_path, "rb") as fh:
             fh.seek(offset)
             buf = io.BytesIO(fh.read(length))
@@ -206,10 +213,44 @@ class PackedSlabStore(PageStore):
         buf = io.BytesIO()
         torch.save(record, buf)
         raw = buf.getvalue()
+        key = str(index)
+        if key in self.index and self.slab_path.exists():
+            entry = self.index[key]
+            offset, cap = entry[0], (entry[2] if len(entry) > 2 else entry[1])
+            if len(raw) <= cap:
+                with open(self.slab_path, "r+b") as fh:
+                    fh.seek(offset)
+                    fh.write(raw)
+                self.index[key] = [offset, len(raw), cap]
+                return
+        cap = ((len(raw) + (len(raw) >> 3) + 4095) // 4096) * 4096
         with open(self.slab_path, "ab") as fh:
             offset = fh.tell()
             fh.write(raw)
-        self.index[str(index)] = [offset, len(raw)]
+            if cap > len(raw):
+                fh.write(b"\x00" * (cap - len(raw)))
+        self.index[key] = [offset, len(raw), cap]
+
+    def compact(self) -> None:
+        """Defragment `tiles.slab` in-place so dead superseded slots are reclaimed."""
+        if not self.index or not self.slab_path.exists():
+            return
+        tmp = self.root / "tiles.slab.tmp"
+        new_idx: dict[str, list[int]] = {}
+        with open(self.slab_path, "rb") as src, open(tmp, "wb") as dst:
+            for key in sorted(self.index, key=int):
+                off, length = self.index[key][0], self.index[key][1]
+                src.seek(off)
+                raw = src.read(length)
+                cap = ((length + (length >> 3) + 4095) // 4096) * 4096
+                n_off = dst.tell()
+                dst.write(raw)
+                if cap > length:
+                    dst.write(b"\x00" * (cap - length))
+                new_idx[key] = [n_off, length, cap]
+        tmp.replace(self.slab_path)
+        self.index = new_idx
+        self.flush()
 
     def flush(self) -> None:
         if self.index:
