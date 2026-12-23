@@ -625,3 +625,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Greedy Inference (`120 bytes`, prompt `'Once upon a time'`):**
   - Verbatim sample: `'                                                                                                                        '` *(120 spaces — expected early unigram mode at 100 steps from scratch on Python/Markdown; confirms zero NaN/`\x00` collapse after `sqrt(v)` INT8 Adam + linear-attention QK-norm fix).*
 - **Verdict:** **PASS (numerical stability & 100% L2 cache hit rate verified on 2-core CPU laptop).** Proceeding to Arm V4-A (`--resume`, +300 steps) to cross into readable syntax.
+
+---
+
+## `tiles-v4-local-cpu-s7-v2` Arm V4-A (Continual `--resume` +300 Steps, 31.56M — **`5.2773 bpb`**) & Arm V4-C Sticky Decode Benchmark
+- **Date:** 2026-12-23
+- **Config (Arm V4-A):** Resumed from `7.3483 bpb` (`--auto-hw`: `device=cpu, batch=4, resident=16, l2_tiles=32`, `n_tiles=32`, `pre_norm=True`, `product_key_routing=True`, `hybrid_linear_ratio=3`, `sliding_window=128`, `quantized_adam=True`, `packed_slab=True`, WSD `(20/220/60)`, `replay_capacity=32`, `lr=5e-4`, `steps=300`, `local-code-v1/train.txt`)
+- **Result (Arm V4-A):** Exit `0` in `1h5m42s` (`12.599 s/step`), `pages_read=32` (1 load per tile on resume, 100% L2 RAM hits thereafter), `pages_written=96`, `dev_bpb`: `7.3483` → `6.3336` (step 100) → `5.5490` (step 200) → **`5.2773`** (step 300, `-2.0710 bpb`).
+- **Greedy Inference (`120 bytes`, prompt `'Once upon a time'`):**
+  - Verbatim sample: `'                                                                                                                        '` *(still in unigram space mode at `5.2773 bpb`; launching Phase 2 `+300` steps at `lr=8e-4` to cross `<5.0 bpb`).*
+- **Arm V4-C Sticky Decode Span Benchmark (`resident=8, l2_tiles=0`, `64 bytes`, `temp=0.8, top_p=0.9`, prompt `'def forward(self, '`):**
+  - `sticky_decode_span=0`: `3.46s` (**`18.48 tok/s`**), `pages_read=9`, sample: `'\n pict-\n\n .tmc"udl 1 :t(rn  o1a1si| w nenerrn --apo   sen thmcea'`
+  - `sticky_decode_span=16`: `1.82s` (**`35.17 tok/s`** — **`1.90×` CPU decode speedup**), `pages_read=9`, sample: `'\n pict-\n\n .tmc"udl 1 :t(sn  o1a1si| w nenerrn --nps   san thmcea'`
+- **Verdict:** **Arm V4-C PASS (`1.90×` decode speedup to `35.17 tok/s` on 2-core CPU with near-identical output); Arm V4-A IN PROGRESS (`-2.07 bpb` clean descent, continuing Phase 2 to break `<5.0 bpb`).**
