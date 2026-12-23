@@ -18,9 +18,21 @@ def _quantize_int8(t: torch.Tensor) -> tuple[torch.Tensor, float]:
     return torch.clamp(torch.round(t / scale), -127, 127).to(torch.int8), scale
 
 
+def _quantize_v_int8(v: torch.Tensor) -> tuple[torch.Tensor, float]:
+    """Unsigned-range INT8 quantization of sqrt(v) to preserve dynamic range and guarantee v >= 0."""
+    s = v.clamp(min=0.0).sqrt()
+    scale = float(s.max().item()) / 127.0
+    if scale == 0.0:
+        return torch.zeros(v.shape, dtype=torch.int8, device=v.device), 0.0
+    return torch.clamp(torch.round(s / scale), 0, 127).to(torch.int8), -scale  # negative scale tags sqrt-v encoding
+
+
 def _dequantize_int8(q: torch.Tensor, scale: float, dtype: torch.dtype) -> torch.Tensor:
     if scale == 0.0:
         return torch.zeros(q.shape, dtype=dtype, device=q.device)
+    if scale < 0.0:
+        s = q.to(dtype) * (-scale)
+        return s * s
     return q.to(dtype) * scale
 
 
@@ -79,7 +91,7 @@ def adam_step(parameters: list[torch.Tensor], gradients: list[torch.Tensor], sta
         denom = (v.sqrt() / bias2 ** 0.5).add_(eps)
         p.add_(m / denom, alpha=-lr / bias1)
         p.mul_(1 - lr * weight_decay)
-        state[name] = (_quantize_int8(m), _quantize_int8(v)) if quantized else (m, v)
+        state[name] = (_quantize_int8(m), _quantize_v_int8(v)) if quantized else (m, v)
 
 
 def tile_parameters(tile: Tile) -> list[torch.Tensor]:

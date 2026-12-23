@@ -104,9 +104,9 @@ class Tile(nn.Module):
             v_b = v_all[bi].view(width, nh, dh).transpose(0, 1)           # [nh, T, dh]
             pos_b = pos[idx_b]                                            # [n_b]
             if self.use_linear_attn:
-                # O(T * dh^2) causal linear attention (ELU+1 feature map) for hybrid 3:1 long-context efficiency
-                phi_k = F.elu(k_b) + 1.0                                  # [nh, T, dh]
-                phi_q = F.elu(q_b) + 1.0                                  # [nh, n_b, dh]
+                # O(T * dh^2) causal linear attention (QK-norm + ELU+1 feature map) for hybrid 3:1 long-context stability
+                phi_k = F.elu(F.rms_norm(k_b, (dh,))) + 1.0               # [nh, T, dh]
+                phi_q = F.elu(F.rms_norm(q_b, (dh,))) + 1.0               # [nh, n_b, dh]
                 kv_cum = torch.cumsum(phi_k.unsqueeze(-1) * v_b.unsqueeze(-2), dim=1)  # [nh, T, dh, dh]
                 k_cum = torch.cumsum(phi_k, dim=1)                        # [nh, T, dh]
                 kv_sel = kv_cum[:, pos_b]                                 # [nh, n_b, dh, dh]
