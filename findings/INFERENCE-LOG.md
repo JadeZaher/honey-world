@@ -615,3 +615,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `DEDUCTION` Greedy (`21 tok | 0.428s | 49.11 tok/s`): **`'s1 -> s2 -> s2. A: s2'`** | Nucleus (`21 tok | 0.308s | 68.24 tok/s`): **`'s1 -> s2 -> s1. A: s1'`**
   - `ARITHMETIC` Greedy (`32 tok | 0.563s | 56.86 tok/s`): **`'14 + 23 = 43; 43 - 5 = 37. A: 37'`** | Nucleus (`32 tok | 0.489s | 65.49 tok/s`): **`'14 + 23 = 54; 54 - 5 = 30. A: 30'`**
   - `ABSTENTION` Greedy (`7 tok | 0.188s | 37.19 tok/s`): **`'UNKNOWN'`** | Nucleus (`7 tok | 0.129s | 54.43 tok/s`): **`'UNKNOWN'`**
+
+---
+
+## `tiles-v4-local-cpu-s7-v2` (V4 Continual Edge CPU Verification, 31.56M — **`7.3483 bpb`**)
+- **Date:** 2026-12-23
+- **Config:** `--auto-hw` (`device=cpu, batch=4, resident=16, l2_tiles=32`), `n_tiles=32`, `pre_norm=True`, `chunk_size=32`, `max_active_tiles=8`, `delta_rank=16`, `diff_route=True`, `aux_free_balance=True`, `product_key_routing=True`, `pk_dim=64`, `hybrid_linear_ratio=3`, `sliding_window=128`, `quantized_adam=True`, `packed_slab=True`, WSD `(15/65/20)`, `replay_capacity=32`, `lr=3e-4`, `steps=100`, `local-code-v1/train.txt`
+- **Result:** Exit `0` in `24m17s` (`12.314 s/step`), Linux `bounded.py` cap `2,048 MiB`, `pages_read=0` (100% L2 RAM hit rate), `pages_written=128`, `dev_bpb`: `7.8405` (step 25) → `7.6570` (step 50) → `7.4633` (step 75) → **`7.3483`** (step 100).
+- **Greedy Inference (`120 bytes`, prompt `'Once upon a time'`):**
+  - Verbatim sample: `'                                                                                                                        '` *(120 spaces — expected early unigram mode at 100 steps from scratch on Python/Markdown; confirms zero NaN/`\x00` collapse after `sqrt(v)` INT8 Adam + linear-attention QK-norm fix).*
+- **Verdict:** **PASS (numerical stability & 100% L2 cache hit rate verified on 2-core CPU laptop).** Proceeding to Arm V4-A (`--resume`, +300 steps) to cross into readable syntax.
