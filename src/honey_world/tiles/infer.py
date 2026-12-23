@@ -186,20 +186,30 @@ def _prefill_waves(model: TiledModel, tokens: torch.Tensor) -> tuple[list[torch.
 
 
 @torch.no_grad()
-def _step_one_wave_cache(model: TiledModel, u_waves: list[torch.Tensor], next_tok: torch.Tensor) -> torch.Tensor:
-    """Append 1 token [1, 1] to `u_waves`, evaluating only the `visits` tiles routed at the new last position."""
+def _step_one_wave_cache(
+    model: TiledModel,
+    u_waves: list[torch.Tensor],
+    next_tok: torch.Tensor,
+    sticky_routes: list[tuple[torch.Tensor, torch.Tensor | None]] | None = None,
+) -> tuple[torch.Tensor, list[tuple[torch.Tensor, torch.Tensor | None]]]:
+    """Append 1 token [1, 1] to `u_waves`, evaluating only the `visits` tiles routed (or sticky-cached) at the last position."""
     u_cur = model.core.emb(next_tok)
     scale = model.cfg.residual_scale
     dev = u_cur.device
     s_one = torch.zeros(1, dtype=torch.long, device=dev)
+    used_routes: list[tuple[torch.Tensor, torch.Tensor | None]] = []
     for w in range(model.cfg.waves):
         u_full = torch.cat([u_waves[w], u_cur], dim=1)
         u_waves[w] = u_full
         length = u_full.size(1)
-        bias = model.pheromone.route_affinity(u_full) if model.pheromone is not None else None
-        rw_all, gw_all = model.core.route_gates(u_full, route_bias=bias, wave=w, cap_active=False)
-        rw_last = rw_all[0, -1]
-        gw_last = gw_all[0, -1] if gw_all is not None else None
+        if sticky_routes is not None and w < len(sticky_routes):
+            rw_last, gw_last = sticky_routes[w]
+        else:
+            bias = model.pheromone.route_affinity(u_full) if model.pheromone is not None else None
+            rw_all, gw_all = model.core.route_gates(u_full, route_bias=bias, wave=w, cap_active=False)
+            rw_last = rw_all[0, -1]
+            gw_last = gw_all[0, -1] if gw_all is not None else None
+        used_routes.append((rw_last, gw_last))
         flat = u_full.reshape(length, u_full.size(-1))
         x_last = u_cur.reshape(1, -1)
         p_one = torch.tensor([length - 1], dtype=torch.long, device=dev)
@@ -214,7 +224,7 @@ def _step_one_wave_cache(model: TiledModel, u_waves: list[torch.Tensor], next_to
                                            pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem)
             delta_last = delta_last + (out * gw_last[slot] if gw_last is not None else out)
         u_cur = u_cur + scale * delta_last.unsqueeze(0)
-    return model.core.logits(u_cur).squeeze(1)
+    return model.core.logits(u_cur).squeeze(1), used_routes
 
 
 @torch.no_grad()
@@ -230,6 +240,7 @@ def generate_fast(
     stop_on_newline: bool = False,
     reset_memory: bool = True,
     live_memory: bool = True,
+    sticky_decode_span: int = 0,
 ) -> list[int]:
     """Incremental wave-cached generation (routes 1 token/step; non-overlapping fast-weight commits across windows)."""
     if max_new <= 0:
@@ -252,6 +263,8 @@ def generate_fast(
     u_waves, logits = _prefill_waves(model, active)
     gen = torch.Generator(device=dev).manual_seed(seed)
     emitted: list[int] = []
+    sticky_routes: list[tuple[torch.Tensor, torch.Tensor | None]] | None = None
+    sticky_rem = 0
     for i in range(max_new):
         if temperature <= 0.0:
             nxt = int(logits[0].argmax().item())
@@ -277,8 +290,16 @@ def generate_fast(
                 committed_idx = win_end
             tail = torch.tensor([seq[-stride:]], dtype=torch.long, device=dev)
             u_waves, logits = _prefill_waves(model, tail)
+            sticky_routes, sticky_rem = None, 0
         else:
-            logits = _step_one_wave_cache(model, u_waves, torch.tensor([[nxt]], dtype=torch.long, device=dev))
+            use_sticky = sticky_routes if (sticky_decode_span > 0 and sticky_rem > 0 and nxt != 10) else None
+            logits, used_routes = _step_one_wave_cache(model, u_waves, torch.tensor([[nxt]], dtype=torch.long, device=dev), sticky_routes=use_sticky)
+            if sticky_decode_span > 0:
+                if use_sticky is None:
+                    sticky_routes = used_routes
+                    sticky_rem = sticky_decode_span - 1
+                else:
+                    sticky_rem -= 1
     return emitted
 
 

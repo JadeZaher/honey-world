@@ -32,12 +32,16 @@ class TilesConfig:
     diff_route: bool = False
     aux_free_balance: bool = False
     bias_lr: float = 1e-3
+    product_key_routing: bool = False
+    pk_dim: int = 64
+    sliding_window: int = 0
+    hybrid_linear_ratio: int = 0
 
 
 class Tile(nn.Module):
-    """Self-contained block: multi-head (optional ALiBi) attention over context rows, then a gated FFN."""
+    """Self-contained block: multi-head (optional ALiBi/sliding-window/linear) attention over context rows, then a gated FFN."""
 
-    def __init__(self, cfg: TilesConfig, seed: int) -> None:
+    def __init__(self, cfg: TilesConfig, seed: int, tile_index: int = 0) -> None:
         super().__init__()
         d = cfg.d_model
         if d % cfg.n_heads != 0:
@@ -45,9 +49,12 @@ class Tile(nn.Module):
         if cfg.n_tiles % cfg.waves != 0:
             raise ValueError(f"n_tiles ({cfg.n_tiles}) must be divisible by waves ({cfg.waves})")
         self.seed = seed
+        self.tile_index = tile_index
         self.n_heads = cfg.n_heads
         self.alibi = cfg.alibi
         self.pre_norm = cfg.pre_norm
+        self.sliding_window = cfg.sliding_window
+        self.use_linear_attn = cfg.hybrid_linear_ratio > 0 and (tile_index % (cfg.hybrid_linear_ratio + 1)) != cfg.hybrid_linear_ratio
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
         self.norm = nn.RMSNorm(d)
         self.w_gate, self.w_up = (nn.Linear(d, d * cfg.ffn_mult, bias=False) for _ in range(2))
@@ -95,20 +102,36 @@ class Tile(nn.Module):
             q_b = q_x[idx_b].view(nb, nh, dh).transpose(0, 1)             # [nh, n_b, dh]
             k_b = k_all[bi].view(width, nh, dh).transpose(0, 1)           # [nh, T, dh]
             v_b = v_all[bi].view(width, nh, dh).transpose(0, 1)           # [nh, T, dh]
-            scores = torch.bmm(q_b, k_b.transpose(1, 2)) * (dh ** -0.5)   # [nh, n_b, T]
-            pos_b = pos[idx_b].unsqueeze(1)                               # [n_b, 1]
-            if slopes is not None:
-                scores = scores - slopes * (pos_b - t_idx).clamp(min=0).unsqueeze(0)
-            scores = scores.masked_fill((t_idx > pos_b).unsqueeze(0), float("-inf"))
-            if k_p_all is not None and v_p_all is not None:
-                kp_raw = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
-                vp_raw = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
-                k_p = kp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
-                v_p = vp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
-                p_score = torch.bmm(q_b, k_p.transpose(1, 2)) * (dh ** -0.5)  # [nh, n_b, 1]
-                scores = torch.cat([p_score, scores], dim=-1)             # [nh, n_b, T+1]
-                v_b = torch.cat([v_p, v_b], dim=1)                        # [nh, T+1, dh]
-            out_b = torch.bmm(scores.softmax(dim=-1), v_b).transpose(0, 1).reshape(nb, d)
+            pos_b = pos[idx_b]                                            # [n_b]
+            if self.use_linear_attn:
+                # O(T * dh^2) causal linear attention (ELU+1 feature map) for hybrid 3:1 long-context efficiency
+                phi_k = F.elu(k_b) + 1.0                                  # [nh, T, dh]
+                phi_q = F.elu(q_b) + 1.0                                  # [nh, n_b, dh]
+                kv_cum = torch.cumsum(phi_k.unsqueeze(-1) * v_b.unsqueeze(-2), dim=1)  # [nh, T, dh, dh]
+                k_cum = torch.cumsum(phi_k, dim=1)                        # [nh, T, dh]
+                kv_sel = kv_cum[:, pos_b]                                 # [nh, n_b, dh, dh]
+                k_sel = k_cum[:, pos_b]                                   # [nh, n_b, dh]
+                num = torch.einsum("hnd,hnde->hne", phi_q, kv_sel)
+                den = torch.einsum("hnd,hnd->hn", phi_q, k_sel).unsqueeze(-1).clamp(min=1e-6)
+                out_b = (num / den).transpose(0, 1).reshape(nb, d)
+            else:
+                scores = torch.bmm(q_b, k_b.transpose(1, 2)) * (dh ** -0.5)   # [nh, n_b, T]
+                pos_col = pos_b.unsqueeze(1)                                  # [n_b, 1]
+                if slopes is not None:
+                    scores = scores - slopes * (pos_col - t_idx).clamp(min=0).unsqueeze(0)
+                mask_causal = t_idx > pos_col
+                if self.sliding_window > 0:
+                    mask_causal = mask_causal | ((pos_col - t_idx) >= self.sliding_window)
+                scores = scores.masked_fill(mask_causal.unsqueeze(0), float("-inf"))
+                if k_p_all is not None and v_p_all is not None:
+                    kp_raw = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
+                    vp_raw = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
+                    k_p = kp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
+                    v_p = vp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
+                    p_score = torch.bmm(q_b, k_p.transpose(1, 2)) * (dh ** -0.5)  # [nh, n_b, 1]
+                    scores = torch.cat([p_score, scores], dim=-1)             # [nh, n_b, T+1]
+                    v_b = torch.cat([v_p, v_b], dim=1)                        # [nh, T+1, dh]
+                out_b = torch.bmm(scores.softmax(dim=-1), v_b).transpose(0, 1).reshape(nb, d)
             chunks.append(out_b)
             order.append(idx_b)
         attended = torch.empty_like(x)
@@ -143,6 +166,18 @@ class Core(nn.Module):
         self.norm = nn.RMSNorm(cfg.d_model)
         nn.init.normal_(self.emb.weight, std=0.02)
         nn.init.normal_(self.router.weight, std=0.02)
+        if cfg.product_key_routing:
+            import math
+            self.pk_side = int(math.ceil(math.sqrt(cfg.n_tiles)))
+            self.pk_q1 = nn.Linear(cfg.d_model, cfg.pk_dim, bias=False)
+            self.pk_q2 = nn.Linear(cfg.d_model, cfg.pk_dim, bias=False)
+            self.pk_k1 = nn.Linear(cfg.pk_dim, self.pk_side, bias=False)
+            self.pk_k2 = nn.Linear(cfg.pk_dim, self.pk_side, bias=False)
+            for layer in (self.pk_q1, self.pk_q2, self.pk_k1, self.pk_k2):
+                nn.init.normal_(layer.weight, std=0.02)
+        else:
+            self.pk_side = 0
+            self.pk_q1 = self.pk_q2 = self.pk_k1 = self.pk_k2 = None
         if cfg.aux_free_balance:
             self.register_buffer("router_bias", torch.zeros(cfg.n_tiles))
         else:
@@ -171,12 +206,21 @@ class Core(nn.Module):
         else:
             self.w_pq = self.w_pk = self.w_pv = self.w_po = self.w_beta = None
 
+    def raw_router_logits(self, r_in: torch.Tensor) -> torch.Tensor:
+        """Compute full [B, T, n_tiles] routing scores via flat linear or O(sqrt(N)) Product-Key sub-keys."""
+        if self.cfg.product_key_routing and self.pk_q1 is not None:
+            s1 = self.pk_k1(self.pk_q1(r_in))  # [..., pk_side]
+            s2 = self.pk_k2(self.pk_q2(r_in))  # [..., pk_side]
+            grid = (s1.unsqueeze(-1) + s2.unsqueeze(-2)).reshape(*r_in.shape[:-1], self.pk_side * self.pk_side)
+            return grid[..., : self.cfg.n_tiles]
+        return self.router(r_in)
+
     def route_logits(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
         """Causal router logits [B, T, bank] within disjoint `wave` bank (chunk-pooled from chunk c-1 when chunk_size > 0)."""
         bank = self.cfg.n_tiles // self.cfg.waves
         start, end = wave * bank, (wave + 1) * bank
         r_in = F.rms_norm(ctx, (ctx.size(-1),)) if self.cfg.pre_norm else ctx
-        logits = self.router(r_in)[..., start:end]
+        logits = self.raw_router_logits(r_in)[..., start:end]
         if route_bias is not None:
             logits = logits + route_bias[..., start:end]
         if self.cfg.chunk_size > 0:

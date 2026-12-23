@@ -11,8 +11,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from ..hardware import detect_hardware
 from ..text_data import ByteCorpus, decode
 from . import step as S
+from .continual import ContinualConfig, MicroReplayBuffer, wsd_lr
 from .delta_pheromone import DeltaPheromoneConfig
 from .model import TilesConfig
 from .pheromone import PheromoneConfig
@@ -70,23 +72,31 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
           root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
           sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0,
-          resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0) -> dict:
+          resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
+          packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
+    c_cfg = continual_cfg or ContinualConfig()
     if resume and (root / "core.pt").exists():
-        model = S.load(root, capacity=resident, l2_tiles=l2_tiles)
+        model = S.load(root, capacity=resident, l2_tiles=l2_tiles, packed_slab=packed_slab)
         model.lr = lr
         model.jepa_weight = jepa_weight
         model.detach_write = detach_write
         model.delta_contrastive = delta_contrastive
+        model.quantized_adam = quantized_adam
+        model.core_lr_scale = c_cfg.core_lr_scale
         for name in list(model.core_adam.get("names", [])):
             if name in model.core_adam:
                 m_t, v_t = model.core_adam[name]
-                model.core_adam[name] = (m_t.to(device), v_t.to(device))
+                model.core_adam[name] = (
+                    (m_t[0].to(device), m_t[1]) if isinstance(m_t, tuple) else m_t.to(device),
+                    (v_t[0].to(device), v_t[1]) if isinstance(v_t, tuple) else v_t.to(device),
+                )
     else:
         model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
                         pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles,
-                        delta_cfg=delta_cfg, delta_contrastive=delta_contrastive)
+                        delta_cfg=delta_cfg, delta_contrastive=delta_contrastive, packed_slab=packed_slab,
+                        quantized_adam=quantized_adam, core_lr_scale=c_cfg.core_lr_scale)
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -95,29 +105,39 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         model.delta_pheromone.to(device)
     corpus = ByteCorpus.from_path(corpus_path, WINDOW, 0.02)
     rng = np.random.default_rng(seed)
+    replay = MicroReplayBuffer(c_cfg.replay_capacity, seed=seed) if c_cfg.replay_capacity > 0 else None
     stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
     offsets = np.arange(batch, dtype=np.int64) * stride
     curve, started = [], time.monotonic()
-    step_seconds = []
+    step_seconds, skipped_steps = [], 0
     for index in range(1, steps + 1):
         tick = time.monotonic()
+        model.lr = wsd_lr(lr, index, c_cfg)
         if sequential:
             rows = [corpus.data[o : o + WINDOW] for o in offsets]
             batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
             offsets = (offsets + WINDOW) % (corpus.dev_start - WINDOW)
         else:
             batch_tokens = torch.from_numpy(np.asarray(corpus.sample_batch(rng, batch))).to(device)
-        model.step(batch_tokens)
+        if replay is not None:
+            batch_tokens = replay.mix(batch_tokens, c_cfg.replay_ratio)
+        metrics = model.step(batch_tokens, surprise_threshold_bpb=c_cfg.surprise_threshold_bpb)
+        if metrics.get("skipped"):
+            skipped_steps += 1
+        elif replay is not None:
+            replay.add(batch_tokens)
         step_seconds.append(time.monotonic() - tick)
         if index % eval_every == 0 or index == steps:
             model.save(root)  # periodic checkpoint, so a wall-limited run keeps its state
             curve.append({"step": index, "dev_bpb": round(dev_bits(model, corpus, device), 4), "seconds": round(time.monotonic() - started, 1),
-                        "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2)})
-            print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} elapsed={curve[-1]['seconds']}s", flush=True)
+                        "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2), "lr": round(model.lr, 7),
+                        "skipped_steps": skipped_steps})
+            print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} lr={model.lr:.2e} skipped={skipped_steps} elapsed={curve[-1]['seconds']}s", flush=True)
     model.save(root)
     return {"curve": curve, "parameters": parameters(cfg), "peak_resident_tiles": model.cache.peak_resident,
             "resident_bytes_before_save": model.cache.resident_bytes(), "pages_read": model.cache.store.reads if model.cache.store else 0,
             "pages_written": model.cache.store.writes if model.cache.store else 0,
+            "skipped_steps": skipped_steps,
             "mean_step_seconds": round(float(np.mean(step_seconds)), 3),
             "sample": decode(S.greedy(model, list(b"Once upon a time"), sample_bytes)) if sample_bytes > 0 else None}
 
@@ -134,7 +154,8 @@ def main() -> None:
     p.add_argument("--visits", type=int, default=4)
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--seed", type=int, default=7)
-    p.add_argument("--device", default="cuda")
+    p.add_argument("--device", default="auto", help="Compute device: auto, cuda, mps, or cpu.")
+    p.add_argument("--auto-hw", action="store_true", help="Auto-scale batch, resident, and l2-tiles to local RAM/VRAM.")
     p.add_argument("--eval-every", type=int, default=250)
     p.add_argument("--sample-bytes", type=int, default=160)  # 0 skips the sample; each generated byte pages every tile
     p.add_argument("--pheromone", action="store_true", help="Enable ant-colony stigmergic pheromone context.")
@@ -166,7 +187,27 @@ def main() -> None:
     p.add_argument("--delta-householder", action="store_true", help="Enable sequential contractive Householder fast-weight updates.")
     p.add_argument("--surprise-momentum", type=float, default=0.0, help="Titans causal exponential momentum on token surprise before top-k.")
     p.add_argument("--reset-on-doc-end", action="store_true", help="Reset stream fast-weight matrix S[b] across DOC_END (0x03) boundaries.")
+    p.add_argument("--product-key-routing", action="store_true", help="Use O(sqrt(N)) Product-Key routing for large tile pools.")
+    p.add_argument("--pk-dim", type=int, default=64, help="Sub-key projection dimension for Product-Key routing.")
+    p.add_argument("--sliding-window", type=int, default=0, help="Sliding-window attention span (0=full causal).")
+    p.add_argument("--hybrid-linear-ratio", type=int, default=0, help="Hybrid N:1 linear-to-full attention ratio (e.g., 3 for 3:1).")
+    p.add_argument("--quantized-adam", action="store_true", help="Quantize per-tile Adam moments to INT8 (~4x smaller optimizer state).")
+    p.add_argument("--packed-slab", action="store_true", help="Use contiguous PackedSlabStore (tiles.slab) for sequential NVMe I/O.")
+    p.add_argument("--wsd-warmup", type=int, default=0, help="WSD continual LR warmup steps.")
+    p.add_argument("--wsd-stable", type=int, default=0, help="WSD continual LR stable steps.")
+    p.add_argument("--wsd-decay", type=int, default=0, help="WSD continual LR cosine-decay steps.")
+    p.add_argument("--surprise-threshold", type=float, default=0.0, help="Skip backward/paging when forward bpb < threshold.")
+    p.add_argument("--replay-capacity", type=int, default=0, help="Micro-replay reservoir size (windows) for continual pretraining.")
+    p.add_argument("--replay-ratio", type=float, default=0.25, help="Fraction of batch replaced by micro-replay windows.")
+    p.add_argument("--core-lr-scale", type=float, default=1.0, help="LR multiplier for Core trunk (0.0 freezes core, 0.01 slow-clocks).")
     args = p.parse_args()
+    hw = detect_hardware(preferred_device=args.device, n_tiles=args.tiles)
+    resolved_device = hw.device
+    if args.auto_hw:
+        args.batch = hw.recommended_batch
+        args.resident = hw.recommended_resident
+        args.l2_tiles = hw.recommended_l2_tiles
+        print(f"[auto-hw] device={resolved_device} batch={args.batch} resident={args.resident} l2_tiles={args.l2_tiles}", flush=True)
     res_scale = args.residual_scale if args.residual_scale is not None else (1.0 / max(args.waves, 1))
     use_pre_norm = args.pre_norm or (args.waves > 1)
     bank = args.tiles // args.waves
@@ -175,6 +216,8 @@ def main() -> None:
         waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write,
         chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles, delta_rank=args.delta_rank,
         diff_route=args.diff_route, aux_free_balance=args.aux_free_balance, bias_lr=args.bias_lr,
+        product_key_routing=args.product_key_routing, pk_dim=args.pk_dim,
+        sliding_window=args.sliding_window, hybrid_linear_ratio=args.hybrid_linear_ratio,
     )
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     d_cfg = (DeltaPheromoneConfig(
@@ -183,16 +226,23 @@ def main() -> None:
         householder=args.delta_householder, surprise_momentum=args.surprise_momentum,
         reset_on_doc_end=args.reset_on_doc_end,
     ) if args.delta_rank > 0 else None)
+    c_cfg = ContinualConfig(
+        wsd_warmup=args.wsd_warmup, wsd_stable=args.wsd_stable, wsd_decay=args.wsd_decay,
+        surprise_threshold_bpb=args.surprise_threshold, replay_capacity=args.replay_capacity,
+        replay_ratio=args.replay_ratio, core_lr_scale=args.core_lr_scale,
+    )
     root = Path("work/runs") / args.out
-    report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(args.device), root / "pages", args.eval_every,
+    report = train(cfg, args.corpus, args.steps, args.batch, args.resident, args.lr, args.seed, torch.device(resolved_device), root / "pages", args.eval_every,
                    args.sample_bytes, pheromone_cfg=p_cfg, sequential=args.sequential, jepa_weight=args.jepa_weight,
                    detach_write=args.detach_write, l2_tiles=args.l2_tiles, resume=args.resume, delta_cfg=d_cfg,
-                   delta_contrastive=args.delta_contrastive)
+                   delta_contrastive=args.delta_contrastive, packed_slab=args.packed_slab,
+                   quantized_adam=args.quantized_adam, continual_cfg=c_cfg)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
-                                                  "device": args.device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
+                                                  "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
                                                   "pheromone": vars(p_cfg) if p_cfg else None,
-                                                  "delta_pheromone": vars(d_cfg) if d_cfg else None, **report}, indent=2), encoding="utf-8")
+                                                  "delta_pheromone": vars(d_cfg) if d_cfg else None,
+                                                  "continual": vars(c_cfg), **report}, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

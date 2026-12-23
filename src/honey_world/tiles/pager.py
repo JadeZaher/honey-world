@@ -1,11 +1,39 @@
-"""Paged optimizer state: per-tile Adam on disk, an LRU resident cache of bounded size, and manual AdamW."""
+"""Paged optimizer state: per-tile Adam on disk, 8-bit quantized moments, packed slabs, and LRU resident cache."""
 from __future__ import annotations
 
+import io
+import json
 from pathlib import Path
 
 import torch
 
 from .model import Tile, TilesConfig
+
+
+def _quantize_int8(t: torch.Tensor) -> tuple[torch.Tensor, float]:
+    """Symmetric per-tensor INT8 absmax quantization (~4x memory reduction for optimizer moments)."""
+    scale = float(t.abs().max().item()) / 127.0
+    if scale == 0.0:
+        return torch.zeros(t.shape, dtype=torch.int8, device=t.device), 0.0
+    return torch.clamp(torch.round(t / scale), -127, 127).to(torch.int8), scale
+
+
+def _dequantize_int8(q: torch.Tensor, scale: float, dtype: torch.dtype) -> torch.Tensor:
+    if scale == 0.0:
+        return torch.zeros(q.shape, dtype=dtype, device=q.device)
+    return q.to(dtype) * scale
+
+
+def _unpack_moment(entry: tuple, dtype: torch.dtype) -> torch.Tensor:
+    if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[1], float):
+        return _dequantize_int8(entry[0], entry[1], dtype)
+    return entry
+
+
+def _move_moment(entry: torch.Tensor | tuple, device: torch.device | str) -> torch.Tensor | tuple:
+    if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[1], float):
+        return (entry[0].to(device), entry[1])
+    return entry.to(device)
 
 
 def state_names(state: dict) -> list[str]:
@@ -19,27 +47,39 @@ def cpu_state(weights: dict) -> dict:
 
 
 def cpu_adam(state: dict) -> dict:
-    """Adam state moved to the CPU for writing."""
-    return {**state, **{name: (m.detach().cpu(), v.detach().cpu()) for name in state_names(state) for m, v in [state[name]]}}
+    """Adam state moved to the CPU for writing (supports FP32 and INT8 quantized moments)."""
+    return {
+        **state,
+        **{
+            name: (_move_moment(m, "cpu"), _move_moment(v, "cpu"))
+            for name in state_names(state)
+            for m, v in [state[name]]
+        },
+    }
 
 
 @torch.no_grad()
 def adam_step(parameters: list[torch.Tensor], gradients: list[torch.Tensor], state: dict, lr: float, weight_decay: float,
-              betas: tuple[float, float] = (0.9, 0.999), eps: float = 1e-8) -> None:
-    """One AdamW step in place, in torch.optim.AdamW's exact form; `state[name] = (m, v)`."""
+              betas: tuple[float, float] = (0.9, 0.999), eps: float = 1e-8, quantized: bool = False) -> None:
+    """One AdamW step in place, in torch.optim.AdamW's exact form; supports optional INT8 moment quantization."""
     beta1, beta2 = betas
     state["step"] += 1
     step = state["step"]
     bias1, bias2 = 1 - beta1 ** step, 1 - beta2 ** step
     for name, p, g in zip(state["names"], parameters, gradients):
         if name not in state:
-            state[name] = (torch.zeros_like(p), torch.zeros_like(p))
-        m, v = state[name]
+            m = torch.zeros_like(p)
+            v = torch.zeros_like(p)
+        else:
+            m_raw, v_raw = state[name]
+            m = _unpack_moment(m_raw, p.dtype)
+            v = _unpack_moment(v_raw, p.dtype)
         m.mul_(beta1).add_(g, alpha=1 - beta1)
         v.mul_(beta2).addcmul_(g, g, value=1 - beta2)
         denom = (v.sqrt() / bias2 ** 0.5).add_(eps)
         p.add_(m / denom, alpha=-lr / bias1)
         p.mul_(1 - lr * weight_decay)
+        state[name] = (_quantize_int8(m), _quantize_int8(v)) if quantized else (m, v)
 
 
 def tile_parameters(tile: Tile) -> list[torch.Tensor]:
@@ -92,9 +132,6 @@ class L2PageStore(PageStore):
     def has(self, index: int) -> bool:
         return index in self.cache or self.path(index).exists()
 
-    def has(self, index: int) -> bool:
-        return self.path(index).exists()
-
     def load(self, index: int, device: torch.device | None = None) -> dict:
         if index in self.cache:
             self.l2_hits += 1
@@ -104,7 +141,7 @@ class L2PageStore(PageStore):
                 "weights": {k: v.to(dev) for k, v in rec["weights"].items()},
                 "adam": {
                     **rec["adam"],
-                    **{n: (m.to(dev), v.to(dev)) for n in state_names(rec["adam"]) for m, v in [rec["adam"][n]]},
+                    **{n: (_move_moment(m, dev), _move_moment(v, dev)) for n in state_names(rec["adam"]) for m, v in [rec["adam"][n]]},
                 },
                 "seed": rec["seed"],
             }
@@ -128,6 +165,46 @@ class L2PageStore(PageStore):
         self.dirty.clear()
 
 
+class PackedSlabStore(PageStore):
+    """Contiguous sequential binary slab store (`tiles.slab` + `tiles.idx.json`) for high-throughput NVMe reads."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.slab_path = root / "tiles.slab"
+        self.idx_path = root / "tiles.idx.json"
+        self.index: dict[str, list[int]] = json.loads(self.idx_path.read_text(encoding="utf-8")) if self.idx_path.exists() else {}
+
+    def has(self, index: int) -> bool:
+        return str(index) in self.index or super().has(index)
+
+    def load(self, index: int, device: torch.device | None = None) -> dict:
+        key = str(index)
+        if key not in self.index:
+            return super().load(index, device)
+        self.reads += 1
+        offset, length = self.index[key]
+        with open(self.slab_path, "rb") as fh:
+            fh.seek(offset)
+            buf = io.BytesIO(fh.read(length))
+        return torch.load(buf, map_location=device or "cpu", weights_only=True)
+
+    def save(self, index: int, record: dict) -> None:
+        self.writes += 1
+        self.root.mkdir(parents=True, exist_ok=True)
+        buf = io.BytesIO()
+        torch.save(record, buf)
+        raw = buf.getvalue()
+        with open(self.slab_path, "ab") as fh:
+            offset = fh.tell()
+            fh.write(raw)
+        self.index[str(index)] = [offset, len(raw)]
+
+    def flush(self) -> None:
+        if self.index:
+            self.root.mkdir(parents=True, exist_ok=True)
+            self.idx_path.write_text(json.dumps(self.index), encoding="utf-8")
+
+
 class ResidentCache:
     """Holds at most `capacity` tiles; a page-in evicts the least recently used tile, writing it back if it changed."""
 
@@ -140,8 +217,13 @@ class ResidentCache:
         self.device = torch.device("cpu")
 
     def resident_bytes(self) -> int:
-        """Bytes of tile tensors in memory."""
-        moments = sum(t.numel() * t.element_size() for state in self.adam.values() for name in state_names(state) for t in state[name])
+        """Bytes of tile tensors in memory (handles FP32 and INT8 quantized moments)."""
+        moments = 0
+        for state in self.adam.values():
+            for name in state_names(state):
+                for entry in state[name]:
+                    t = entry[0] if isinstance(entry, tuple) else entry
+                    moments += t.numel() * t.element_size()
         return sum(p.numel() * p.element_size() for tile in self.tiles.values() for p in tile_parameters(tile)) + moments
 
     def get(self, index: int) -> Tile:
@@ -149,7 +231,7 @@ class ResidentCache:
         if index not in self.tiles:
             if len(self.tiles) >= self.capacity:
                 self.evict(next(iter(self.tiles)))  # dict order is least recently used first
-            tile = Tile(self.cfg, seed=1000 + index)
+            tile = Tile(self.cfg, seed=1000 + index, tile_index=index)
             if self.store and self.store.has(index):
                 record = self.store.load(index, self.device)
                 tile.load_state_dict(record["weights"])
@@ -157,7 +239,14 @@ class ResidentCache:
             else:
                 self.adam[index] = fresh_state()
             tile.to(self.device)
-            self.adam[index] = {**self.adam[index], **{name: (m.to(self.device), v.to(self.device)) for name in state_names(self.adam[index]) for m, v in [self.adam[index][name]]}}
+            self.adam[index] = {
+                **self.adam[index],
+                **{
+                    name: (_move_moment(m, self.device), _move_moment(v, self.device))
+                    for name in state_names(self.adam[index])
+                    for m, v in [self.adam[index][name]]
+                },
+            }
             self.tiles[index] = tile
             self.peak_resident = max(self.peak_resident, len(self.tiles))
         self.tiles[index] = self.tiles.pop(index)  # move to most recently used

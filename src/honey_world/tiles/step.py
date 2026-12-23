@@ -20,13 +20,17 @@ class TiledModel:
     def __init__(self, cfg: TilesConfig, core: Core, cache: ResidentCache, lr: float = 1e-3, weight_decay: float = 0.01,
                  router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0,
                  detach_write: bool = False, delta_pheromone: DeltaPheromoneField | None = None,
-                 delta_contrastive: float = 0.0) -> None:
+                 delta_contrastive: float = 0.0, quantized_adam: bool = False, core_lr_scale: float = 1.0) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone, self.delta_pheromone = pheromone, delta_pheromone
         self.delta_contrastive, self.jepa_weight, self.detach_write = delta_contrastive, jepa_weight, detach_write
+        self.quantized_adam = quantized_adam
+        self.core_lr_scale = core_lr_scale
         self.core_adam = fresh_state()
         names = ["emb", "router", "norm"]
+        if cfg.product_key_routing:
+            names += ["pk_q1", "pk_q2", "pk_k1", "pk_k2"]
         if cfg.diff_write:
             names += ["write_proj", "write_gate_w", "write_gate_b"]
         if cfg.delta_rank > 0:
@@ -166,7 +170,7 @@ class TiledModel:
                 if d_gw_flat is not None:
                     g_sc = (scale * g_u[index] * out.detach()).sum(dim=-1, keepdim=True)
                     d_gw_flat.index_add_(0, index, g_sc * (rw == tile).reshape(-1, rw.size(2))[index].to(u_w.dtype))
-                adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay)
+                adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay, quantized=self.quantized_adam)
                 if self.pheromone is not None:
                     staged_deposits.append((tile, out.detach(), s, pos_sal[index], -pos_sal[index]))
                 wave_in_grad.index_add_(0, index, g_x)
@@ -257,7 +261,9 @@ class TiledModel:
                            self.core.w_po.weight, self.core.w_beta.weight, self.core.w_beta.bias]
             core_grads = [*core_grads, g_wpq, dw_grads[0], dw_grads[1], g_wpo, dw_grads[2], dw_grads[3]]
         emb_total = core_grads[0] + torch.zeros_like(self.core.emb.weight).index_add(0, tokens.reshape(-1), g_u - g_top)
-        adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, self.lr, self.weight_decay)
+        core_lr = self.lr * self.core_lr_scale
+        if core_lr > 0.0:
+            adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, core_lr, self.weight_decay, quantized=self.quantized_adam)
         if self.cfg.aux_free_balance and self.core.router_bias is not None and self.cfg.bias_lr > 0.0:
             bank = self.cfg.n_tiles // self.cfg.waves
             target_share = min(self.cfg.visits, bank) / float(bank)
@@ -278,14 +284,19 @@ class TiledModel:
             )
         return write_grad_norm, delta_write_grad_norm, contrastive_val
 
-    def step(self, tokens: torch.Tensor) -> dict:
+    def step(self, tokens: torch.Tensor, surprise_threshold_bpb: float = 0.0) -> dict:
         """One next-byte step on a [B, T] batch across `cfg.waves` disjoint waves; only the cache is resident."""
         if getattr(self, "patcher", None) is not None or getattr(self, "deliberation", None) is not None:
             from .hierarchy import hierarchical_step
             return hierarchical_step(self, tokens)
         ctx = self.core.emb(tokens)
         states, routes_list, gates_list, total_delta, loss, balance_loss, total, jepa_val, pos_sal, wave_counts = self._forward_and_salience(tokens, ctx)
+        bpb = float(loss.detach()) / 0.6931471805599453
+        if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
+            return {"loss": float(loss.detach()), "bpb": bpb, "skipped": True, "visited": 0, "peak_resident": self.cache.peak_resident}
         core_params = [self.core.emb.weight, self.core.router.weight, self.core.norm.weight]
+        if self.cfg.product_key_routing and self.core.pk_q1 is not None:
+            core_params += [self.core.pk_q1.weight, self.core.pk_q2.weight, self.core.pk_k1.weight, self.core.pk_k2.weight]
         g_top, *cg_raw = torch.autograd.grad(total, (total_delta, *core_params), allow_unused=True)
         core_grads = [g if g is not None else torch.zeros_like(p) for g, p in zip(cg_raw, core_params)]
         diff_active = self.cfg.diff_write and self.pheromone is not None and self.core.write_proj is not None

@@ -14,6 +14,8 @@ import sys
 import time
 from pathlib import Path
 
+from .hardware import host_memory_bytes
+
 MIB = 1 << 20
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
@@ -41,10 +43,8 @@ class ExtendedLimits(ctypes.Structure):
 
 
 def available_bytes() -> int:
-    """Physical memory available now."""
-    status = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
-    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
-    return status.available
+    """Physical memory available now (Windows, Linux, or macOS)."""
+    return host_memory_bytes()[1]
 
 
 def free_vram_bytes() -> int | None:
@@ -71,37 +71,58 @@ def admission(cap: int, floor: int, device: str, vram_floor: int) -> str | None:
 
 
 class Job:
-    """A Windows job object that limits commit for every process in it and is killed when the handle closes."""
+    """Cross-platform process memory limiter: Windows Job Object on win32, POSIX RLIMIT_AS on Linux/macOS."""
 
     def __init__(self, limit_bytes: int) -> None:
-        if sys.platform != "win32":
-            raise RuntimeError("bounded runs need Windows job objects")
         self.limit = limit_bytes
-        self.handle = ctypes.windll.kernel32.CreateJobObjectW(None, None)
-        set_ = ctypes.windll.kernel32.SetInformationJobObject
-        info = ExtendedLimits()
-        info.basic.flags = JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        info.job_memory_limit = limit_bytes
-        ok = bool(self.handle) and bool(set_(self.handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info)))
-        if not ok:
-            raise OSError(f"job object refused (handle {self.handle}, error {ctypes.get_last_error()})")
+        self.is_win32 = sys.platform == "win32"
+        self.handle = None
+        self._pid: int | None = None
+        self._peak_rss = 0
+        if self.is_win32:
+            self.handle = ctypes.windll.kernel32.CreateJobObjectW(None, None)
+            set_ = ctypes.windll.kernel32.SetInformationJobObject
+            info = ExtendedLimits()
+            info.basic.flags = JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            info.job_memory_limit = limit_bytes
+            ok = bool(self.handle) and bool(set_(self.handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info)))
+            if not ok:
+                raise OSError(f"job object refused (handle {self.handle}, error {ctypes.get_last_error()})")
 
     def add(self, process: subprocess.Popen) -> None:
-        if not ctypes.windll.kernel32.AssignProcessToJobObject(self.handle, int(process._handle)):
-            raise OSError("could not place the run in the job")
+        self._pid = process.pid
+        if self.is_win32:
+            if not ctypes.windll.kernel32.AssignProcessToJobObject(self.handle, int(process._handle)):
+                raise OSError("could not place the run in the job")
+
+    def sample_posix_peak(self) -> None:
+        if self.is_win32 or self._pid is None:
+            return
+        try:
+            with open(f"/proc/{self._pid}/status", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.startswith("VmHWM:"):
+                        self._peak_rss = max(self._peak_rss, int(line.split()[1]) * 1024)
+                        break
+        except OSError:
+            pass
 
     def peaks(self) -> dict[str, int]:
-        """Largest commit of one process and of the whole job so far, in bytes."""
-        info = ExtendedLimits()
-        ctypes.windll.kernel32.QueryInformationJobObject(self.handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info), None)
-        return {"peak_process": int(info.peak_process_memory), "peak_job": int(info.peak_job_memory)}
+        """Largest commit/RSS of one process and of the whole job so far, in bytes."""
+        if self.is_win32:
+            info = ExtendedLimits()
+            ctypes.windll.kernel32.QueryInformationJobObject(self.handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info), None)
+            return {"peak_process": int(info.peak_process_memory), "peak_job": int(info.peak_job_memory)}
+        self.sample_posix_peak()
+        return {"peak_process": self._peak_rss, "peak_job": self._peak_rss}
 
     def close(self) -> None:
-        ctypes.windll.kernel32.CloseHandle(self.handle)
+        if self.is_win32 and self.handle:
+            ctypes.windll.kernel32.CloseHandle(self.handle)
 
 
 def start_in_job(job: Job, command: list[str], env: dict | None, run_dir: Path) -> tuple[subprocess.Popen, list]:
-    """Opens the two log files, starts the child suspended, places it in the job, then lets it run."""
+    """Opens the two log files, starts the child under the memory cap, then lets it run."""
     logs = []
     try:
         logs = [open(run_dir / name, "w") for name in ("stdout.log", "stderr.log")]
@@ -109,9 +130,21 @@ def start_in_job(job: Job, command: list[str], env: dict | None, run_dir: Path) 
         for log in logs:
             log.close()
         raise
-    process = subprocess.Popen(command, env=env, stdout=logs[0], stderr=logs[1], creationflags=CREATE_SUSPENDED)
-    job.add(process)  # before the child's first instruction, so the cap covers everything it ever does
-    ctypes.windll.ntdll.NtResumeProcess(int(process._handle))
+    if job.is_win32:
+        process = subprocess.Popen(command, env=env, stdout=logs[0], stderr=logs[1], creationflags=CREATE_SUSPENDED)
+        job.add(process)  # before the child's first instruction, so the cap covers everything it ever does
+        ctypes.windll.ntdll.NtResumeProcess(int(process._handle))
+    else:
+        import resource
+
+        def _preexec() -> None:
+            try:
+                resource.setrlimit(resource.RLIMIT_AS, (job.limit, job.limit))
+            except (ValueError, OSError):
+                pass
+
+        process = subprocess.Popen(command, env=env, stdout=logs[0], stderr=logs[1], preexec_fn=_preexec)
+        job.add(process)
     return process, logs
 
 
