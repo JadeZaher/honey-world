@@ -71,9 +71,25 @@ def cpu_adam(state: dict) -> dict:
 
 
 @torch.no_grad()
+def clip_grads(gradients: list[torch.Tensor], max_norm: float) -> list[torch.Tensor]:
+    """Scale `gradients` in-place if their combined L2 norm exceeds `max_norm` (>0)."""
+    if max_norm <= 0.0 or not gradients:
+        return gradients
+    tot_sq = sum(float(g.detach().float().pow(2).sum().item()) for g in gradients)
+    norm = tot_sq ** 0.5
+    if norm > max_norm:
+        scale = max_norm / (norm + 1e-8)
+        for g in gradients:
+            g.mul_(scale)
+    return gradients
+
+
+@torch.no_grad()
 def adam_step(parameters: list[torch.Tensor], gradients: list[torch.Tensor], state: dict, lr: float, weight_decay: float,
-              betas: tuple[float, float] = (0.9, 0.999), eps: float = 1e-8, quantized: bool = False) -> None:
-    """One AdamW step in place, in torch.optim.AdamW's exact form; supports optional INT8 moment quantization."""
+              betas: tuple[float, float] = (0.9, 0.999), eps: float = 1e-8, quantized: bool = False,
+              max_grad_norm: float = 0.0) -> None:
+    """One AdamW step in place, with optional L2 gradient clipping and INT8 sqrt-v moment quantization."""
+    clip_grads(gradients, max_grad_norm)
     beta1, beta2 = betas
     state["step"] += 1
     step = state["step"]

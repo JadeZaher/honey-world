@@ -638,3 +638,19 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `sticky_decode_span=0`: `3.46s` (**`18.48 tok/s`**), `pages_read=9`, sample: `'\n pict-\n\n .tmc"udl 1 :t(rn  o1a1si| w nenerrn --apo   sen thmcea'`
   - `sticky_decode_span=16`: `1.82s` (**`35.17 tok/s`** — **`1.90×` CPU decode speedup**), `pages_read=9`, sample: `'\n pict-\n\n .tmc"udl 1 :t(sn  o1a1si| w nenerrn --nps   san thmcea'`
 - **Verdict:** **Arm V4-C PASS (`1.90×` decode speedup to `35.17 tok/s` on 2-core CPU with near-identical output); Arm V4-A IN PROGRESS (`-2.07 bpb` clean descent, continuing Phase 2 to break `<5.0 bpb`).**
+
+---
+
+## `tiles-v4-local-cpu-s7-v2` Arm V4-A Phase 2 (+300 Steps at `lr=8e-4`, **`4.9624 bpb` Step-200 Crossing → `9.3052 bpb` Uncontractive Spike**)
+- **Date:** 2026-12-23
+- **Config:** Resumed from `5.2773 bpb` (pre-`1d87628` checkpoint: `n_heads=1`, `alibi=False`, `delta_rank=16`, `householder=False`, `sparse_topk=0`, `grad_clip=0.0`, `lr=8e-4`, WSD `(20/220/60)`, `steps=300`, `local-code-v1/train.txt`)
+- **Result:** Exit `0` in `1h12m57s` (`14.055 s/step`), `pages_read=32`, `pages_written=96`, `dev_bpb`: `5.2773` → `5.0844` (step 100) → **`4.9624`** (step 200, crossed `<5.0 bpb` gate!) → **`9.3052`** (step 300 spike).
+- **Post-Spike Dual Inference (`120 bytes`, `sticky_decode_span=16`):**
+  - `'Once upon a time'` Greedy: `'eeeeeeeeeeeeeeeee                                                                                                       '`
+  - `'def forward(self, '` Greedy (`17.0 tok/s`): `'%z( EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE'`
+  - `'def forward(self, '` Nucleus (`25.4 tok/s`): `'%z^zstn'`
+  - `'## 1. Architecture\n'` Greedy (`13.1 tok/s`): `'[120 spaces]'` | Nucleus (`14.3 tok/s`): `'f laltAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAẢÃ̉'`
+- **Diagnosis & V4.2 Safeguards Landed:**
+  1. Running `delta_rank=16` with `householder=False, sparse_topk=0` at `lr=8e-4` without gradient clipping blew up `||S||_2` once `w_po` grew past total step 500, and `train.py` unconditionally overwrote the clean step-200 (`4.9624 bpb`) checkpoint at step 300.
+  2. Landed per-tile & Core L2 gradient clipping (`--grad-clip 1.0`, `pager.py:73-84`), automatic checkpoint spike rollback + `0.5×` LR damping (`[spike-guard]` in `train.py:139-156`), and `--d-model` CLI sizing (`train.py:203`) so CPU runs use `4H-ALiBi` + contractive `--delta-householder --sparse-write-topk 4` + live V4.1 Product-Key VJP.
+- **Verdict:** **CROSSED `<5.0 bpb` (`4.9624`) AT STEP 200, FALSIFIED UNCLIPPED NON-HOUSEHOLDER CONTINUAL STABILITY AT STEP 300.** Proceeding to Arm V4.2-Base (`d_model=128, 2-wave 4H-ALiBi, Householder, grad_clip=1.0`) → Arm V4-E (`python-specialist` pack).

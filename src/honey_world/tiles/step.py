@@ -20,13 +20,15 @@ class TiledModel:
     def __init__(self, cfg: TilesConfig, core: Core, cache: ResidentCache, lr: float = 1e-3, weight_decay: float = 0.01,
                  router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0,
                  detach_write: bool = False, delta_pheromone: DeltaPheromoneField | None = None,
-                 delta_contrastive: float = 0.0, quantized_adam: bool = False, core_lr_scale: float = 1.0) -> None:
+                 delta_contrastive: float = 0.0, quantized_adam: bool = False, core_lr_scale: float = 1.0,
+                 grad_clip: float = 0.0) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone, self.delta_pheromone = pheromone, delta_pheromone
         self.delta_contrastive, self.jepa_weight, self.detach_write = delta_contrastive, jepa_weight, detach_write
         self.quantized_adam = quantized_adam
         self.core_lr_scale = core_lr_scale
+        self.grad_clip = grad_clip
         self.frozen_tiles: set[int] = set()
         self.specialist_step_hook = None
         self.core_adam = fresh_state()
@@ -173,7 +175,8 @@ class TiledModel:
                     g_sc = (scale * g_u[index] * out.detach()).sum(dim=-1, keepdim=True)
                     d_gw_flat.index_add_(0, index, g_sc * (rw == tile).reshape(-1, rw.size(2))[index].to(u_w.dtype))
                 if not is_frozen:
-                    adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay, quantized=self.quantized_adam)
+                    adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay,
+                              quantized=self.quantized_adam, max_grad_norm=self.grad_clip)
                     self.cache.mark_dirty(tile)
                 if self.pheromone is not None:
                     staged_deposits.append((tile, out.detach(), s, pos_sal[index], -pos_sal[index]))
@@ -269,7 +272,8 @@ class TiledModel:
         emb_total = core_grads[0] + torch.zeros_like(self.core.emb.weight).index_add(0, tokens.reshape(-1), g_u - g_top)
         core_lr = self.lr * self.core_lr_scale
         if core_lr > 0.0:
-            adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, core_lr, self.weight_decay, quantized=self.quantized_adam)
+            adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, core_lr, self.weight_decay,
+                      quantized=self.quantized_adam, max_grad_norm=self.grad_clip)
         if self.cfg.aux_free_balance and self.core.router_bias is not None and self.cfg.bias_lr > 0.0:
             bank = self.cfg.n_tiles // self.cfg.waves
             target_share = min(self.cfg.visits, bank) / float(bank)

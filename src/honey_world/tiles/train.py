@@ -77,7 +77,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0,
           resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
           packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None,
-          mount_pack: Path | None = None, freeze_base: bool = True) -> dict:
+          mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -101,6 +101,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                         pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles,
                         delta_cfg=delta_cfg, delta_contrastive=delta_contrastive, packed_slab=packed_slab,
                         quantized_adam=quantized_adam, core_lr_scale=c_cfg.core_lr_scale)
+    model.grad_clip = grad_clip
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -115,10 +116,12 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
     offsets = np.arange(batch, dtype=np.int64) * stride
     curve, started = [], time.monotonic()
-    step_seconds, skipped_steps = [], 0
+    step_seconds, skipped_steps, rollbacks = [], 0, 0
+    best_bpb: float | None = None
+    lr_damp = 1.0
     for index in range(1, steps + 1):
         tick = time.monotonic()
-        model.lr = wsd_lr(lr, index, c_cfg)
+        model.lr = wsd_lr(lr * lr_damp, index, c_cfg)
         if sequential:
             rows = [corpus.data[o : o + WINDOW] for o in offsets]
             batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
@@ -134,23 +137,44 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
             replay.add(batch_tokens)
         step_seconds.append(time.monotonic() - tick)
         if index % eval_every == 0 or index == steps:
-            if mount_pack is not None:
-                save_specialist_pack(model, mount_pack)
-                if not freeze_base:
-                    unmount_specialist_pack(model, save=False)
-                    model.save(root)
-                    mount_specialist_pack(model, mount_pack, freeze_base=False)
+            cur_bpb = dev_bits(model, corpus, device)
+            is_spike = math.isnan(cur_bpb) or (best_bpb is not None and cur_bpb > best_bpb * 1.25)
+            if is_spike and mount_pack is None and (root / "core.pt").exists():
+                rollbacks += 1
+                lr_damp *= 0.5
+                print(f"[spike-guard] step {index}: dev_bpb={cur_bpb:.4f} > 1.25 * best ({best_bpb:.4f}); rolling back & halving lr", flush=True)
+                model = S.load(root, capacity=resident, l2_tiles=l2_tiles, packed_slab=packed_slab)
+                model.grad_clip = grad_clip
+                model.quantized_adam = quantized_adam
+                model.core_lr_scale = c_cfg.core_lr_scale
+                model.core.to(device)
+                model.cache.device = device
+                if model.pheromone is not None:
+                    model.pheromone.to(device)
+                if model.delta_pheromone is not None:
+                    model.delta_pheromone.to(device)
+                cur_bpb = dev_bits(model, corpus, device)
             else:
-                model.save(root)  # periodic checkpoint, so a wall-limited run keeps its state
-            curve.append({"step": index, "dev_bpb": round(dev_bits(model, corpus, device), 4), "seconds": round(time.monotonic() - started, 1),
+                if best_bpb is None or cur_bpb < best_bpb:
+                    best_bpb = cur_bpb
+                if mount_pack is not None:
+                    save_specialist_pack(model, mount_pack)
+                    if not freeze_base:
+                        unmount_specialist_pack(model, save=False)
+                        model.save(root)
+                        mount_specialist_pack(model, mount_pack, freeze_base=False)
+                else:
+                    model.save(root)
+            curve.append({"step": index, "dev_bpb": round(cur_bpb, 4), "seconds": round(time.monotonic() - started, 1),
                         "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2), "lr": round(model.lr, 7),
-                        "skipped_steps": skipped_steps})
-            print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} lr={model.lr:.2e} skipped={skipped_steps} elapsed={curve[-1]['seconds']}s", flush=True)
+                        "skipped_steps": skipped_steps, "rollbacks": rollbacks})
+            print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} lr={model.lr:.2e} skipped={skipped_steps} rb={rollbacks} elapsed={curve[-1]['seconds']}s", flush=True)
     if mount_pack is not None:
         save_specialist_pack(model, mount_pack)
-    else:
+    elif best_bpb is None:
         model.save(root)
-    return {"curve": curve, "parameters": parameters(model.cfg), "peak_resident_tiles": model.cache.peak_resident,
+    return {"curve": curve, "best_dev_bpb": round(best_bpb, 4) if best_bpb is not None else None,
+            "rollbacks": rollbacks, "parameters": parameters(model.cfg), "peak_resident_tiles": model.cache.peak_resident,
             "resident_bytes_before_save": model.cache.resident_bytes(), "pages_read": model.cache.store.reads if model.cache.store else 0,
             "pages_written": model.cache.store.writes if model.cache.store else 0,
             "skipped_steps": skipped_steps,
@@ -166,6 +190,9 @@ def main() -> None:
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--out", default="tiles-smoke")
     p.add_argument("--tiles", type=int, default=5)
+    p.add_argument("--d-model", type=int, default=256, help="Model hidden dimension (e.g. 128 for fast CPU edge, 256 for GPU).")
+    p.add_argument("--ffn-mult", type=int, default=4, help="Tile SwiGLU FFN expansion multiplier.")
+    p.add_argument("--grad-clip", type=float, default=0.0, help="Per-tile and Core L2 gradient clipping norm (0=disabled, 1.0 recommended for continual).")
     p.add_argument("--resident", type=int, default=2)
     p.add_argument("--visits", type=int, default=4)
     p.add_argument("--lr", type=float, default=1e-3)
@@ -230,6 +257,7 @@ def main() -> None:
     use_pre_norm = args.pre_norm or (args.waves > 1)
     bank = args.tiles // args.waves
     cfg = TilesConfig(
+        d_model=args.d_model, ffn_mult=args.ffn_mult,
         n_tiles=args.tiles, visits=min(args.visits, bank), n_heads=args.heads, alibi=args.alibi,
         waves=args.waves, pre_norm=use_pre_norm, residual_scale=res_scale, diff_write=args.diff_write,
         chunk_size=args.chunk_size, max_active_tiles=args.max_active_tiles, delta_rank=args.delta_rank,
@@ -255,7 +283,7 @@ def main() -> None:
                    detach_write=args.detach_write, l2_tiles=args.l2_tiles, resume=args.resume, delta_cfg=d_cfg,
                    delta_contrastive=args.delta_contrastive, packed_slab=args.packed_slab,
                    quantized_adam=args.quantized_adam, continual_cfg=c_cfg,
-                   mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base)
+                   mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base, grad_clip=args.grad_clip)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

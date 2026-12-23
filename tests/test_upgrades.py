@@ -176,6 +176,8 @@ def test_l2_page_store_has_checks_ram_cache(tmp_path: Path) -> None:
 
 
 def test_wsd_and_micro_replay() -> None:
+    from honey_world.tiles.pager import clip_grads
+
     cfg = ContinualConfig(wsd_warmup=2, wsd_stable=3, wsd_decay=5, wsd_min_lr_ratio=0.1)
     assert wsd_lr(1e-3, 1, cfg) == pytest.approx(5e-4)
     assert wsd_lr(1e-3, 3, cfg) == pytest.approx(1e-3)
@@ -184,3 +186,7 @@ def test_wsd_and_micro_replay() -> None:
     buf.add(torch.ones((2, 8), dtype=torch.long))
     mixed = buf.mix(torch.zeros((4, 8), dtype=torch.long), ratio=0.25)
     assert int(mixed[-1].sum().item()) == 8
+    g = [torch.tensor([3.0, 4.0])]
+    clip_grads(g, max_norm=1.0)
+    assert float(g[0].norm().item()) == pytest.approx(1.0, rel=1e-5)
+
