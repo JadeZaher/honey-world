@@ -380,7 +380,8 @@ class UpcycledTiledCoder:
                         self._handles.append(proj.register_forward_hook(_make_qv(key)))
 
     def train_step(self, input_ids: torch.Tensor, lr: float = 5e-4, weight_decay: float = 0.01,
-                   quantized_adam: bool = True, grad_clip: float = 1.0) -> dict:
+                   quantized_adam: bool = True, grad_clip: float = 1.0,
+                   surprise_threshold: float = 0.0) -> dict:
         """One bounded-memory continual step updating ONLY mounted specialist FFN tiles + routers (trunk frozen)."""
         if not self.packs:
             raise RuntimeError("Mount at least one specialist pack before calling train_step().")
@@ -388,6 +389,10 @@ class UpcycledTiledCoder:
         out = self.trunk(input_ids=input_ids)
         logits = out.logits if hasattr(out, "logits") else out
         loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), input_ids[:, 1:].reshape(-1))
+        loss_val = float(loss.detach())
+        peak_res = max(p.cache.peak_resident for p in self.packs)
+        if surprise_threshold > 0.0 and loss_val < surprise_threshold:
+            return {"loss": loss_val, "updated_tiles": 0, "skipped": True, "peak_resident": peak_res}
 
         # Collect active specialist parameters that participated in the forward pass
         active_tiles: list[tuple[MountedFFNPack, int, FFNTile]] = []
@@ -408,6 +413,18 @@ class UpcycledTiledCoder:
                 params.extend([qv_mod.a.weight, qv_mod.b.weight])
 
         grads = torch.autograd.grad(loss, params, allow_unused=True)
+        if grad_clip > 0.0:
+            grad_params: list[torch.Tensor] = []
+            for p, g in zip(params, grads):
+                if g is not None:
+                    p.grad = g
+                    grad_params.append(p)
+            if grad_params:
+                torch.nn.utils.clip_grad_norm_(grad_params, grad_clip)
+            grads = tuple(p.grad if g is not None else None for p, g in zip(params, grads))
+            for p in grad_params:
+                p.grad = None
+
         cur = 0
         updated_tiles = 0
         for pack, tid, tile in active_tiles:
@@ -432,8 +449,7 @@ class UpcycledTiledCoder:
                            gb if gb is not None else torch.zeros_like(qv_mod.b.weight)]
                 adam_step([qv_mod.a.weight, qv_mod.b.weight], g_clean, pack.qv_adam[qv_key], lr, weight_decay,
                           quantized=quantized_adam, max_grad_norm=grad_clip)
-        return {"loss": float(loss.detach()), "updated_tiles": updated_tiles,
-                "peak_resident": max(p.cache.peak_resident for p in self.packs)}
+        return {"loss": loss_val, "updated_tiles": updated_tiles, "skipped": False, "peak_resident": peak_res}
 
     @torch.no_grad()
     def ingest_long_context(
@@ -534,6 +550,8 @@ def run_continual_train(
     auto_spawn: int = 0,
     seed: int = 7,
     log_every: int = 0,
+    surprise_gate: float = 0.0,
+    grad_clip: float = 1.0,
 ) -> dict:
     """Run `steps` of bounded-memory continual specialist training over `token_ids` `[1, N]`."""
     if token_ids.ndim == 1:
@@ -543,6 +561,8 @@ def run_continual_train(
         raise ValueError(f"Training corpus must contain at least 2 tokens (got {n_tok})")
     g = torch.Generator(device="cpu").manual_seed(seed)
     losses: list[float] = []
+    ema_loss: float | None = None
+    skipped_steps = 0
     spawned = 0
     t0 = time.monotonic()
     for step in range(1, steps + 1):
@@ -551,8 +571,12 @@ def run_continual_train(
         else:
             off = int(torch.randint(0, n_tok - seq_len + 1, (1,), generator=g).item())
             batch = token_ids[:, off : off + seq_len]
-        m = coder.train_step(batch, lr=lr, weight_decay=weight_decay)
+        thresh = (surprise_gate * ema_loss) if (surprise_gate > 0.0 and step > 2 and ema_loss is not None) else 0.0
+        m = coder.train_step(batch, lr=lr, weight_decay=weight_decay, grad_clip=grad_clip, surprise_threshold=thresh)
         losses.append(m["loss"])
+        ema_loss = m["loss"] if ema_loss is None else (0.9 * ema_loss + 0.1 * m["loss"])
+        if m.get("skipped"):
+            skipped_steps += 1
         if auto_spawn > 0 and step % auto_spawn == 0:
             for pack in coder.packs:
                 pack.spawn_tiles(2, seed=seed + step + pack.cfg.tiles_per_layer)
@@ -561,12 +585,13 @@ def run_continual_train(
             tpl = ",".join(str(p.cfg.tiles_per_layer) for p in coder.packs)
             print(
                 f"[train {step}/{steps} | loss={m['loss']:.4f} | updated_tiles={m['updated_tiles']} "
-                f"| tiles/layer={tpl} | {time.monotonic() - t0:.2f}s]"
+                f"| skipped={skipped_steps} | tiles/layer={tpl} | {time.monotonic() - t0:.2f}s]"
             )
     for pack in coder.packs:
         pack.save()
     return {
         "steps": steps,
+        "skipped_steps": skipped_steps,
         "initial_loss": losses[0] if losses else 0.0,
         "final_loss": losses[-1] if losses else 0.0,
         "spawned_tiles": spawned,
@@ -589,6 +614,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--seq-len", type=int, default=256, help="Token chunk length per continual training step.")
     p.add_argument("--lr", type=float, default=5e-4, help="Specialist AdamW learning rate.")
     p.add_argument("--weight-decay", type=float, default=0.01)
+    p.add_argument("--grad-clip", type=float, default=1.0, help="Max gradient norm for specialist pack parameters.")
+    p.add_argument("--surprise-gate", type=float, default=0.0,
+                   help="EMA surprise-gate multiplier (>0 skips backward when loss < gate * ema_loss after step 2).")
     p.add_argument("--auto-spawn", type=int, default=0,
                    help="Dynamically spawn +2 tiles/layer every N train steps (or ingest chunks).")
     p.add_argument("--ingest-file", type=Path, default=None,
@@ -624,7 +652,7 @@ def main(argv: list[str] | None = None) -> None:
         summary = run_continual_train(
             coder, corpus_ids, steps=args.steps, seq_len=args.seq_len, lr=args.lr,
             weight_decay=args.weight_decay, auto_spawn=args.auto_spawn, seed=args.seed,
-            log_every=max(1, args.steps // 5),
+            log_every=max(1, args.steps // 5), surprise_gate=args.surprise_gate, grad_clip=args.grad_clip,
         )
         print(json.dumps(summary))
         if args.mode == "train":

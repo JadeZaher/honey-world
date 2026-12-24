@@ -191,3 +191,38 @@ def test_ingest_long_context_auto_spawn_and_householder_memory(tmp_path: Path) -
     coder.reset_memory()
     assert len(pack.cache.fast_S) == 0
     assert all(float(t.S.norm().item()) == 0.0 for t in pack.cache.tiles.values() if t.S is not None)
+
+
+def test_surprise_gated_continual_train_skips_and_preserves_weights(tmp_path: Path) -> None:
+    torch.manual_seed(31)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    toks = torch.randint(0, 64, (1, 32))
+
+    # 1. With surprise_gate=10.0, steps > 2 are skipped and tile/router weights remain unchanged on skipped steps
+    coder_gated = UpcycledTiledCoder(trunk)
+    p_gated = tmp_path / "pack_gated"
+    init_upcycle_pack(p_gated, "pack_gated", "tiny", d_model=32, d_ff=64, hook_layers=(1, 3), tiles_per_layer=2, top_k=2)
+    pack_g = coder_gated.mount_pack(p_gated, resident_tiles=4, l2_tiles=8)
+
+    summary_g = run_continual_train(coder_gated, toks, steps=6, seq_len=32, lr=5e-3, seed=5, surprise_gate=10.0)
+    assert summary_g["skipped_steps"] == 4  # steps 1-2 warm up EMA, steps 3-6 skipped
+
+    # Verify a directly skipped train_step leaves tile and router weights bit-identical
+    w_before = {tid: pack_g.cache.get(tid).w_down.weight.detach().clone() for tid in (pack_g.tile_id(1, 0), pack_g.tile_id(3, 0))}
+    r_before = {l: pack_g.routers[str(l)].weight.detach().clone() for l in (1, 3)}
+    step_m = coder_gated.train_step(toks, lr=5e-3, surprise_threshold=100.0)
+    assert step_m["skipped"] is True and step_m["updated_tiles"] == 0
+    for tid, wb in w_before.items():
+        assert torch.equal(pack_g.cache.get(tid).w_down.weight, wb)
+    for l, rb in r_before.items():
+        assert torch.equal(pack_g.routers[str(l)].weight, rb)
+    coder_gated.unmount_all(save=False)
+
+    # 2. With surprise_gate=0.0 (disabled), all steps train normally and loss drops
+    coder_open = UpcycledTiledCoder(trunk)
+    p_open = tmp_path / "pack_open"
+    init_upcycle_pack(p_open, "pack_open", "tiny", d_model=32, d_ff=64, hook_layers=(1, 3), tiles_per_layer=2, top_k=2)
+    coder_open.mount_pack(p_open, resident_tiles=4, l2_tiles=8)
+    summary_o = run_continual_train(coder_open, toks, steps=6, seq_len=32, lr=5e-3, seed=5, surprise_gate=0.0)
+    assert summary_o["skipped_steps"] == 0
+    assert summary_o["final_loss"] < summary_o["initial_loss"]
