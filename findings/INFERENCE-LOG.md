@@ -890,3 +890,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Live V6-C Daemon Smoke Test (`python -m honey_world.tiles.daemon --watch-dir src/honey_world/tiles --once --max-steps 4 --lr 3e-5 --surprise-gate 1.0`):**
   - **`{"changed_files": 18, "steps": 4, "skipped": 2, "mean_loss": 2.8392, "replay_size": 2}`** — scanned 18 live `.py` modules, skipped `50%` via EMA surprise gating, populated `replay.pt`, and saved the updated INT8 Product-Key `.slab` pack.
 - **Verdict:** **PASS — Full 4-layer V6-A calibration (`-0.0207 nats`, `96.9%` utilization) and live always-on `ContinualDaemon` verified end-to-end on `Qwen2.5-Coder-0.5B` CPU.**
+
+---
+
+## `qwen-honey-v6d-int8trunk` (Arm V6-D: Dynamic INT8 Frozen Trunk + INT8 Slab)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` with `--quantize-trunk` (`_DiffDynamicLinear` / `_QuantizedLinearFn`) + `--quantize-slab --product-key --surprise-gate 1.0 --grad-clip 1.0`, `30` steps (`lr=3e-5`, `seq_len=256`) on `work/corpora/honey-repo-v5a.txt` under `honey_world.bounded --device cpu --max-memory-mib 7168`.
+- **Runtime & Footprint:** **`2m 22s`** (`exit 0`, `149 MiB` INT8 `tiles.slab`, peak commit `5461 MiB` during one-time FP32→INT8 conversion).
+- **Verbatim INT8-Trunk Decode (`cpu | 9.30s | 1.67× faster than FP32 15.48s | max_new=64`, prompt `'def binary_search(arr, target):\n'`):**
+  - `'    for i in range(len(arr)):\n        if arr[i] == target:\n            return i\n    return -1\n\narr = [1, 2, 3, 4, 5]\ntarget = 3\nresult = binary_search(arr, target)\nprint(result)'`
+- **Verdict:** **PASS — `--quantize-trunk` delivered a `1.67×` CPU decode speedup (`15.48s → 9.30s`) while supporting full continual backpropagation through frozen trunk layers + Q/V LoRA.**
