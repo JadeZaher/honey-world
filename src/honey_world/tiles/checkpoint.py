@@ -35,6 +35,10 @@ def save_model(model: TiledModel, root: Path) -> None:
             "regions": model.delta_pheromone.regions.detach().cpu(),
             "active_flower": model.delta_pheromone.active_flower.detach().cpu(),
         }
+    if getattr(model, "patcher", None) is not None:
+        payload["patcher"] = {"cfg": vars(model.patcher.cfg), "state": {k: v.detach().cpu() for k, v in model.patcher.state_dict().items()}}
+    if getattr(model, "deliberation", None) is not None:
+        payload["deliberation"] = {"cfg": vars(model.deliberation.cfg), "state": {k: v.detach().cpu() for k, v in model.deliberation.state_dict().items()}}
     torch.save(payload, root / "core.pt")
 
 
@@ -92,4 +96,16 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bo
     loaded_adam = dict(record["adam"])
     loaded_adam["names"] = expected_names
     model.core_adam = loaded_adam
+    if "patcher" in record or "deliberation" in record:
+        from .deliberate import DeliberationConfig
+        from .hierarchy import attach_hierarchy
+        from .patcher import PatcherConfig
+
+        p_cfg = PatcherConfig(**record["patcher"]["cfg"]) if "patcher" in record else None
+        d_cfg = DeliberationConfig(**record["deliberation"]["cfg"]) if "deliberation" in record else None
+        attach_hierarchy(model, patcher_cfg=p_cfg, delib_cfg=d_cfg)
+        if "patcher" in record and model.patcher is not None:
+            model.patcher.load_state_dict(record["patcher"]["state"], strict=False)
+        if "deliberation" in record and model.deliberation is not None:
+            model.deliberation.load_state_dict(record["deliberation"]["state"], strict=False)
     return model

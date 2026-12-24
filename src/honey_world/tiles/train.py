@@ -54,7 +54,11 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
                 model.pheromone.reset(x.size(0))
             if model.delta_pheromone is not None:
                 model.delta_pheromone.reset(x.size(0))
-            logits = S.predict(model, x)
+            if getattr(model, "patcher", None) is not None or getattr(model, "deliberation", None) is not None:
+                from .hierarchy import hierarchical_predict
+                logits, _ = hierarchical_predict(model, x)
+            else:
+                logits = S.predict(model, x)
             total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), x[:, 1:].reshape(-1), reduction="sum").item()
             count += x[:, 1:].numel()
         return total / count / math.log(2)
@@ -77,7 +81,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0,
           resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
           packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None,
-          mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0) -> dict:
+          mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0,
+          stage2_patches: int = 0, stage3_delib: int = 0) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -108,6 +113,14 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         model.pheromone.to(device)
     if model.delta_pheromone is not None:
         model.delta_pheromone.to(device)
+    if (stage2_patches > 0 or stage3_delib > 0) and getattr(model, "patcher", None) is None and getattr(model, "deliberation", None) is None:
+        from .deliberate import DeliberationConfig
+        from .hierarchy import attach_hierarchy
+        from .patcher import PatcherConfig
+
+        p_h = PatcherConfig(vocab_size=cfg.vocab_size, d_model=cfg.d_model, entropy_threshold=1.8, max_patch_bytes=4, fixed_patches=stage2_patches) if stage2_patches > 0 else None
+        d_h = DeliberationConfig(d_model=cfg.d_model, max_steps=stage3_delib, mean_train_steps=max(1.5, stage3_delib - 0.5), kl_threshold=0.05) if stage3_delib > 0 else None
+        attach_hierarchy(model, patcher_cfg=p_h, delib_cfg=d_h, device=device)
     if mount_pack is not None:
         mount_specialist_pack(model, mount_pack, freeze_base=freeze_base)
     corpus = ByteCorpus.from_path(corpus_path, WINDOW, 0.02)
@@ -245,6 +258,8 @@ def main() -> None:
     p.add_argument("--core-lr-scale", type=float, default=1.0, help="LR multiplier for Core trunk (0.0 freezes core, 0.01 slow-clocks).")
     p.add_argument("--mount-pack", type=Path, default=None, help="Mount a Specialist Tile Pack directory for training/eval.")
     p.add_argument("--no-freeze-base", action="store_true", help="Allow base tiles & Core to update while a specialist pack is mounted.")
+    p.add_argument("--stage2-patches", type=int, default=0, help="Attach Stage-2 EntropyBytePatcher with P fixed patches (e.g. 64).")
+    p.add_argument("--stage3-delib", type=int, default=0, help="Attach Stage-3 Huginn DeliberationController with max_steps (e.g. 3).")
     args = p.parse_args()
     hw = detect_hardware(preferred_device=args.device, n_tiles=args.tiles)
     resolved_device = hw.device
@@ -283,7 +298,8 @@ def main() -> None:
                    detach_write=args.detach_write, l2_tiles=args.l2_tiles, resume=args.resume, delta_cfg=d_cfg,
                    delta_contrastive=args.delta_contrastive, packed_slab=args.packed_slab,
                    quantized_adam=args.quantized_adam, continual_cfg=c_cfg,
-                   mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base, grad_clip=args.grad_clip)
+                   mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base, grad_clip=args.grad_clip,
+                   stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
