@@ -878,3 +878,15 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **V6-B (`qwen-episodic-v6b`, `24` cross-window episodes with gated token-level delta-rule `S_tile`):**
   - **`warm − shuf = -0.0153`** (`warm = 1.0249` vs `shuf = 1.0402`, **`1.78×` stronger content-specific episodic separation** than V5-B Rev 2's chunk-mean `-0.0086`).
 - **Verdict:** **PASS on both V6-A (`96.9%` 4-layer utilization) and V6-B (`1.78×` stronger token-level `S_tile` episodic separation).**
+
+---
+
+## `qwen-honey-v6a-lr3e5` + Live `ContinualDaemon --once` (Calibrated 4-Layer V6-A & V6-C Daemon)
+- **Date:** 2026-12-24
+- **Calibrated V6-A (`qwen-honey-v6a-lr3e5`, `60` steps, `lr=3e-5`, `--product-key --quantize-slab --surprise-gate 1.0 --auto-spawn 20`, `4m 12s`, peak commit `4948 MiB`):**
+  - **Layer Utilization:** `[(0, 8), (1, 7), (2, 8), (3, 8)]` = **`31 / 32` (`96.9%`) active trained tiles across ALL 4 hooked layers**.
+  - **Held-Out Repo Loss (`src/honey_world/tiles/upcycle.py[:256]`):** `bare = 3.4046` → **`3.3839` (`-0.0207 nats`, zero overshoot)**.
+  - **Verbatim Decode (`14.93s`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):** `') -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults to 2.\n        """\n        for layer in range(self.num_layers):\n            for tile in range(extra_per_layer):\n                self.spawn_tile()'`
+- **Live V6-C Daemon Smoke Test (`python -m honey_world.tiles.daemon --watch-dir src/honey_world/tiles --once --max-steps 4 --lr 3e-5 --surprise-gate 1.0`):**
+  - **`{"changed_files": 18, "steps": 4, "skipped": 2, "mean_loss": 2.8392, "replay_size": 2}`** — scanned 18 live `.py` modules, skipped `50%` via EMA surprise gating, populated `replay.pt`, and saved the updated INT8 Product-Key `.slab` pack.
+- **Verdict:** **PASS — Full 4-layer V6-A calibration (`-0.0207 nats`, `96.9%` utilization) and live always-on `ContinualDaemon` verified end-to-end on `Qwen2.5-Coder-0.5B` CPU.**
