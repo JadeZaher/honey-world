@@ -179,13 +179,18 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                 model.core_lr_scale = c_cfg.core_lr_scale
                 model.core.to(device)
                 model.cache.device = device
+                if getattr(model, "patcher", None) is not None:
+                    model.patcher.to(device)
+                if getattr(model, "deliberation", None) is not None:
+                    model.deliberation.to(device)
                 if model.pheromone is not None:
                     model.pheromone.to(device)
                 if model.delta_pheromone is not None:
                     model.delta_pheromone.to(device)
                 cur_bpb = dev_bits(model, corpus, device)
             else:
-                if best_bpb is None or cur_bpb < best_bpb:
+                improved = best_bpb is None or cur_bpb <= best_bpb
+                if improved:
                     best_bpb = cur_bpb
                 if mount_pack is not None:
                     save_specialist_pack(model, mount_pack)
@@ -193,7 +198,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                         unmount_specialist_pack(model, save=False)
                         model.save(root)
                         mount_specialist_pack(model, mount_pack, freeze_base=False)
-                else:
+                elif improved:
                     model.save(root)
             ckpt_sample = sample_text(model, b"Once upon a time", min(sample_bytes, 80)) if sample_bytes > 0 else None
             curve.append({"step": index, "dev_bpb": round(cur_bpb, 4), "seconds": round(time.monotonic() - started, 1),

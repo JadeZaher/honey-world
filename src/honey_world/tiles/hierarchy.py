@@ -140,12 +140,15 @@ def _add_param_grads(params: list[torch.Tensor], grads: tuple[torch.Tensor | Non
             p.grad = g.detach() if p.grad is None else (p.grad + g.detach())
 
 
-def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float = 0.2) -> dict:
+def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float = 0.2,
+                      surprise_threshold_bpb: float = 0.0) -> dict:
     """Two-phase O(R)-resident training step updating Patcher, Deliberation, Core, and every visited Tile."""
     patcher: EntropyBytePatcher | None = getattr(model, "patcher", None)
     delib: DeliberationController | None = getattr(model, "deliberation", None)
     opt: torch.optim.Optimizer | None = getattr(model, "hierarchy_opt", None)
     if opt is not None:
+        for pg in opt.param_groups:
+            pg["lr"] = model.lr
         opt.zero_grad(set_to_none=True)
 
     boundaries = None
@@ -176,6 +179,11 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
     z_fin = records[-1][-1].detach().requires_grad_(True)
     logits = patcher.decode_bytes(tokens, z_fin, boundaries) if (patcher is not None and boundaries is not None) else model.core.logits(z_fin)
     ce_loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1))
+    bpb = float(ce_loss.detach()) / 0.6931471805599453
+    if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
+        return {"loss": float(ce_loss.detach()), "bpb": bpb, "skipped": True, "visited": 0,
+                "delib_steps": steps_taken, "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
+                "peak_resident": model.cache.peak_resident}
     top_total = ce_loss + aux_weight * aux_loss
 
     r_params = [p for _, p in model.core.router_parameters()]
@@ -226,14 +234,36 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
     for tile, g_cpu in tile_grads.items():
         res = model.cache.get(tile)
         t_ps = list(tile_parameters(res))
-        adam_step(t_ps, [g.to(t_ps[0].device) for g in g_cpu], model.cache.adam[tile], model.lr, model.weight_decay, quantized=model.quantized_adam)
+        adam_step(t_ps, [g.to(t_ps[0].device) for g in g_cpu], model.cache.adam[tile], model.lr, model.weight_decay,
+                  quantized=model.quantized_adam, max_grad_norm=model.grad_clip)
         model.cache.mark_dirty(tile)
     core_lr = model.lr * model.core_lr_scale
     if core_lr > 0.0:
-        adam_step(core_params, core_grads, model.core_adam, core_lr, model.weight_decay, quantized=model.quantized_adam)
+        if patcher is not None:
+            # Skip emb & norm when patcher owns byte encode/decode so weight_decay doesn't shrink unused Core weights
+            r_names = [n for n, _ in model.core.router_parameters()]
+            r_state = {**model.core_adam, "names": r_names}
+            adam_step(r_params, core_grads[1 : 1 + len(r_params)], r_state, core_lr, model.weight_decay,
+                      quantized=model.quantized_adam, max_grad_norm=model.grad_clip)
+            model.core_adam.update({k: v for k, v in r_state.items() if k != "names"})
+        else:
+            adam_step(core_params, core_grads, model.core_adam, core_lr, model.weight_decay,
+                      quantized=model.quantized_adam, max_grad_norm=model.grad_clip)
+    if model.cfg.aux_free_balance and model.core.router_bias is not None and model.cfg.bias_lr > 0.0:
+        bank = model.cfg.n_tiles // model.cfg.waves
+        target_share = min(model.cfg.visits, bank) / float(bank)
+        with torch.no_grad():
+            for w in range(model.cfg.waves):
+                rw_last = records[-1][4][w]
+                counts = torch.bincount((rw_last - w * bank).reshape(-1), minlength=bank).float() / rw_last[..., 0].numel()
+                model.core.router_bias[w * bank : (w + 1) * bank].add_(model.cfg.bias_lr * torch.sign(target_share - counts)).clamp_(-0.5, 0.5)
     if model.specialist_step_hook is not None:
         model.specialist_step_hook(model, core_grads)
     if opt is not None:
+        if model.grad_clip > 0.0:
+            h_params = [p for pg in opt.param_groups for p in pg["params"] if p.grad is not None]
+            if h_params:
+                torch.nn.utils.clip_grad_norm_(h_params, model.grad_clip)
         opt.step()
     return {
         "loss": float(ce_loss.detach()), "aux_entropy_loss": float(aux_loss.detach()),

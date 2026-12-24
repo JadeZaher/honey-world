@@ -56,6 +56,7 @@ class EntropyBytePatcher(nn.Module):
         probs = F.softmax(self.entropy_head(h), dim=-1)
         ent_bits = -(probs * (probs + 1e-9).log2()).sum(dim=-1)
         max_p = self.cfg.fixed_patches if self.cfg.fixed_patches > 0 else t
+        min_stride = max(1, (t + max_p - 1) // max_p) if self.cfg.fixed_patches > 0 else 1
         starts_all: list[list[int]] = []
         for bi in range(b):
             starts = [0]
@@ -63,7 +64,8 @@ class EntropyBytePatcher(nn.Module):
             for ti in range(1, t):
                 if len(starts) >= max_p:
                     break
-                if (ti - last) >= self.cfg.max_patch_bytes or float(ent_bits[bi, ti - 1]) > self.cfg.entropy_threshold:
+                span = ti - last
+                if span >= self.cfg.max_patch_bytes or (span >= min_stride and float(ent_bits[bi, ti - 1]) > self.cfg.entropy_threshold):
                     starts.append(ti)
                     last = ti
             starts_all.append(starts)

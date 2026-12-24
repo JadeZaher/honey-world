@@ -39,6 +39,8 @@ def save_model(model: TiledModel, root: Path) -> None:
         payload["patcher"] = {"cfg": vars(model.patcher.cfg), "state": {k: v.detach().cpu() for k, v in model.patcher.state_dict().items()}}
     if getattr(model, "deliberation", None) is not None:
         payload["deliberation"] = {"cfg": vars(model.deliberation.cfg), "state": {k: v.detach().cpu() for k, v in model.deliberation.state_dict().items()}}
+    if getattr(model, "hierarchy_opt", None) is not None:
+        payload["hierarchy_opt"] = model.hierarchy_opt.state_dict()
     torch.save(payload, root / "core.pt")
 
 
@@ -108,4 +110,6 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bo
             model.patcher.load_state_dict(record["patcher"]["state"], strict=False)
         if "deliberation" in record and model.deliberation is not None:
             model.deliberation.load_state_dict(record["deliberation"]["state"], strict=False)
+        if "hierarchy_opt" in record and getattr(model, "hierarchy_opt", None) is not None:
+            model.hierarchy_opt.load_state_dict(record["hierarchy_opt"])
     return model
