@@ -767,3 +767,24 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim Co-Mounted Mixed Python+SQL Sample (`cpu | 38.77s | max_new=64`, prompt `'def query_top_runs(conn):\n    sql = """\n    SELECT r.model_name,'`):**
   - `' COUNT(*) AS num_runs\n    FROM tile_runs r\n    GROUP BY r.model_name\n    ORDER BY best_dev_bpb ASC\n    LIMIT 10;\n    """\n    tile_runs = tile_runs(conn)\n    tile_runs = tile_runs.fetchall()\n    tile_runs = tile_runs[0]\n    tile_runs'`
 - **Verdict:** **PASS — Independent `.slab` specialist packs compose additively (`98.0%` SQL gain retained + exact unseen schema recall `FROM tile_runs r ... ORDER BY best_dev_bpb ASC`) with `0.00000000` unmount drift. Motivates pack-level domain gating to eliminate cross-pack bias on pure-Python prompts.**
+
+---
+
+## `qwen-verified-coder-v5d` (Arm V5-D Rev 1: Tiny 5-Trace Distillation — Honest Overfit Diagnostic)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` hybrid pack (`work/packs/qwen-verified-coder-v5d`, `50` steps, `seq_len=256`, `lr=1e-4`) trained on `5` verified traces repeated `25×` (`work/corpora/verified-traces-v5d.txt`) under `honey_world.bounded --device cpu --max-memory-mib 7168` (`3m 47s`, `exit 0`, peak commit `4010 MiB`).
+- **Verbatim Probes:**
+  - `BARE ABSTAIN`: `'\ndef calculate_shipping(weight):\n    rates = {\n        1: 10.00,\n        2: 15.00,\n        3: 20.00,\n        4: '` (hallucinated rates)
+  - `V5-D ABSTAIN`: `'ANSWER\nANSWER\nANSWER...'` (header-token repetition collapse)
+  - `V5-D REPAIR`: `'### VERIFIED SOLUTION\n### VERIFIED SOLUTION...'` (header-token repetition collapse)
+- **Verdict:** **FALSIFIER TRIGGERED (honest negative result) — Repeating `5` examples `25×` over `50` steps without general-code replay collapses output logits onto repeated header tokens. Next: Arm V5-D Rev 2 with 50% general-code replay + `lr=5e-5` + `20` steps.**
+
+---
+
+## `qwen-verified-coder-v5d-r2` (Arm V5-D Rev 2: 50% General-Code Replay + `lr=5e-5`)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` hybrid pack (`work/packs/qwen-verified-coder-v5d-r2`, `20` steps, `seq_len=256`, **`lr=5e-5`**) trained on `50%` general repo Python replay + `50%` native Python verified traces (`work/corpora/verified-traces-v5d-r2.txt`) under `honey_world.bounded --device cpu --max-memory-mib 7168` (`1m 37s`, `exit 0`, peak commit **`3783 MiB`**).
+- **Verbatim Probes:**
+  - `V5-D-R2 ABSTAIN` (prompt `'def calculate_shipping(weight):\n    # UNKNOWN: missing'`): `' weight parameter\n    if weight <= 0:\n        raise ValueError("Weight must be a positive number")\n    if weight > 100:\n        return "Shipping cost is $10.00"...'`
+  - `V5-D-R2 REPAIR` (prompt `'def merge_intervals(intervals):\n'`): `'    if not intervals:\n        return []\n    intervals.sort(key=lambda x: x[0])\n    merged = [intervals[0]]\n    for start_info_info_info...'`
+- **Verdict:** **PARTIAL PASS — 50% replay + `lr=5e-5` eliminated Rev 1's header-token collapse and preserved valid `merge_intervals` prefix, while trailing `start_info_info...` repetition motivates Arm V5-E's EMA surprise-gated updates (`--surprise-gate`, skipping low-surprise repeated chunks) + grad-clipping in `upcycle.py`.**
