@@ -154,7 +154,7 @@ def spawn_specialist_pack(
             targets = base_core.raw_router_logits(probes)[:, parent_ids]
             sol = torch.linalg.lstsq(probes, targets).solution  # [D, K_spec]
             r_rows = sol.T.contiguous()
-        r_rows.add_(torch.randn(r_rows.shape, generator=g, dtype=r_rows.dtype) * jitter)
+        r_rows.mul_(1.05).add_(torch.randn(r_rows.shape, generator=g, dtype=r_rows.dtype) * jitter)
         r_bias = bias_all[parent_ids].clone()
 
     router_adam = fresh_state()
