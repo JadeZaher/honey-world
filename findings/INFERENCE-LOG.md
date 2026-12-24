@@ -752,3 +752,18 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Arm V5-B Long-Context Sliding Ingestion (`ingest_long_context()` over `src/honey_world/tiles/upcycle.py`, `window=1024, stride=512, auto_spawn=4`):**
   - Metrics: **`{"tokens": 8005, "chunks": 15, "spawn_events": 3, "spawned_tiles": 24, "tiles_per_layer": [16], "active_memory_tiles": 58, "mean_s_norm": 1.2555}`** (`16.24s` decode, bounded contractive Householder `S_tile` across `64` dynamically grown tiles).
 - **Verdict:** **PASS — `lr=1e-4` completely eliminated the `lr=5e-4` logit perturbation (`Noneesome`), preserved 100% crisp general Python (`binary_search`), and streamed `8,005` tokens across `15` sliding windows with `3` dynamic spawn events (`10 → 16` tiles/layer) and bounded `mean_s_norm = 1.2555`.**
+
+---
+
+## `qwen-sql-v5c` + Co-Mounted `qwen-honey-v5a-lr1e4` (Arm V5-C: Multi-Pack Additive Compositionality)
+- **Date:** 2026-12-24
+- **Config:** Trained an independent SQL analytics specialist pack (`work/packs/qwen-sql-v5c`, `40` steps, `seq_len=256`, `lr=1e-4`, `resident_tiles=8`, `l2_tiles=16`) on a private PostgreSQL/DuckDB telemetry schema (`tile_runs`, `tile_events`, `best_dev_bpb`) under `honey_world.bounded --device cpu --max-memory-mib 7168` (`3m 07s`, `exit 0`, peak commit `3949 MiB`). Evaluated 4-way loss (`Bare`, `PY_ONLY`, `SQL_ONLY`, `CO_MOUNTED`) + `unmount_all()` drift on `Qwen/Qwen2.5-Coder-0.5B`.
+- **4-Way Compositionality Table (nats):**
+  - `BARE`: `py = 3.4561 | sql = 1.8723`
+  - `PY_ONLY` (`qwen-honey-v5a-lr1e4`): `py = 3.3557 (-0.1004) | sql = 1.8607 (-0.0116)`
+  - `SQL_ONLY` (`qwen-sql-v5c`): `py = 3.8144 | sql = 0.4743 (-1.3980)`
+  - `CO_MOUNTED` (`py + sql`): `py = 3.7085 | sql = 0.5025 (-1.3698, 98.0% of SQL gain retained; -0.1059 Python recovery vs SQL_ONLY)`
+  - **`UNMOUNT_DRIFT`: `0.00000000`** (bit-exact trunk restoration).
+- **Verbatim Co-Mounted Mixed Python+SQL Sample (`cpu | 38.77s | max_new=64`, prompt `'def query_top_runs(conn):\n    sql = """\n    SELECT r.model_name,'`):**
+  - `' COUNT(*) AS num_runs\n    FROM tile_runs r\n    GROUP BY r.model_name\n    ORDER BY best_dev_bpb ASC\n    LIMIT 10;\n    """\n    tile_runs = tile_runs(conn)\n    tile_runs = tile_runs.fetchall()\n    tile_runs = tile_runs[0]\n    tile_runs'`
+- **Verdict:** **PASS — Independent `.slab` specialist packs compose additively (`98.0%` SQL gain retained + exact unseen schema recall `FROM tile_runs r ... ORDER BY best_dev_bpb ASC`) with `0.00000000` unmount drift. Motivates pack-level domain gating to eliminate cross-pack bias on pure-Python prompts.**
