@@ -714,3 +714,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - **`tiles-v43-ladder-k64-s7` (`1.5855 bpb`, **`86.8 – 346.2 tok/s`**):**
     - `ABSTAIN` (`86.8 tok/s`): **`'UNKNOWN'`** | `DEDUCE` (`318.0 tok/s`): `'s12 -> s12 A: s11'` | `ARITH` (`346.2 tok/s`): `'22 + 22 = 33; 33 - 10 = 33. A: 32'`
 - **Verdict:** **PASS (`1.3141 bpb` in `584 MiB` RSS and `345 tok/s` CPU decode with exact `UNKNOWN` abstention & structured deduction/arithmetic schemas in 11 minutes on a 2-core laptop).**
+
+---
+
+## `qwen-honey-specialist` (Tiled-MoE Upcycling on `Qwen/Qwen2.5-Coder-0.5B` — **Day-1 Fluent Python + `1.78 s/step` Continual Slab Learning on 2-Core CPU**)
+- **Date:** 2026-12-24
+- **Config:** Frozen Apache-2.0 `Qwen/Qwen2.5-Coder-0.5B` trunk (`24` layers, `d_model=896`, native GQA KV-cache + Code BPE tokenizer) + mounted pure-FFN `UpcycledTiledCoder` specialist pack (`work/packs/qwen-honey-specialist`: `16` SwiGLU FFN tiles across layers `20..23`, `d_ff=512`, `top_k=2`, `resident_tiles=8`, `l2_tiles=16`, `L2PageStore`-over-`PackedSlabStore`, per-row FP16-scaled `INT8 sqrt(v)` Adam, `grad_clip=1.0`, `lr=1e-3`).
+- **Day-0 Verbatim Coding Inference (`64` BPE tokens in `9.1s` on 2-core i7-6600U CPU, prompt `'def binary_search(arr, target):\n'`):**
+  - `'    left = 0\n    right = len(arr) - 1\n\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else'`
+- **Live Continual Specialist Learning (`8` steps on `src/honey_world/tiles/specialist.py`, `128` BPE tokens):**
+  - `step 1/8`: `loss = 4.0660` (`1.97s`, `updated_tiles=8`, `peak_resident=8`)
+  - `step 4/8`: `loss = 1.9023` (`1.86s`)
+  - `step 8/8`: **`loss = 0.3022`** (`1.78s`, **`-3.7638` nats in 15 seconds**).
+  - Saved portable pack: `71.1 MiB` (`72,768 KiB` `tiles.slab`), with bit-exact `0.0000` base trunk drift on `unmount_all()`.
+- **Verdict:** **PASS — Day-1 fluent coding + fast bounded-memory continual specialist learning verified live on a 2-core CPU laptop.**
