@@ -823,3 +823,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `shuf` (wrong `chunk1` in `S_tile`): `0.3865`
   - **`warm` (matching `chunk1` in `S_tile`):** **`0.3779`** (**`warm − cold = -0.0081`**, **`warm − shuf = -0.0086`**)
 - **Verdict:** **PASS — First live proof on `Qwen2.5-Coder-0.5B` that cross-window BPTT through Householder `S_tile` transmits true content-specific episodic memory across evicted windows (`warm < cold` and `warm < shuf`, zero global-bias collapse).**
+
+---
+
+## `qwen-honey-pk-v5f` (Full V5 Stack Live Run: `ProductKeyTileRouter` + `pack_gates` + `S_tile` + Q/V LoRA + `--surprise-gate 1.0` + `--auto-spawn 15`)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` frozen trunk + `work/packs/qwen-honey-pk-v5f` (`use_product_key=True`, `hook_layers=[20..23]`, `d_ff=1024`, `mem_rank=32`, `attn_lora_rank=16`, `layer_stride=10000`, `resident_tiles=8`, `l2_tiles=32`), trained `40` steps (`seq_len=256`, `lr=1e-4`, `--grad-clip 1.0`, `--surprise-gate 1.0`, `--auto-spawn 15`) on all 34 `src/honey_world/**/*.py` files under `honey_world.bounded --device cpu --max-memory-mib 7168`.
+- **Runtime & Growth:** **`2m 32s`** (`exit 0`, peak commit **`4295 MiB`**). Dynamically grew `tiles_per_layer` **`4 → 8`** across the Product-Key `side = 2 → 3` boundary with zero collisions.
+- **Verbatim Inference Check (`cpu | 17.06s | max_new=80`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
+  - `', extra_per_tile: int = 2) -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): Extra tiles to spawn per layer. Defaults to 2.\n            extra_per_tile (int, optional): Extra tiles to spawn per tile. Defaults to 2.\n        """\n        for layer in range(self._num_layers):\n            for'`
+- **Verdict:** **PASS — Full V5 stack (`ProductKeyTileRouter` + `pack_gates` + `S_tile` + Q/V LoRA + `--surprise-gate 1.0` + dynamic `spawn_tiles` across `side` boundary) verified end-to-end on CPU with clean, zero-artifact Python decode.**
