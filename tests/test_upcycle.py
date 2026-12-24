@@ -9,13 +9,23 @@ import torch.nn as nn
 from honey_world.tiles.upcycle import UpcycledTiledCoder, init_upcycle_pack
 
 
+class _TinyAttn(nn.Module):
+    def __init__(self, d: int) -> None:
+        super().__init__()
+        self.q_proj = nn.Linear(d, d, bias=False)
+        self.v_proj = nn.Linear(d, d, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return 0.1 * torch.tanh(self.q_proj(x) + self.v_proj(x))
+
+
 class _TinyBlock(nn.Module):
     def __init__(self, d: int) -> None:
         super().__init__()
-        self.proj = nn.Linear(d, d, bias=False)
+        self.self_attn = _TinyAttn(d)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return x + 0.1 * torch.tanh(self.proj(x))
+        return x + self.self_attn(x)
 
 
 class _TinyTrunk(nn.Module):
@@ -58,6 +68,7 @@ def test_upcycle_day0_identity_multipack_and_zero_base_drift(tmp_path: Path) -> 
         m = coder.train_step(toks, lr=5e-3)
     assert m["loss"] < loss_0 and m["updated_tiles"] > 0 and m["peak_resident"] <= 4
 
+    coder.reset_memory()
     with torch.no_grad():
         trained_logits = coder.trunk(toks).detach().clone()
     assert not torch.allclose(trained_logits, base_logits, atol=1e-4)
@@ -68,8 +79,9 @@ def test_upcycle_day0_identity_multipack_and_zero_base_drift(tmp_path: Path) -> 
     with torch.no_grad():
         assert torch.equal(coder.trunk(toks), base_logits)
 
-    # Re-mount both saved packs and verify exact reload
+    # Re-mount both saved packs (including Q/V LoRA + Householder fast-weight weights) and verify exact reload
     coder.mount_pack(p1, resident_tiles=4, l2_tiles=8)
     coder.mount_pack(p2, resident_tiles=4, l2_tiles=8)
+    assert len(coder.packs[0].qv_adapters) == 4  # 2 layers x (q, v)
     with torch.no_grad():
         assert torch.allclose(coder.trunk(toks), trained_logits, atol=1e-6)

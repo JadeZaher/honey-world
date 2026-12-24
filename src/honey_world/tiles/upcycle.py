@@ -29,15 +29,18 @@ class UpcyclePackConfig:
     hook_layers: tuple[int, ...]
     tiles_per_layer: int = 4
     top_k: int = 2
+    mem_rank: int = 32
+    attn_lora_rank: int = 16
     created_at: str = ""
 
 
 class FFNTile(nn.Module):
-    """Pure SwiGLU FFN specialist tile (no Q/K/V, so trunk GQA KV-cache stays O(1) per decoded token)."""
+    """Hybrid Specialist Tile: SwiGLU FFN + O(1) contractive Householder fast-weight memory `S` (r x r)."""
 
-    def __init__(self, d_model: int, d_ff: int, seed: int = 0) -> None:
+    def __init__(self, d_model: int, d_ff: int, seed: int = 0, mem_rank: int = 32) -> None:
         super().__init__()
         self.seed = seed
+        self.mem_rank = mem_rank
         self.norm = nn.RMSNorm(d_model)
         self.w_gate = nn.Linear(d_model, d_ff, bias=False)
         self.w_up = nn.Linear(d_model, d_ff, bias=False)
@@ -46,25 +49,79 @@ class FFNTile(nn.Module):
         nn.init.normal_(self.w_gate.weight, std=0.02)
         nn.init.normal_(self.w_up.weight, std=0.02)
         nn.init.zeros_(self.w_down.weight)  # Day-0 exact identity with frozen pretrained trunk
+        if mem_rank > 0:
+            self.w_mq = nn.Linear(d_model, mem_rank, bias=False)
+            self.w_mk = nn.Linear(d_model, mem_rank, bias=False)
+            self.w_mv = nn.Linear(d_model, mem_rank, bias=False)
+            self.w_mo = nn.Linear(mem_rank, d_model, bias=False)
+            self.w_mbeta = nn.Linear(d_model, 1, bias=True)
+            for layer in (self.w_mq, self.w_mk, self.w_mv):
+                nn.init.normal_(layer.weight, std=0.02)
+            nn.init.zeros_(self.w_mo.weight)  # Day-0 exact identity
+            nn.init.zeros_(self.w_mbeta.weight)
+            nn.init.zeros_(self.w_mbeta.bias)
+            self.register_buffer("S", torch.zeros(mem_rank, mem_rank), persistent=False)
+        else:
+            self.w_mq = self.w_mk = self.w_mv = self.w_mo = self.w_mbeta = None
+            self.S = None
+
+    def reset_memory(self) -> None:
+        if self.S is not None:
+            self.S.zero_()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h = self.norm(x)
-        return self.w_down(F.silu(self.w_gate(h)) * self.w_up(h))
+        out = self.w_down(F.silu(self.w_gate(h)) * self.w_up(h))
+        if self.mem_rank > 0 and self.w_mq is not None and self.S is not None:
+            q = F.normalize(self.w_mq(h), dim=-1)
+            mem_read = self.w_mo(q @ self.S.detach().clone().T)
+            out = out + mem_read
+            # O(1) contractive Householder update on pooled chunk summary (out-of-place for autograd safety)
+            with torch.no_grad():
+                h_bar = h.detach().mean(dim=0)
+                k = F.normalize(self.w_mk(h_bar), dim=-1)
+                v = self.w_mv(h_bar)
+                beta = 0.2 * torch.sigmoid(self.w_mbeta(h_bar)).squeeze(-1)
+                proj = self.S @ k
+                self.S = 0.95 * self.S + float(beta.item()) * torch.outer(v - proj, k)
+        return out
 
 
 def ffn_tile_params(tile: FFNTile) -> list[torch.Tensor]:
-    return [tile.w_gate.weight, tile.w_up.weight, tile.w_down.weight, tile.norm.weight]
+    ps = [tile.w_gate.weight, tile.w_up.weight, tile.w_down.weight, tile.norm.weight]
+    if tile.mem_rank > 0 and tile.w_mq is not None:
+        ps += [tile.w_mq.weight, tile.w_mk.weight, tile.w_mv.weight, tile.w_mo.weight, tile.w_mbeta.weight, tile.w_mbeta.bias]
+    return ps
 
 
-def fresh_ffn_adam() -> dict:
-    return {"step": 0, "names": ["w_gate", "w_up", "w_down", "norm"]}
+def fresh_ffn_adam(mem_rank: int = 32) -> dict:
+    names = ["w_gate", "w_up", "w_down", "norm"]
+    if mem_rank > 0:
+        names += ["w_mq", "w_mk", "w_mv", "w_mo", "w_mbeta_w", "w_mbeta_b"]
+    return {"step": 0, "names": names}
+
+
+class LoRAAdapter(nn.Module):
+    """Zero-initialized low-rank Q/V attention adapter preserving Day-0 trunk identity."""
+
+    def __init__(self, in_dim: int, out_dim: int, rank: int) -> None:
+        super().__init__()
+        self.a = nn.Linear(in_dim, rank, bias=False)
+        self.b = nn.Linear(rank, out_dim, bias=False)
+        nn.init.normal_(self.a.weight, std=0.02)
+        nn.init.zeros_(self.b.weight)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.b(self.a(x))
 
 
 class FFNTileCache:
     """Bounded LRU resident cache of `FFNTile`s backed by `L2PageStore`-over-`PackedSlabStore`."""
 
-    def __init__(self, d_model: int, d_ff: int, store: L2PageStore, capacity: int, device: torch.device) -> None:
+    def __init__(self, d_model: int, d_ff: int, store: L2PageStore, capacity: int, device: torch.device,
+                 mem_rank: int = 32) -> None:
         self.d_model, self.d_ff, self.store, self.capacity, self.device = d_model, d_ff, store, capacity, device
+        self.mem_rank = mem_rank
         self.tiles: dict[int, FFNTile] = {}
         self.adam: dict[int, dict] = {}
         self.dirty: set[int] = set()
@@ -74,18 +131,22 @@ class FFNTileCache:
         if index not in self.tiles:
             if len(self.tiles) >= self.capacity:
                 self.evict(next(iter(self.tiles)))
-            tile = FFNTile(self.d_model, self.d_ff, seed=20000 + index)
+            tile = FFNTile(self.d_model, self.d_ff, seed=20000 + index, mem_rank=self.mem_rank)
             if self.store.has(index):
                 rec = self.store.load(index, self.device)
-                tile.load_state_dict(rec["weights"])
+                tile.load_state_dict(rec["weights"], strict=False)
                 self.adam[index] = rec["adam"]
             else:
-                self.adam[index] = fresh_ffn_adam()
+                self.adam[index] = fresh_ffn_adam(self.mem_rank)
             tile.to(self.device)
             self.tiles[index] = tile
             self.peak_resident = max(self.peak_resident, len(self.tiles))
         self.tiles[index] = self.tiles.pop(index)
         return self.tiles[index]
+
+    def reset_memory(self) -> None:
+        for t in self.tiles.values():
+            t.reset_memory()
 
     def evict(self, index: int) -> None:
         if index in self.dirty:
@@ -105,19 +166,33 @@ class MountedFFNPack:
     """One mounted pure-FFN specialist pack spanning `cfg.hook_layers` with per-layer routers & slab store."""
 
     def __init__(self, pack_dir: Path, cfg: UpcyclePackConfig, device: torch.device,
-                 resident_tiles: int = 8, l2_tiles: int = 16) -> None:
+                 resident_tiles: int = 8, l2_tiles: int = 16, trunk_layers: nn.ModuleList | None = None) -> None:
         self.pack_dir, self.cfg, self.device = pack_dir, cfg, device
         backing = PackedSlabStore(pack_dir)
         store = L2PageStore(pack_dir, l2_capacity=l2_tiles, backing=backing)
-        self.cache = FFNTileCache(cfg.d_model, cfg.d_ff, store, capacity=resident_tiles, device=device)
+        self.cache = FFNTileCache(cfg.d_model, cfg.d_ff, store, capacity=resident_tiles, device=device, mem_rank=cfg.mem_rank)
         self.routers = nn.ModuleDict({str(l): nn.Linear(cfg.d_model, cfg.tiles_per_layer, bias=False) for l in cfg.hook_layers}).to(device)
         self.router_adam = {str(l): {"step": 0, "names": ["w"]} for l in cfg.hook_layers}
+        self.qv_adapters = nn.ModuleDict()
+        self.qv_adam: dict[str, dict] = {}
+        if cfg.attn_lora_rank > 0 and trunk_layers is not None:
+            for l in cfg.hook_layers:
+                attn = getattr(trunk_layers[l], "self_attn", None)
+                if attn is not None and hasattr(attn, "q_proj") and hasattr(attn, "v_proj"):
+                    for tag, proj in (("q", attn.q_proj), ("v", attn.v_proj)):
+                        key = f"{l}_{tag}"
+                        self.qv_adapters[key] = LoRAAdapter(proj.in_features, proj.out_features, cfg.attn_lora_rank).to(device)
+                        self.qv_adam[key] = {"step": 0, "names": ["a", "b"]}
         r_path = pack_dir / "routers.pt"
         if r_path.exists():
             rec = torch.load(r_path, map_location=device, weights_only=True)
             self.routers.load_state_dict(rec["routers"], strict=False)
             if "adam" in rec:
                 self.router_adam = rec["adam"]
+            if "qv_adapters" in rec and len(self.qv_adapters) > 0:
+                self.qv_adapters.load_state_dict(rec["qv_adapters"], strict=False)
+            if "qv_adam" in rec:
+                self.qv_adam = rec["qv_adam"]
         else:
             for r in self.routers.values():
                 nn.init.normal_(r.weight, std=0.02)
@@ -154,6 +229,8 @@ class MountedFFNPack:
         torch.save({
             "routers": {k: v.detach().cpu() for k, v in self.routers.state_dict().items()},
             "adam": {l: cpu_adam(st) for l, st in self.router_adam.items()},
+            "qv_adapters": {k: v.detach().cpu() for k, v in self.qv_adapters.state_dict().items()},
+            "qv_adam": {k: cpu_adam(st) for k, st in self.qv_adam.items()},
         }, self.pack_dir / "routers.pt")
 
 
@@ -183,11 +260,15 @@ class UpcycledTiledCoder:
     def mount_pack(self, pack_dir: Path, resident_tiles: int = 8, l2_tiles: int = 16) -> MountedFFNPack:
         raw = json.loads((pack_dir / "manifest.json").read_text(encoding="utf-8"))
         raw["hook_layers"] = tuple(raw["hook_layers"])
-        cfg = UpcyclePackConfig(**{k: raw[k] for k in UpcyclePackConfig.__dataclass_fields__})
-        pack = MountedFFNPack(pack_dir, cfg, self.device, resident_tiles=resident_tiles, l2_tiles=l2_tiles)
+        cfg = UpcyclePackConfig(**{k: raw[k] for k in UpcyclePackConfig.__dataclass_fields__ if k in raw})
+        pack = MountedFFNPack(pack_dir, cfg, self.device, resident_tiles=resident_tiles, l2_tiles=l2_tiles, trunk_layers=self.layers)
         self.packs.append(pack)
         self._rebind_hooks()
         return pack
+
+    def reset_memory(self) -> None:
+        for p in self.packs:
+            p.cache.reset_memory()
 
     def unmount_all(self, save: bool = False) -> None:
         for h in self._handles:
@@ -215,6 +296,21 @@ class UpcycledTiledCoder:
                     return (h_new, *out[1:]) if isinstance(out, tuple) else h_new
                 return _hook
             self._handles.append(self.layers[l_idx].register_forward_hook(_make_hook(l_idx)))
+            attn = getattr(self.layers[l_idx], "self_attn", None)
+            if attn is not None and hasattr(attn, "q_proj") and hasattr(attn, "v_proj"):
+                for tag, proj in (("q", attn.q_proj), ("v", attn.v_proj)):
+                    key = f"{l_idx}_{tag}"
+                    if any(key in p.qv_adapters for p in self.packs):
+                        def _make_qv(k_str: str):
+                            def _qv_hook(_m, inp, out):
+                                x_in = inp[0]
+                                d_qv = torch.zeros_like(out)
+                                for pk in self.packs:
+                                    if k_str in pk.qv_adapters:
+                                        d_qv = d_qv + pk.qv_adapters[k_str](x_in)
+                                return out + d_qv
+                            return _qv_hook
+                        self._handles.append(proj.register_forward_hook(_make_qv(key)))
 
     def train_step(self, input_ids: torch.Tensor, lr: float = 5e-4, weight_decay: float = 0.01,
                    quantized_adam: bool = True, grad_clip: float = 1.0) -> dict:
@@ -229,6 +325,7 @@ class UpcycledTiledCoder:
         # Collect active specialist parameters that participated in the forward pass
         active_tiles: list[tuple[MountedFFNPack, int, FFNTile]] = []
         active_routers: list[tuple[MountedFFNPack, str, nn.Parameter]] = []
+        active_qv: list[tuple[MountedFFNPack, str, LoRAAdapter]] = []
         params: list[torch.Tensor] = []
         for pack in self.packs:
             for tid, tile in list(pack.cache.tiles.items()):
@@ -238,6 +335,10 @@ class UpcycledTiledCoder:
             for l_key, r_mod in pack.routers.items():
                 active_routers.append((pack, l_key, r_mod.weight))
                 params.append(r_mod.weight)
+        for pack in self.packs:
+            for qv_key, qv_mod in pack.qv_adapters.items():
+                active_qv.append((pack, qv_key, qv_mod))
+                params.extend([qv_mod.a.weight, qv_mod.b.weight])
 
         grads = torch.autograd.grad(loss, params, allow_unused=True)
         cur = 0
@@ -256,6 +357,14 @@ class UpcycledTiledCoder:
             cur += 1
             if rg is not None:
                 adam_step([rw], [rg], pack.router_adam[l_key], lr, weight_decay, quantized=quantized_adam, max_grad_norm=grad_clip)
+        for pack, qv_key, qv_mod in active_qv:
+            ga, gb = grads[cur], grads[cur + 1]
+            cur += 2
+            if ga is not None or gb is not None:
+                g_clean = [ga if ga is not None else torch.zeros_like(qv_mod.a.weight),
+                           gb if gb is not None else torch.zeros_like(qv_mod.b.weight)]
+                adam_step([qv_mod.a.weight, qv_mod.b.weight], g_clean, pack.qv_adam[qv_key], lr, weight_decay,
+                          quantized=quantized_adam, max_grad_norm=grad_clip)
         return {"loss": float(loss.detach()), "updated_tiles": updated_tiles,
                 "peak_resident": max(p.cache.peak_resident for p in self.packs)}
 
@@ -273,11 +382,13 @@ class UpcycledTiledCoder:
 
 
 def init_upcycle_pack(pack_dir: Path, name: str, base_model: str, d_model: int, d_ff: int,
-                      hook_layers: tuple[int, ...], tiles_per_layer: int = 4, top_k: int = 2) -> UpcyclePackConfig:
+                      hook_layers: tuple[int, ...], tiles_per_layer: int = 4, top_k: int = 2,
+                      mem_rank: int = 32, attn_lora_rank: int = 16) -> UpcyclePackConfig:
     pack_dir.mkdir(parents=True, exist_ok=True)
     cfg = UpcyclePackConfig(
         name=name, base_model=base_model, d_model=d_model, d_ff=d_ff,
         hook_layers=hook_layers, tiles_per_layer=tiles_per_layer, top_k=top_k,
+        mem_rank=mem_rank, attn_lora_rank=attn_lora_rank,
         created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     )
     (pack_dir / "manifest.json").write_text(json.dumps(vars(cfg), indent=2), encoding="utf-8")
