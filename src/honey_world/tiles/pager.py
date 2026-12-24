@@ -10,24 +10,39 @@ import torch
 from .model import Tile, TilesConfig
 
 
-def _quantize_int8(t: torch.Tensor) -> tuple[torch.Tensor, float]:
-    """Symmetric per-tensor INT8 absmax quantization (~4x memory reduction for optimizer moments)."""
+def _quantize_int8(t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | float]:
+    """Per-row symmetric INT8 absmax quantization (~4x memory reduction without cross-row outlier underflow)."""
+    if t.ndim >= 2:
+        scale = t.abs().amax(dim=-1, keepdim=True) / 127.0
+        q = torch.where(scale > 0, torch.clamp(torch.round(t / scale.clamp(min=1e-30)), -127, 127), torch.zeros_like(t)).to(torch.int8)
+        return q, scale.to(torch.float16)
     scale = float(t.abs().max().item()) / 127.0
     if scale == 0.0:
         return torch.zeros(t.shape, dtype=torch.int8, device=t.device), 0.0
     return torch.clamp(torch.round(t / scale), -127, 127).to(torch.int8), scale
 
 
-def _quantize_v_int8(v: torch.Tensor) -> tuple[torch.Tensor, float]:
-    """Unsigned-range INT8 quantization of sqrt(v) to preserve dynamic range and guarantee v >= 0."""
+def _quantize_v_int8(v: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | float]:
+    """Per-row unsigned INT8 quantization of sqrt(v) to preserve dynamic range and guarantee v >= 0."""
     s = v.clamp(min=0.0).sqrt()
+    if s.ndim >= 2:
+        scale = s.amax(dim=-1, keepdim=True) / 127.0
+        q = torch.where(scale > 0, torch.clamp(torch.round(s / scale.clamp(min=1e-30)), 0, 127), torch.zeros_like(s)).to(torch.int8)
+        return q, (-scale).to(torch.float16)  # negative scale tags sqrt-v encoding
     scale = float(s.max().item()) / 127.0
     if scale == 0.0:
         return torch.zeros(v.shape, dtype=torch.int8, device=v.device), 0.0
-    return torch.clamp(torch.round(s / scale), 0, 127).to(torch.int8), -scale  # negative scale tags sqrt-v encoding
+    return torch.clamp(torch.round(s / scale), 0, 127).to(torch.int8), -scale
 
 
-def _dequantize_int8(q: torch.Tensor, scale: float, dtype: torch.dtype) -> torch.Tensor:
+def _dequantize_int8(q: torch.Tensor, scale: torch.Tensor | float, dtype: torch.dtype) -> torch.Tensor:
+    if isinstance(scale, torch.Tensor):
+        sc = scale.to(device=q.device, dtype=dtype)
+        is_sqrt = bool((sc < 0).any().item())
+        if is_sqrt:
+            s = q.to(dtype) * (-sc)
+            return s * s
+        return q.to(dtype) * sc
     if scale == 0.0:
         return torch.zeros(q.shape, dtype=dtype, device=q.device)
     if scale < 0.0:
@@ -36,15 +51,16 @@ def _dequantize_int8(q: torch.Tensor, scale: float, dtype: torch.dtype) -> torch
     return q.to(dtype) * scale
 
 
-def _unpack_moment(entry: tuple, dtype: torch.dtype) -> torch.Tensor:
-    if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[1], float):
+def _unpack_moment(entry: torch.Tensor | tuple, dtype: torch.dtype) -> torch.Tensor:
+    if isinstance(entry, tuple) and len(entry) == 2:
         return _dequantize_int8(entry[0], entry[1], dtype)
     return entry
 
 
 def _move_moment(entry: torch.Tensor | tuple, device: torch.device | str) -> torch.Tensor | tuple:
-    if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[1], float):
-        return (entry[0].to(device), entry[1])
+    if isinstance(entry, tuple) and len(entry) == 2:
+        sc = entry[1].to(device) if isinstance(entry[1], torch.Tensor) else entry[1]
+        return (entry[0].to(device), sc)
     return entry.to(device)
 
 
