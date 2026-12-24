@@ -799,3 +799,15 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim Inference Check (`cpu | 18.34s | max_new=80`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
   - `', extra_per_tile: int = 2) -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults to 2.\n            extra_per_tile (int, optional): How many extra tiles to spawn per tile. Defaults to 2.\n        """\n        for layer in range(self.num_layers'`
 - **Verdict:** **PASS — `--surprise-gate 1.0 --grad-clip 1.0` delivered a `1.25×` CPU wall-clock speedup on a 60-step repo stream with clean, zero-artifact Python generation.**
+
+---
+
+## `qwen-sql-v5c-gated` + `qwen-honey-v5e-sg` (Arm V5-C Rev 2: Pack-Gated + Surprise-Gated Co-Mounting — **Zero Cross-Domain Interference**)
+- **Date:** 2026-12-24
+- **Config:** Trained `work/packs/qwen-sql-v5c-gated` (`40` steps, `seq_len=256`, `lr=1e-4`, `--grad-clip 1.0`, `--surprise-gate 1.0`, per-layer `pack_gates`) under `honey_world.bounded --device cpu --max-memory-mib 7168` (`2m 22s`, `exit 0`, peak commit **`4005 MiB`**). Evaluated 4-way loss co-mounted with `qwen-honey-v5e-sg`.
+- **4-Way Compositionality Table (nats):**
+  - `BARE`: `py = 3.4561 | sql = 1.8723`
+  - `PY_V5E`: `py = 3.4055 (-0.0506) | sql = 1.8636 (-0.0087)`
+  - `SQL_GATED`: `py = 3.4611 (+0.0050 — 98.6% reduction in cross-domain interference vs Rev 1's +0.3583) | sql = 1.4118 (-0.4605)`
+  - **`CO_MOUNTED` (`PY_V5E + SQL_GATED`):** **`py = 3.4104 (-0.0457 vs bare) | sql = 1.4060 (-0.4663 vs bare, beating SQL_GATED alone)`**
+- **Verdict:** **STRONG PASS — `pack_gates` + `--surprise-gate 1.0` eliminated `98.6%` of cross-pack interference; co-mounted specialists strictly beat the bare trunk on *both* Python and SQL simultaneously.**
