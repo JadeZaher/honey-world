@@ -788,3 +788,14 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `V5-D-R2 ABSTAIN` (prompt `'def calculate_shipping(weight):\n    # UNKNOWN: missing'`): `' weight parameter\n    if weight <= 0:\n        raise ValueError("Weight must be a positive number")\n    if weight > 100:\n        return "Shipping cost is $10.00"...'`
   - `V5-D-R2 REPAIR` (prompt `'def merge_intervals(intervals):\n'`): `'    if not intervals:\n        return []\n    intervals.sort(key=lambda x: x[0])\n    merged = [intervals[0]]\n    for start_info_info_info...'`
 - **Verdict:** **PARTIAL PASS — 50% replay + `lr=5e-5` eliminated Rev 1's header-token collapse and preserved valid `merge_intervals` prefix, while trailing `start_info_info...` repetition motivates Arm V5-E's EMA surprise-gated updates (`--surprise-gate`, skipping low-surprise repeated chunks) + grad-clipping in `upcycle.py`.**
+
+---
+
+## `qwen-honey-v5e-sg` (Arm V5-E: EMA Surprise-Gated Continual Training + `grad_clip=1.0`)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` hybrid pack (`work/packs/qwen-honey-v5e-sg`, `60` steps, `seq_len=256`, `lr=1e-4`, `--grad-clip 1.0`, **`--surprise-gate 1.0`**, `--auto-spawn 20`, `resident_tiles=8`, `l2_tiles=32`) on `work/corpora/honey-repo-v5a.txt` under `honey_world.bounded --device cpu --max-memory-mib 7168`.
+- **Runtime & Peak Commit:** **`3m 37s`** (`1.25×` faster wall-clock than matched ungated `qwen-honey-v5a-lr1e4` at `4m 32s`), `exit 0`, peak commit **`4205 MiB`**.
+- **Held-Out Repo Loss (`src/honey_world/tiles/upcycle.py[:256]`):** `bare = 3.4561` | `v5a_ungated = 3.3557` (`-0.1004`) | **`v5e_surprise_gate = 3.4006`** (`-0.0555` nats in `20.2%` less wall-clock).
+- **Verbatim Inference Check (`cpu | 18.34s | max_new=80`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
+  - `', extra_per_tile: int = 2) -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults to 2.\n            extra_per_tile (int, optional): How many extra tiles to spawn per tile. Defaults to 2.\n        """\n        for layer in range(self.num_layers'`
+- **Verdict:** **PASS — `--surprise-gate 1.0 --grad-clip 1.0` delivered a `1.25×` CPU wall-clock speedup on a 60-step repo stream with clean, zero-artifact Python generation.**
