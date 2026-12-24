@@ -6,7 +6,8 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-from honey_world.tiles.upcycle import UpcycledTiledCoder, init_upcycle_pack
+from honey_world.tiles.pager import _unpack_moment
+from honey_world.tiles.upcycle import UpcycledTiledCoder, init_upcycle_pack, run_continual_train
 
 
 class _TinyAttn(nn.Module):
@@ -85,3 +86,108 @@ def test_upcycle_day0_identity_multipack_and_zero_base_drift(tmp_path: Path) -> 
     assert len(coder.packs[0].qv_adapters) == 4  # 2 layers x (q, v)
     with torch.no_grad():
         assert torch.allclose(coder.trunk(toks), trained_logits, atol=1e-6)
+
+
+def test_spawn_tiles_preserves_slab_ids_day0_logits_and_trains_expanded_pool(tmp_path: Path) -> None:
+    torch.manual_seed(11)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    toks = torch.randint(0, 64, (2, 16))
+    base_logits = trunk(toks).detach().clone()
+
+    # 1. Newly spawned zero-init tiles preserve exact Day-0 logits even when actively routed (top_k=4 > old_k=2)
+    coder = UpcycledTiledCoder(trunk)
+    p_day0 = tmp_path / "pack_day0"
+    init_upcycle_pack(p_day0, "pack_day0", "tiny", d_model=32, d_ff=64, hook_layers=(1, 3), tiles_per_layer=2, top_k=4)
+    pack0 = coder.mount_pack(p_day0, resident_tiles=4, l2_tiles=8)
+    assert pack0.spawn_tiles(extra_per_layer=2, jitter=1e-3, seed=7) == 4
+    assert pack0.cfg.tiles_per_layer == 4
+    with torch.no_grad():
+        assert torch.allclose(coder.trunk(toks), base_logits, atol=1e-6)
+    coder.unmount_all(save=False)
+
+    # 2. Trained tiles flushed to PackedSlabStore suffer zero ID collision across layers after spawn_tiles()
+    p_grow = tmp_path / "pack_grow"
+    init_upcycle_pack(p_grow, "pack_grow", "tiny", d_model=32, d_ff=64, hook_layers=(1, 3), tiles_per_layer=2, top_k=2)
+    pack = coder.mount_pack(p_grow, resident_tiles=4, l2_tiles=8)
+    for _ in range(4):
+        coder.train_step(toks, lr=5e-3)
+
+    # Snapshot trained weights, router rows, and quantized INT8 router Adam moments, then flush to PackedSlabStore
+    saved_w_down: dict[tuple[int, int], torch.Tensor] = {}
+    for l in (1, 3):
+        for k in range(2):
+            tid = pack.tile_id(l, k)
+            saved_w_down[(l, k)] = pack.cache.get(tid).w_down.weight.detach().clone()
+            assert torch.count_nonzero(saved_w_down[(l, k)]) > 0
+    old_routers = {l: pack.routers[str(l)].weight.detach().clone() for l in (1, 3)}
+    old_m = {l: _unpack_moment(pack.router_adam[str(l)]["w"][0], torch.float32).clone() for l in (1, 3)}
+    old_v = {l: _unpack_moment(pack.router_adam[str(l)]["w"][1], torch.float32).clone() for l in (1, 3)}
+    pack.cache.flush()
+    assert len(pack.cache.tiles) == 0 and (p_grow / "tiles.slab").exists()
+
+    # Dynamically expand 2 -> 4 tiles/layer
+    assert pack.spawn_tiles(extra_per_layer=2, jitter=1e-3, seed=19) == 4
+    assert pack.cfg.tiles_per_layer == 4
+    probe_x = torch.randn(4, 32)
+    for l in (1, 3):
+        rw = pack.routers[str(l)].weight.detach()
+        assert rw.shape == (4, 32) and torch.equal(rw[:2], old_routers[l])
+        m_new = _unpack_moment(pack.router_adam[str(l)]["w"][0], torch.float32)
+        v_new = _unpack_moment(pack.router_adam[str(l)]["w"][1], torch.float32)
+        assert torch.equal(m_new[:2], old_m[l]) and torch.count_nonzero(m_new[2:]) == 0
+        assert torch.equal(v_new[:2], old_v[l]) and torch.count_nonzero(v_new[2:]) == 0
+
+        # Existing tiles reload from PackedSlabStore with zero ID collision (including layer 3 at pos=1!)
+        for k in range(2):
+            reloaded = pack.cache.get(pack.tile_id(l, k))
+            assert torch.equal(reloaded.w_down.weight, saved_w_down[(l, k)])
+        # Newly spawned tiles (k=2, 3) are zero-init at Day-0 (exact zero delta before training)
+        for k in (2, 3):
+            spawned_tile = pack.cache.get(pack.tile_id(l, k))
+            assert torch.count_nonzero(spawned_tile.w_down.weight) == 0
+            with torch.no_grad():
+                assert torch.count_nonzero(spawned_tile(probe_x)) == 0
+
+    # 3. Immediate continual training on the expanded 4-tiles/layer pool + clean slab reload
+    summary = run_continual_train(coder, toks.reshape(1, -1), steps=8, seq_len=32, lr=5e-3, auto_spawn=0, seed=5)
+    assert summary["final_loss"] < summary["initial_loss"]
+    assert any(
+        torch.count_nonzero(pack.cache.get(pack.tile_id(l, k)).w_down.weight) > 0
+        for l in (1, 3) for k in (2, 3)
+    )
+    coder.reset_memory()
+    with torch.no_grad():
+        expanded_logits = coder.trunk(toks).detach().clone()
+    coder.unmount_all(save=True)
+    remounted = coder.mount_pack(p_grow, resident_tiles=4, l2_tiles=8)
+    assert remounted.cfg.tiles_per_layer == 4
+    with torch.no_grad():
+        assert torch.allclose(coder.trunk(toks), expanded_logits, atol=1e-6)
+
+
+def test_ingest_long_context_auto_spawn_and_householder_memory(tmp_path: Path) -> None:
+    torch.manual_seed(23)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    coder = UpcycledTiledCoder(trunk)
+    p_mem = tmp_path / "pack_mem"
+    init_upcycle_pack(
+        p_mem, "pack_mem", "tiny", d_model=32, d_ff=64,
+        hook_layers=(1, 3), tiles_per_layer=2, top_k=2, mem_rank=16,
+    )
+    # Use tight resident_tiles=3 to exercise fast_S preservation across LRU evictions during streaming
+    pack = coder.mount_pack(p_mem, resident_tiles=3, l2_tiles=8)
+
+    long_seq = torch.randint(0, 64, (1, 72))  # 72 > window=16 -> 8 overlapping chunks at stride=8
+    stats = coder.ingest_long_context(long_seq, window=16, stride=8, auto_spawn_every_chunks=2)
+    assert stats["tokens"] == 72
+    assert stats["chunks"] == 8
+    assert stats["spawn_events"] == 4
+    assert pack.cfg.tiles_per_layer == 10 and stats["tiles_per_layer"] == [10]
+    assert stats["active_memory_tiles"] > 0 and stats["mean_s_norm"] > 0.0
+
+    all_s = [s for s in pack.cache.fast_S.values()] + [t.S for t in pack.cache.tiles.values() if t.S is not None]
+    assert any(torch.isfinite(s).all() and float(s.norm().item()) > 0.0 for s in all_s)
+
+    coder.reset_memory()
+    assert len(pack.cache.fast_S) == 0
+    assert all(float(t.S.norm().item()) == 0.0 for t in pack.cache.tiles.values() if t.S is not None)

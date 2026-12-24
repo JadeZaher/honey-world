@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import torch
@@ -31,7 +31,22 @@ class UpcyclePackConfig:
     top_k: int = 2
     mem_rank: int = 32
     attn_lora_rank: int = 16
+    layer_stride: int = 10000
     created_at: str = ""
+
+
+def _grow_router_moment(entry: torch.Tensor | tuple, extra_rows: int) -> torch.Tensor | tuple:
+    """Append `extra_rows` zero rows along dim 0 of an FP32 or per-row INT8 quantized Adam moment."""
+    if isinstance(entry, tuple) and len(entry) == 2:
+        q, sc = entry
+        q_pad = torch.zeros((extra_rows, *q.shape[1:]), dtype=q.dtype, device=q.device)
+        q_new = torch.cat([q, q_pad], dim=0)
+        if isinstance(sc, torch.Tensor):
+            sc_pad = torch.zeros((extra_rows, *sc.shape[1:]), dtype=sc.dtype, device=sc.device)
+            return (q_new, torch.cat([sc, sc_pad], dim=0))
+        return (q_new, sc)
+    pad = torch.zeros((extra_rows, *entry.shape[1:]), dtype=entry.dtype, device=entry.device)
+    return torch.cat([entry, pad], dim=0)
 
 
 class FFNTile(nn.Module):
@@ -124,6 +139,7 @@ class FFNTileCache:
         self.mem_rank = mem_rank
         self.tiles: dict[int, FFNTile] = {}
         self.adam: dict[int, dict] = {}
+        self.fast_S: dict[int, torch.Tensor] = {}
         self.dirty: set[int] = set()
         self.peak_resident = 0
 
@@ -139,18 +155,23 @@ class FFNTileCache:
             else:
                 self.adam[index] = fresh_ffn_adam(self.mem_rank)
             tile.to(self.device)
+            if index in self.fast_S and tile.S is not None:
+                tile.S = self.fast_S[index].to(device=self.device, dtype=tile.S.dtype).clone()
             self.tiles[index] = tile
             self.peak_resident = max(self.peak_resident, len(self.tiles))
         self.tiles[index] = self.tiles.pop(index)
         return self.tiles[index]
 
     def reset_memory(self) -> None:
+        self.fast_S.clear()
         for t in self.tiles.values():
             t.reset_memory()
 
     def evict(self, index: int) -> None:
-        if index in self.dirty:
-            t = self.tiles[index]
+        t = self.tiles.get(index)
+        if t is not None and t.S is not None and bool(torch.count_nonzero(t.S).item() > 0):
+            self.fast_S[index] = t.S.detach().cpu()
+        if index in self.dirty and t is not None:
             self.store.save(index, {"weights": cpu_state(t.state_dict()), "adam": cpu_adam(self.adam[index]), "seed": t.seed})
         self.dirty.discard(index)
         self.adam.pop(index, None)
@@ -199,7 +220,43 @@ class MountedFFNPack:
 
     def tile_id(self, layer_idx: int, local_k: int) -> int:
         pos = self.cfg.hook_layers.index(layer_idx)
-        return pos * self.cfg.tiles_per_layer + local_k
+        return pos * self.cfg.layer_stride + local_k
+
+    @torch.no_grad()
+    def spawn_tiles(self, extra_per_layer: int = 2, jitter: float = 1e-3, seed: int = 7) -> int:
+        """Dynamically expand `cfg.tiles_per_layer` by `extra_per_layer` across all `cfg.hook_layers`.
+
+        Preserves existing router rows, per-row INT8/FP32 router Adam moments, and `PackedSlabStore`
+        tile IDs (via `cfg.layer_stride`), initializing new router rows from existing rows + `jitter`.
+        Returns the updated `tiles_per_layer`.
+        """
+        if extra_per_layer <= 0:
+            raise ValueError(f"extra_per_layer ({extra_per_layer}) must be positive")
+        old_k = self.cfg.tiles_per_layer
+        new_k = old_k + extra_per_layer
+        if new_k > self.cfg.layer_stride:
+            raise ValueError(f"Expanded tiles_per_layer ({new_k}) exceeds layer_stride ({self.cfg.layer_stride})")
+        g = torch.Generator(device="cpu").manual_seed(seed)
+        for l in self.cfg.hook_layers:
+            l_key = str(l)
+            old_w = self.routers[l_key].weight.detach()
+            order = torch.argsort(old_w.norm(dim=-1), descending=True)
+            parent_idx = [int(order[j % old_k].item()) for j in range(extra_per_layer)]
+            src_rows = old_w[parent_idx].clone()
+            noise = torch.randn(src_rows.shape, generator=g, dtype=torch.float32).to(
+                device=old_w.device, dtype=old_w.dtype
+            ) * jitter
+            full_w = torch.cat([old_w, src_rows + noise], dim=0)
+            new_router = nn.Linear(self.cfg.d_model, new_k, bias=False).to(device=old_w.device, dtype=old_w.dtype)
+            new_router.weight.copy_(full_w)
+            self.routers[l_key] = new_router
+
+            st = self.router_adam.get(l_key)
+            if st is not None and "w" in st:
+                m_old, v_old = st["w"]
+                st["w"] = (_grow_router_moment(m_old, extra_per_layer), _grow_router_moment(v_old, extra_per_layer))
+        self.cfg = replace(self.cfg, tiles_per_layer=new_k)
+        return new_k
 
     def forward_layer(self, layer_idx: int, hidden: torch.Tensor) -> torch.Tensor:
         """Compute additive specialist FFN delta for `hidden` [B, T, D] at `layer_idx`."""
@@ -259,9 +316,19 @@ class UpcycledTiledCoder:
 
     def mount_pack(self, pack_dir: Path, resident_tiles: int = 8, l2_tiles: int = 16) -> MountedFFNPack:
         raw = json.loads((pack_dir / "manifest.json").read_text(encoding="utf-8"))
+        legacy_ids = "layer_stride" not in raw
         raw["hook_layers"] = tuple(raw["hook_layers"])
         cfg = UpcyclePackConfig(**{k: raw[k] for k in UpcyclePackConfig.__dataclass_fields__ if k in raw})
         pack = MountedFFNPack(pack_dir, cfg, self.device, resident_tiles=resident_tiles, l2_tiles=l2_tiles, trunk_layers=self.layers)
+        if legacy_ids and isinstance(pack.cache.store.backing, PackedSlabStore):
+            slab = pack.cache.store.backing
+            old_k = cfg.tiles_per_layer
+            max_legacy = len(cfg.hook_layers) * old_k
+            if slab.index and all(0 <= int(k) < max_legacy for k in slab.index):
+                slab.index = {
+                    str((int(k) // old_k) * cfg.layer_stride + (int(k) % old_k)): v
+                    for k, v in slab.index.items()
+                }
         self.packs.append(pack)
         self._rebind_hooks()
         return pack
@@ -369,6 +436,68 @@ class UpcycledTiledCoder:
                 "peak_resident": max(p.cache.peak_resident for p in self.packs)}
 
     @torch.no_grad()
+    def ingest_long_context(
+        self,
+        input_ids: torch.Tensor,
+        window: int = 1024,
+        stride: int = 512,
+        auto_spawn_every_chunks: int = 0,
+    ) -> dict:
+        """Stream an arbitrarily long `[1, L]` sequence in sliding windows through the frozen trunk + mounted packs
+        to populate `S_tile` Householder fast-weight memory, optionally calling `pack.spawn_tiles(2)` on the fly."""
+        if not self.packs:
+            raise RuntimeError("Mount at least one specialist pack before calling ingest_long_context().")
+        if window <= 0 or stride <= 0:
+            raise ValueError(f"window ({window}) and stride ({stride}) must be positive")
+        if input_ids.ndim == 1:
+            input_ids = input_ids.unsqueeze(0)
+        seq_len = int(input_ids.size(1))
+        if seq_len == 0:
+            return {
+                "tokens": 0, "chunks": 0, "spawn_events": 0, "spawned_tiles": 0,
+                "tiles_per_layer": [p.cfg.tiles_per_layer for p in self.packs],
+                "active_memory_tiles": 0, "mean_s_norm": 0.0,
+            }
+
+        chunks = 0
+        spawn_events = 0
+        spawned_tiles = 0
+        pos = 0
+        while True:
+            end = min(pos + window, seq_len)
+            chunk = input_ids[:, pos:end].to(self.device)
+            self.trunk(input_ids=chunk)
+            chunks += 1
+            if auto_spawn_every_chunks > 0 and chunks % auto_spawn_every_chunks == 0:
+                for pack in self.packs:
+                    pack.spawn_tiles(2, seed=7 + pack.cfg.tiles_per_layer)
+                    spawned_tiles += 2 * len(pack.cfg.hook_layers)
+                spawn_events += 1
+            if end >= seq_len:
+                break
+            pos += stride
+
+        s_norms: list[float] = []
+        for pack in self.packs:
+            merged_s: dict[int, torch.Tensor] = dict(pack.cache.fast_S)
+            for tid, tile in pack.cache.tiles.items():
+                if tile.S is not None:
+                    merged_s[tid] = tile.S
+            for s_mat in merged_s.values():
+                nrm = float(s_mat.norm().item())
+                if nrm > 0.0:
+                    s_norms.append(nrm)
+        return {
+            "tokens": seq_len,
+            "chunks": chunks,
+            "spawn_events": spawn_events,
+            "spawned_tiles": spawned_tiles,
+            "tiles_per_layer": [p.cfg.tiles_per_layer for p in self.packs],
+            "active_memory_tiles": len(s_norms),
+            "mean_s_norm": (sum(s_norms) / len(s_norms)) if s_norms else 0.0,
+        }
+
+    @torch.no_grad()
     def generate_code(self, prompt: str, max_new_tokens: int = 96, temperature: float = 0.0) -> str:
         assert self.tokenizer is not None, "Tokenizer required for generate_code()"
         enc = self.tokenizer(prompt, return_tensors="pt").to(self.device)
@@ -383,26 +512,98 @@ class UpcycledTiledCoder:
 
 def init_upcycle_pack(pack_dir: Path, name: str, base_model: str, d_model: int, d_ff: int,
                       hook_layers: tuple[int, ...], tiles_per_layer: int = 4, top_k: int = 2,
-                      mem_rank: int = 32, attn_lora_rank: int = 16) -> UpcyclePackConfig:
+                      mem_rank: int = 32, attn_lora_rank: int = 16, layer_stride: int = 10000) -> UpcyclePackConfig:
     pack_dir.mkdir(parents=True, exist_ok=True)
     cfg = UpcyclePackConfig(
         name=name, base_model=base_model, d_model=d_model, d_ff=d_ff,
         hook_layers=hook_layers, tiles_per_layer=tiles_per_layer, top_k=top_k,
-        mem_rank=mem_rank, attn_lora_rank=attn_lora_rank,
+        mem_rank=mem_rank, attn_lora_rank=attn_lora_rank, layer_stride=layer_stride,
         created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     )
     (pack_dir / "manifest.json").write_text(json.dumps(vars(cfg), indent=2), encoding="utf-8")
     return cfg
 
 
-def main() -> None:
+def run_continual_train(
+    coder: UpcycledTiledCoder,
+    token_ids: torch.Tensor,
+    steps: int = 20,
+    seq_len: int = 256,
+    lr: float = 5e-4,
+    weight_decay: float = 0.01,
+    auto_spawn: int = 0,
+    seed: int = 7,
+    log_every: int = 0,
+) -> dict:
+    """Run `steps` of bounded-memory continual specialist training over `token_ids` `[1, N]`."""
+    if token_ids.ndim == 1:
+        token_ids = token_ids.unsqueeze(0)
+    n_tok = int(token_ids.size(1))
+    if n_tok < 2:
+        raise ValueError(f"Training corpus must contain at least 2 tokens (got {n_tok})")
+    g = torch.Generator(device="cpu").manual_seed(seed)
+    losses: list[float] = []
+    spawned = 0
+    t0 = time.monotonic()
+    for step in range(1, steps + 1):
+        if n_tok <= seq_len:
+            batch = token_ids
+        else:
+            off = int(torch.randint(0, n_tok - seq_len + 1, (1,), generator=g).item())
+            batch = token_ids[:, off : off + seq_len]
+        m = coder.train_step(batch, lr=lr, weight_decay=weight_decay)
+        losses.append(m["loss"])
+        if auto_spawn > 0 and step % auto_spawn == 0:
+            for pack in coder.packs:
+                pack.spawn_tiles(2, seed=seed + step + pack.cfg.tiles_per_layer)
+                spawned += 2 * len(pack.cfg.hook_layers)
+        if log_every > 0 and (step == 1 or step % log_every == 0 or step == steps):
+            tpl = ",".join(str(p.cfg.tiles_per_layer) for p in coder.packs)
+            print(
+                f"[train {step}/{steps} | loss={m['loss']:.4f} | updated_tiles={m['updated_tiles']} "
+                f"| tiles/layer={tpl} | {time.monotonic() - t0:.2f}s]"
+            )
+    for pack in coder.packs:
+        pack.save()
+    return {
+        "steps": steps,
+        "initial_loss": losses[0] if losses else 0.0,
+        "final_loss": losses[-1] if losses else 0.0,
+        "spawned_tiles": spawned,
+        "tiles_per_layer": [p.cfg.tiles_per_layer for p in coder.packs],
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Tiled-MoE Upcycling CLI (frozen open coder trunk + paged FFN specialist packs).")
+    p.add_argument("mode", nargs="?", choices=("infer", "train", "ingest"), default=None,
+                   help="Optional mode subcommand ('infer', 'train', or 'ingest').")
     p.add_argument("--model", default="Qwen/Qwen2.5-Coder-0.5B")
     p.add_argument("--pack", type=Path, required=True)
     p.add_argument("--prompt", default="def binary_search(arr, target):\n")
     p.add_argument("--max-new", type=int, default=96)
     p.add_argument("--device", default="auto")
-    args = p.parse_args()
+    p.add_argument("--train-corpus", type=Path, default=None,
+                   help="UTF-8 text/code corpus path for continual specialist training.")
+    p.add_argument("--steps", type=int, default=20, help="Number of continual specialist training steps.")
+    p.add_argument("--seq-len", type=int, default=256, help="Token chunk length per continual training step.")
+    p.add_argument("--lr", type=float, default=5e-4, help="Specialist AdamW learning rate.")
+    p.add_argument("--weight-decay", type=float, default=0.01)
+    p.add_argument("--auto-spawn", type=int, default=0,
+                   help="Dynamically spawn +2 tiles/layer every N train steps (or ingest chunks).")
+    p.add_argument("--ingest-file", type=Path, default=None,
+                   help="Optional long-context file to stream into Householder fast-weight memory before generation.")
+    p.add_argument("--window", type=int, default=1024, help="Sliding window size for long-context ingestion.")
+    p.add_argument("--stride", type=int, default=512, help="Sliding window stride for long-context ingestion.")
+    p.add_argument("--resident-tiles", type=int, default=8)
+    p.add_argument("--l2-tiles", type=int, default=16)
+    p.add_argument("--seed", type=int, default=7)
+    args = p.parse_args(argv)
+    if args.mode == "train" and args.train_corpus is None:
+        p.error("--train-corpus is required when mode is 'train'")
+    if args.mode == "ingest" and args.ingest_file is None:
+        p.error("--ingest-file is required when mode is 'ingest'")
+
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     hw = detect_hardware(preferred_device=args.device)
@@ -415,7 +616,28 @@ def main() -> None:
         hooks = tuple(range(max(0, n_layers - 4), n_layers))
         init_upcycle_pack(args.pack, args.pack.name, args.model, trunk.config.hidden_size,
                           min(1024, trunk.config.intermediate_size // 4), hooks)
-    coder.mount_pack(args.pack)
+    coder.mount_pack(args.pack, resident_tiles=args.resident_tiles, l2_tiles=args.l2_tiles)
+
+    if args.train_corpus is not None:
+        text_corpus = args.train_corpus.read_text(encoding="utf-8", errors="replace")
+        corpus_ids = tok(text_corpus, return_tensors="pt")["input_ids"]
+        summary = run_continual_train(
+            coder, corpus_ids, steps=args.steps, seq_len=args.seq_len, lr=args.lr,
+            weight_decay=args.weight_decay, auto_spawn=args.auto_spawn, seed=args.seed,
+            log_every=max(1, args.steps // 5),
+        )
+        print(json.dumps(summary))
+        if args.mode == "train":
+            return
+
+    if args.ingest_file is not None:
+        long_text = args.ingest_file.read_text(encoding="utf-8", errors="replace")
+        long_ids = tok(long_text, return_tensors="pt")["input_ids"]
+        ing = coder.ingest_long_context(
+            long_ids, window=args.window, stride=args.stride, auto_spawn_every_chunks=args.auto_spawn,
+        )
+        print(json.dumps(ing))
+
     t0 = time.monotonic()
     text = coder.generate_code(args.prompt, max_new_tokens=args.max_new)
     print(f"[{hw.device} | {time.monotonic() - t0:.2f}s | model={args.model} | pack={args.pack.name}]")
