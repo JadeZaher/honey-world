@@ -833,3 +833,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim Inference Check (`cpu | 17.06s | max_new=80`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
   - `', extra_per_tile: int = 2) -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): Extra tiles to spawn per layer. Defaults to 2.\n            extra_per_tile (int, optional): Extra tiles to spawn per tile. Defaults to 2.\n        """\n        for layer in range(self._num_layers):\n            for'`
 - **Verdict:** **PASS — Full V5 stack (`ProductKeyTileRouter` + `pack_gates` + `S_tile` + Q/V LoRA + `--surprise-gate 1.0` + dynamic `spawn_tiles` across `side` boundary) verified end-to-end on CPU with clean, zero-artifact Python decode.**
+
+---
+
+## `qwen-honey-q8-v5g` (Arm V5-G: Per-Row INT8 Quantized Disk Slabs + Full V5 Stack)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` frozen trunk + `work/packs/qwen-honey-q8-v5g` (`use_product_key=True`, **`quantize_slab=True`**, `hook_layers=[20..23]`, `d_ff=1024`, `mem_rank=32`, `attn_lora_rank=16`, `layer_stride=10000`, `resident_tiles=8`, `l2_tiles=32`), trained `30` steps (`seq_len=256`, `lr=1e-4`, `--grad-clip 1.0`, `--surprise-gate 1.0`, `--auto-spawn 15`) on `work/corpora/honey-repo-v5a.txt` under `honey_world.bounded --device cpu --max-memory-mib 7168`.
+- **Runtime, Peak Commit & Disk Footprint:** **`2m 07s`** (`exit 0`, peak commit **`3885 MiB`** — `-410 MiB` below FP32 `qwen-honey-pk-v5f`). Dynamically grew `tiles_per_layer` **`4 → 8`** (`32` total hybrid tiles). Disk `tiles.slab`: **`112 MiB` vs `259 MiB` FP32 (`2.31×` smaller on NVMe, including INT8 Adam moments)**.
+- **Verbatim Inference Check (`cpu | 15.13s | max_new=80`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
+  - `') -> None:\n        """\n        Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): The number of extra tiles to spawn per layer. Defaults to 2.\n        """\n        for layer in range(self.num_layers):\n            for tile in range(extra_per_layer):\n                self.spawn_tile()  # in the next layer'`
+- **Verdict:** **PASS — `--quantize-slab` shrank the live 32-tile `Qwen2.5-Coder-0.5B` `.slab` `2.31×` (`259 → 112 MiB`) and lowered peak RAM `-410 MiB` (`4295 → 3885 MiB`) with fast, clean `15.13s` CPU decode.**
