@@ -98,14 +98,14 @@ class FFNTile(nn.Module):
             q = F.normalize(self.w_mq(h), dim=-1)
             mem_read = self.w_mo(q @ self.S.T)
             out = out + mem_read
-            # O(1) contractive Householder update on pooled chunk summary (out-of-place for autograd safety;
+            # Gated token-level batched delta-rule write (out-of-place for autograd safety;
             # stays differentiable during training so episodic BPTT flows across chunks through `self.S`).
-            h_bar = h.mean(dim=0)
-            k = F.normalize(self.w_mk(h_bar), dim=-1)
-            v = self.w_mv(h_bar)
-            beta = 0.2 * torch.sigmoid(self.w_mbeta(h_bar)).squeeze(-1)
-            proj = self.S @ k
-            self.S = 0.95 * self.S + beta * torch.outer(v - proj, k)
+            k = F.normalize(self.w_mk(h), dim=-1)  # [N, r]
+            v = self.w_mv(h)  # [N, r]
+            beta = 0.25 * torch.sigmoid(self.w_mbeta(h))  # [N, 1]
+            err = v - (k @ self.S.T)  # [N, r]
+            delta_s = ((beta * err).T @ k) / max(1, h.size(0))  # [r, r]
+            self.S = 0.95 * self.S + delta_s
         return out
 
 
