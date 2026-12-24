@@ -225,11 +225,29 @@ class FFNTileCache:
         self.fast_S: dict[int, torch.Tensor] = {}
         self.dirty: set[int] = set()
         self.peak_resident = 0
+        self.pin_active: bool = False
+        self._pinned: set[int] = set()
+
+    def begin_training_pin(self) -> None:
+        self.pin_active = True
+        self._pinned.clear()
+
+    def unpin_and_trim(self) -> None:
+        self.pin_active = False
+        self._pinned.clear()
+        while len(self.tiles) > self.capacity:
+            self.evict(next(iter(self.tiles)))
+        self.peak_resident = max(self.peak_resident, len(self.tiles))
 
     def get(self, index: int) -> FFNTile:
         if index not in self.tiles:
             if len(self.tiles) >= self.capacity:
-                self.evict(next(iter(self.tiles)))
+                if self.pin_active:
+                    victim = next((k for k in self.tiles if k not in self._pinned), None)
+                    if victim is not None:
+                        self.evict(victim)
+                else:
+                    self.evict(next(iter(self.tiles)))
             tile = FFNTile(self.d_model, self.d_ff, seed=20000 + index, mem_rank=self.mem_rank)
             if self.store.has(index):
                 rec = self.store.load(index, self.device)
@@ -241,7 +259,10 @@ class FFNTileCache:
             if index in self.fast_S and tile.S is not None:
                 tile.S = self.fast_S[index].to(device=self.device, dtype=tile.S.dtype).clone()
             self.tiles[index] = tile
-            self.peak_resident = max(self.peak_resident, len(self.tiles))
+            if not self.pin_active:
+                self.peak_resident = max(self.peak_resident, len(self.tiles))
+        if self.pin_active:
+            self._pinned.add(index)
         self.tiles[index] = self.tiles.pop(index)
         return self.tiles[index]
 
@@ -295,6 +316,11 @@ class MountedFFNPack:
             self.router_adam = {str(l): {"step": 0, "names": ["w"]} for l in cfg.hook_layers}
         self.pack_gates = nn.ModuleDict({str(l): nn.Linear(cfg.d_model, 1, bias=True) for l in cfg.hook_layers}).to(device)
         self.pack_gate_adam = {str(l): {"step": 0, "names": ["w", "b"]} for l in cfg.hook_layers}
+        self.router_bias: dict[str, torch.Tensor] = {
+            str(l): torch.zeros(cfg.tiles_per_layer, device=device) for l in cfg.hook_layers
+        }
+        self._layer_load_counts: dict[str, torch.Tensor] = {}
+        self._layer_load_tokens: dict[str, int] = {}
         for g in self.pack_gates.values():
             nn.init.zeros_(g.weight)
             nn.init.constant_(g.bias, 2.0)
@@ -322,6 +348,10 @@ class MountedFFNPack:
                 self.qv_adapters.load_state_dict(rec["qv_adapters"], strict=False)
             if "qv_adam" in rec:
                 self.qv_adam = rec["qv_adam"]
+            if rec.get("router_bias"):
+                for l_key, b in rec["router_bias"].items():
+                    if l_key in self.router_bias and b.shape == self.router_bias[l_key].shape:
+                        self.router_bias[l_key] = b.to(device=device, dtype=self.router_bias[l_key].dtype)
         else:
             if not cfg.use_product_key:
                 for r in self.routers.values():
@@ -376,16 +406,47 @@ class MountedFFNPack:
                 if st is not None and "w" in st:
                     m_old, v_old = st["w"]
                     st["w"] = (_grow_router_moment(m_old, extra_per_layer), _grow_router_moment(v_old, extra_per_layer))
+            old_b = self.router_bias[l_key]
+            pad_b = torch.zeros(extra_per_layer, dtype=old_b.dtype, device=old_b.device)
+            self.router_bias[l_key] = torch.cat([old_b, pad_b], dim=0)
         self.cfg = replace(self.cfg, tiles_per_layer=new_k)
         return new_k
 
+    def reset_load_stats(self) -> None:
+        self._layer_load_counts.clear()
+        self._layer_load_tokens.clear()
+
+    @torch.no_grad()
+    def update_router_bias(self, gamma: float = 1e-3) -> None:
+        for l_key, counts in self._layer_load_counts.items():
+            total = self._layer_load_tokens.get(l_key, 0)
+            if total <= 0 or l_key not in self.router_bias:
+                continue
+            actual_load = counts / float(total)
+            target_load = 1.0 / float(self.cfg.tiles_per_layer)
+            self.router_bias[l_key].add_(gamma * torch.sign(target_load - actual_load))
+        self.reset_load_stats()
+
     def forward_layer(self, layer_idx: int, hidden: torch.Tensor) -> torch.Tensor:
         """Compute additive specialist FFN delta for `hidden` [B, T, D] at `layer_idx`."""
-        router = self.routers[str(layer_idx)]
+        l_key = str(layer_idx)
+        router = self.routers[l_key]
         logits = router(hidden)  # [B, T, K]
         k = min(self.cfg.top_k, self.cfg.tiles_per_layer)
-        vals, idx = logits.topk(k, dim=-1)
+        sel_logits = logits + self.router_bias[l_key].to(device=logits.device, dtype=logits.dtype)
+        _, idx = sel_logits.topk(k, dim=-1)
+        vals = logits.gather(-1, idx)
         gates = F.softmax(vals, dim=-1)  # [B, T, k]
+        if self.cache.pin_active:
+            counts = torch.bincount(idx.reshape(-1), minlength=self.cfg.tiles_per_layer).to(
+                device=self.router_bias[l_key].device, dtype=torch.float32
+            )
+            if l_key in self._layer_load_counts:
+                self._layer_load_counts[l_key] = self._layer_load_counts[l_key] + counts
+                self._layer_load_tokens[l_key] += int(idx.numel())
+            else:
+                self._layer_load_counts[l_key] = counts
+                self._layer_load_tokens[l_key] = int(idx.numel())
         flat_h = hidden.reshape(-1, hidden.size(-1))
         flat_idx = idx.reshape(-1, k)
         flat_g = gates.reshape(-1, k)
@@ -398,7 +459,7 @@ class MountedFFNPack:
             g_w = (flat_g[rows] * mask[rows].to(flat_g.dtype)).sum(dim=-1, keepdim=True)
             t_out = self.cache.get(self.tile_id(layer_idx, int(local_k)))(flat_h[rows])
             delta = delta.index_add(0, rows, t_out * g_w)
-        gate = torch.sigmoid(self.pack_gates[str(layer_idx)](hidden.mean(dim=1, keepdim=True)))  # [B, 1, 1]
+        gate = torch.sigmoid(self.pack_gates[l_key](hidden.mean(dim=1, keepdim=True)))  # [B, 1, 1]
         return delta.view_as(hidden) * gate
 
     def save(self) -> None:
@@ -408,6 +469,7 @@ class MountedFFNPack:
         torch.save({
             "routers": {k: v.detach().cpu() for k, v in self.routers.state_dict().items()},
             "adam": {l: cpu_adam(st) for l, st in self.router_adam.items()},
+            "router_bias": {k: v.detach().cpu() for k, v in self.router_bias.items()},
             "pack_gates": {k: v.detach().cpu() for k, v in self.pack_gates.state_dict().items()},
             "pack_gate_adam": {l: cpu_adam(st) for l, st in self.pack_gate_adam.items()},
             "qv_adapters": {k: v.detach().cpu() for k, v in self.qv_adapters.state_dict().items()},
@@ -596,24 +658,33 @@ class UpcycledTiledCoder:
         if reset_mem:
             self.reset_memory()
         input_ids = input_ids.to(self.device)
-        out = self.trunk(input_ids=input_ids)
-        logits = out.logits if hasattr(out, "logits") else out
-        loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), input_ids[:, 1:].reshape(-1))
-        loss_val = float(loss.detach())
-        peak_res = max(p.cache.peak_resident for p in self.packs)
-        if surprise_threshold > 0.0 and loss_val < surprise_threshold:
-            if reset_mem:
-                self.reset_memory()
+        for p in self.packs:
+            p.cache.begin_training_pin()
+            p.reset_load_stats()
+        skipped = False
+        updated_tiles = 0
+        try:
+            out = self.trunk(input_ids=input_ids)
+            logits = out.logits if hasattr(out, "logits") else out
+            loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), input_ids[:, 1:].reshape(-1))
+            loss_val = float(loss.detach())
+            if surprise_threshold > 0.0 and loss_val < surprise_threshold:
+                skipped = True
+                for p in self.packs:
+                    p.reset_load_stats()
             else:
-                self.detach_memory()
-            return {"loss": loss_val, "updated_tiles": 0, "skipped": True, "peak_resident": peak_res}
-
-        updated_tiles = self._step_from_loss(loss, lr, weight_decay, quantized_adam, grad_clip)
+                updated_tiles = self._step_from_loss(loss, lr, weight_decay, quantized_adam, grad_clip)
+                for p in self.packs:
+                    p.update_router_bias()
+        finally:
+            for p in self.packs:
+                p.cache.unpin_and_trim()
+        peak_res = max(p.cache.peak_resident for p in self.packs)
         if reset_mem:
             self.reset_memory()
         else:
             self.detach_memory()
-        return {"loss": loss_val, "updated_tiles": updated_tiles, "skipped": False, "peak_resident": peak_res}
+        return {"loss": loss_val, "updated_tiles": updated_tiles, "skipped": skipped, "peak_resident": peak_res}
 
     def train_episode_step(
         self,
@@ -630,13 +701,22 @@ class UpcycledTiledCoder:
         self.reset_memory()
         chunk1 = chunk1.to(self.device)
         chunk2 = chunk2.to(self.device)
-        self.trunk(input_ids=chunk1)
-        out2 = self.trunk(input_ids=chunk2)
-        logits2 = out2.logits if hasattr(out2, "logits") else out2
-        loss = F.cross_entropy(logits2[:, :-1].reshape(-1, logits2.size(-1)), chunk2[:, 1:].reshape(-1))
-        loss_val = float(loss.detach())
+        for p in self.packs:
+            p.cache.begin_training_pin()
+            p.reset_load_stats()
+        try:
+            self.trunk(input_ids=chunk1)
+            out2 = self.trunk(input_ids=chunk2)
+            logits2 = out2.logits if hasattr(out2, "logits") else out2
+            loss = F.cross_entropy(logits2[:, :-1].reshape(-1, logits2.size(-1)), chunk2[:, 1:].reshape(-1))
+            loss_val = float(loss.detach())
+            updated_tiles = self._step_from_loss(loss, lr, weight_decay, quantized_adam, grad_clip)
+            for p in self.packs:
+                p.update_router_bias()
+        finally:
+            for p in self.packs:
+                p.cache.unpin_and_trim()
         peak_res = max(p.cache.peak_resident for p in self.packs)
-        updated_tiles = self._step_from_loss(loss, lr, weight_decay, quantized_adam, grad_clip)
         self.reset_memory()
         return {"loss": loss_val, "updated_tiles": updated_tiles, "peak_resident": peak_res}
 

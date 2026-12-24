@@ -1,6 +1,7 @@
 """Flow tests for Tiled-MoE Upcycling: Day-0 trunk identity, multi-pack co-mounting, PackedSlab persistence, and zero base drift."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import torch
@@ -512,3 +513,44 @@ def test_run_continual_train_episodic_mode(tmp_path: Path) -> None:
             not torch.equal(getattr(pack.cache.get(pack.tile_id(l, k)), name).weight.detach(), before[(l, k, name)])
             for l in (1, 3) for k in range(2)
         ), f"Expected {name} to be updated during episodic continual training"
+
+
+def test_all_hook_layers_receive_updates_under_small_resident_cache_and_aux_free_balance(tmp_path: Path) -> None:
+    torch.manual_seed(97)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    toks = torch.randint(0, 64, (2, 16))
+    coder = UpcycledTiledCoder(trunk)
+    p_dir = tmp_path / "pack_pin_balance"
+    init_upcycle_pack(
+        p_dir, "pack_pin_balance", "tiny", d_model=32, d_ff=64,
+        hook_layers=(0, 1, 2, 3), tiles_per_layer=4, top_k=2,
+    )
+    pack = coder.mount_pack(p_dir, resident_tiles=3, l2_tiles=8)
+
+    m = coder.train_step(toks, lr=5e-3)
+    assert m["updated_tiles"] >= 8
+    # 1. Strict post-step resident bound
+    assert len(pack.cache.tiles) <= 3
+    assert pack.cache.pin_active is False
+
+    # Snapshot updated router_bias before saving
+    saved_bias = {str(l): pack.router_bias[str(l)].detach().clone() for l in (0, 1, 2, 3)}
+    assert any(torch.count_nonzero(b) > 0 for b in saved_bias.values())
+
+    pack.save()
+    idx_data = json.loads((p_dir / "tiles.idx.json").read_text(encoding="utf-8"))
+    saved_tids = {int(k) for k in idx_data}
+
+    # 2. Every single hooked layer (0, 1, 2, 3) has updated tiles saved in tiles.idx.json with non-zero w_down norm
+    coder.unmount_all(save=False)
+    reloaded = coder.mount_pack(p_dir, resident_tiles=3, l2_tiles=8)
+    for l in (0, 1, 2, 3):
+        layer_tids = [reloaded.tile_id(l, k) for k in range(4) if reloaded.tile_id(l, k) in saved_tids]
+        assert len(layer_tids) > 0, f"Expected saved tiles in tiles.idx.json for hook layer {l}"
+        assert any(
+            float(reloaded.cache.get(tid).w_down.weight.norm().item()) > 0.0 for tid in layer_tids
+        ), f"Expected non-zero w_down norm for hook layer {l}"
+
+    # 3. router_bias persists cleanly across save() + mount_pack()
+    for l in (0, 1, 2, 3):
+        assert torch.equal(reloaded.router_bias[str(l)], saved_bias[str(l)])
