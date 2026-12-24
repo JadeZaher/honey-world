@@ -226,3 +226,63 @@ def test_surprise_gated_continual_train_skips_and_preserves_weights(tmp_path: Pa
     summary_o = run_continual_train(coder_open, toks, steps=6, seq_len=32, lr=5e-3, seed=5, surprise_gate=0.0)
     assert summary_o["skipped_steps"] == 0
     assert summary_o["final_loss"] < summary_o["initial_loss"]
+
+
+def test_pack_gate_day0_identity_training_persistence_and_legacy_fallback(tmp_path: Path) -> None:
+    torch.manual_seed(41)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    toks = torch.randint(0, 64, (2, 16))
+    base_logits = trunk(toks).detach().clone()
+
+    coder = UpcycledTiledCoder(trunk)
+    p_dir = tmp_path / "pack_gate_test"
+    init_upcycle_pack(p_dir, "pack_gate_test", "tiny", d_model=32, d_ff=64, hook_layers=(1, 3), tiles_per_layer=2, top_k=2)
+    pack = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+
+    # 1. Day-0 identity holds with pack_gates initialized to w=0, b=2.0
+    for l in (1, 3):
+        g_mod = pack.pack_gates[str(l)]
+        assert torch.count_nonzero(g_mod.weight) == 0
+        assert torch.allclose(g_mod.bias, torch.tensor([2.0]))
+    with torch.no_grad():
+        assert torch.allclose(coder.trunk(toks), base_logits, atol=1e-6)
+
+    # 2. Training updates pack_gates (non-zero gradients once FFN tiles become non-zero after step 1)
+    for _ in range(4):
+        coder.train_step(toks, lr=5e-3)
+    trained_gates = {
+        l: (pack.pack_gates[str(l)].weight.detach().clone(), pack.pack_gates[str(l)].bias.detach().clone())
+        for l in (1, 3)
+    }
+    assert any(torch.count_nonzero(w) > 0 for w, _ in trained_gates.values())
+    assert any(not torch.allclose(b, torch.tensor([2.0])) for _, b in trained_gates.values())
+
+    # 3. Persistence across save() + mount_pack()
+    coder.reset_memory()
+    with torch.no_grad():
+        trained_logits = coder.trunk(toks).detach().clone()
+    coder.unmount_all(save=True)
+    reloaded = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+    for l in (1, 3):
+        w_exp, b_exp = trained_gates[l]
+        assert torch.equal(reloaded.pack_gates[str(l)].weight, w_exp)
+        assert torch.equal(reloaded.pack_gates[str(l)].bias, b_exp)
+    with torch.no_grad():
+        assert torch.allclose(coder.trunk(toks), trained_logits, atol=1e-6)
+    coder.unmount_all(save=False)
+
+    # 4. Legacy routers.pt without pack_gates / pack_gate_adam loads cleanly with default init
+    r_path = p_dir / "routers.pt"
+    rec = torch.load(r_path, map_location="cpu", weights_only=True)
+    rec.pop("pack_gates", None)
+    rec.pop("pack_gate_adam", None)
+    torch.save(rec, r_path)
+
+    legacy_pack = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+    for l in (1, 3):
+        g_mod = legacy_pack.pack_gates[str(l)]
+        assert torch.count_nonzero(g_mod.weight) == 0
+        assert torch.allclose(g_mod.bias, torch.tensor([2.0]))
+    with torch.no_grad():
+        out_legacy = coder.trunk(toks)
+    assert torch.isfinite(out_legacy).all()

@@ -194,6 +194,11 @@ class MountedFFNPack:
         self.cache = FFNTileCache(cfg.d_model, cfg.d_ff, store, capacity=resident_tiles, device=device, mem_rank=cfg.mem_rank)
         self.routers = nn.ModuleDict({str(l): nn.Linear(cfg.d_model, cfg.tiles_per_layer, bias=False) for l in cfg.hook_layers}).to(device)
         self.router_adam = {str(l): {"step": 0, "names": ["w"]} for l in cfg.hook_layers}
+        self.pack_gates = nn.ModuleDict({str(l): nn.Linear(cfg.d_model, 1, bias=True) for l in cfg.hook_layers}).to(device)
+        self.pack_gate_adam = {str(l): {"step": 0, "names": ["w", "b"]} for l in cfg.hook_layers}
+        for g in self.pack_gates.values():
+            nn.init.zeros_(g.weight)
+            nn.init.constant_(g.bias, 2.0)
         self.qv_adapters = nn.ModuleDict()
         self.qv_adam: dict[str, dict] = {}
         if cfg.attn_lora_rank > 0 and trunk_layers is not None:
@@ -210,6 +215,10 @@ class MountedFFNPack:
             self.routers.load_state_dict(rec["routers"], strict=False)
             if "adam" in rec:
                 self.router_adam = rec["adam"]
+            if rec.get("pack_gates"):
+                self.pack_gates.load_state_dict(rec["pack_gates"], strict=False)
+            if rec.get("pack_gate_adam"):
+                self.pack_gate_adam = rec["pack_gate_adam"]
             if "qv_adapters" in rec and len(self.qv_adapters) > 0:
                 self.qv_adapters.load_state_dict(rec["qv_adapters"], strict=False)
             if "qv_adam" in rec:
@@ -277,7 +286,8 @@ class MountedFFNPack:
             g_w = (flat_g[rows] * mask[rows].to(flat_g.dtype)).sum(dim=-1, keepdim=True)
             t_out = self.cache.get(self.tile_id(layer_idx, int(local_k)))(flat_h[rows])
             delta = delta.index_add(0, rows, t_out * g_w)
-        return delta.view_as(hidden)
+        gate = torch.sigmoid(self.pack_gates[str(layer_idx)](hidden.mean(dim=1, keepdim=True)))  # [B, 1, 1]
+        return delta.view_as(hidden) * gate
 
     def save(self) -> None:
         self.pack_dir.mkdir(parents=True, exist_ok=True)
@@ -286,6 +296,8 @@ class MountedFFNPack:
         torch.save({
             "routers": {k: v.detach().cpu() for k, v in self.routers.state_dict().items()},
             "adam": {l: cpu_adam(st) for l, st in self.router_adam.items()},
+            "pack_gates": {k: v.detach().cpu() for k, v in self.pack_gates.state_dict().items()},
+            "pack_gate_adam": {l: cpu_adam(st) for l, st in self.pack_gate_adam.items()},
             "qv_adapters": {k: v.detach().cpu() for k, v in self.qv_adapters.state_dict().items()},
             "qv_adam": {k: cpu_adam(st) for k, st in self.qv_adam.items()},
         }, self.pack_dir / "routers.pt")
@@ -397,6 +409,7 @@ class UpcycledTiledCoder:
         # Collect active specialist parameters that participated in the forward pass
         active_tiles: list[tuple[MountedFFNPack, int, FFNTile]] = []
         active_routers: list[tuple[MountedFFNPack, str, nn.Parameter]] = []
+        active_pack_gates: list[tuple[MountedFFNPack, str, nn.Linear]] = []
         active_qv: list[tuple[MountedFFNPack, str, LoRAAdapter]] = []
         params: list[torch.Tensor] = []
         for pack in self.packs:
@@ -407,6 +420,10 @@ class UpcycledTiledCoder:
             for l_key, r_mod in pack.routers.items():
                 active_routers.append((pack, l_key, r_mod.weight))
                 params.append(r_mod.weight)
+        for pack in self.packs:
+            for l_key, g_mod in pack.pack_gates.items():
+                active_pack_gates.append((pack, l_key, g_mod))
+                params.extend([g_mod.weight, g_mod.bias])
         for pack in self.packs:
             for qv_key, qv_mod in pack.qv_adapters.items():
                 active_qv.append((pack, qv_key, qv_mod))
@@ -441,6 +458,14 @@ class UpcycledTiledCoder:
             cur += 1
             if rg is not None:
                 adam_step([rw], [rg], pack.router_adam[l_key], lr, weight_decay, quantized=quantized_adam, max_grad_norm=grad_clip)
+        for pack, l_key, g_mod in active_pack_gates:
+            gw, gb = grads[cur], grads[cur + 1]
+            cur += 2
+            if gw is not None or gb is not None:
+                g_clean = [gw if gw is not None else torch.zeros_like(g_mod.weight),
+                           gb if gb is not None else torch.zeros_like(g_mod.bias)]
+                adam_step([g_mod.weight, g_mod.bias], g_clean, pack.pack_gate_adam[l_key], lr, weight_decay,
+                          quantized=quantized_adam, max_grad_norm=grad_clip)
         for pack, qv_key, qv_mod in active_qv:
             ga, gb = grads[cur], grads[cur + 1]
             cur += 2
