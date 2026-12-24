@@ -674,3 +674,14 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
      - Greedy: `'intereltererentererentererentererentererentererentererentererentererentererentererentererentererente'`
      - Nucleus (`T=0.8, top_p=0.9`): `'elf.", delf nseiked.ce, = seta_thounsede_psont + rine dete nicocon  """"" paret base = tentit fonted'`
 - **Verdict:** **ARM V4-E PASS.** Modular Specialist Tile Packs (`freeze_base=True`) captured **94.4% of full-model domain adaptation (`-0.8181` vs `-0.8669 bpb`)** in **12.5% less RAM (`447` vs `511 MiB`)** despite **1.5× total parameters**, while completely eliminating the **`+0.3566 bpb` catastrophic forgetting** of standard continual fine-tuning (`+0.000000 bpb` drift on unmount).
+
+---
+
+## `tiles-v42-v4b-ctrl-s7` vs `tiles-v42-v4b-gated-s7` (Arm V4-B — Surprise-Gated Plasticity vs Matched `0.0` Control)
+- **Date:** 2026-12-23
+- **Config:** Cloned from `tiles-v42-md-base-s7` (`4.1817 bpb`), `400` steps on `markdown-prose-v1/train.txt` (`lr=5e-4`, `grad_clip=1.0`, `d_model=128`, `n_tiles=16`, `waves=2`, `4H-ALiBi`, `product_key_routing=True`, `quantized_adam=True`, `packed_slab=True`).
+- **Results:**
+  - **Matched Control (`--surprise-threshold 0.0`):** `265.6s` (`0.661 s/step`), `skipped_steps=0` (`400` backward passes), `dev_bpb`: `4.1817 → 4.0151 →` **`3.8665 bpb`** (`-0.3152 bpb` = `-0.00079 bpb/update`).
+  - **Surprise-Gated (`--surprise-threshold 4.25`):** **`90.5s` (`0.222 s/step` — `2.93×` faster wall-clock)**, `501 MiB` peak RSS, `skipped_steps=347` (**86.8% backward passes skipped**, only `53` updates), `dev_bpb`: `4.1817 → 4.0661 →` **`4.0513 bpb`** (`-0.1304 bpb` = **`-0.00246 bpb/update` — `3.12×` higher sample efficiency per backward pass!**).
+  - **Verbatim Greedy Samples (`100` bytes, prompt `'Once upon a time'`):** Both arms emit `' t t t t ...'` (still at ~3.87–4.05 bpb on 130 KB Markdown prose).
+- **Verdict:** **PARTIAL PASS (Efficiency Confirmed, Adaptive Threshold Motivated).** Static threshold `4.25` achieved `2.93×` wall-clock speedup and `3.12×` gain per backward pass, then saturated at 96% skips once `dev_bpb` dropped to `4.05`; future continual runs should use an EMA-adaptive threshold.
