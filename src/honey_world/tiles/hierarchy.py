@@ -43,7 +43,7 @@ def hierarchical_predict(model: TiledModel, tokens: torch.Tensor, halt_mode: str
     boundaries = None
     if patcher is not None:
         u0, boundaries = patcher.encode_patches(tokens)
-        grid_toks = tokens[:, : u0.size(1)]
+        grid_toks = torch.zeros(tokens.size(0), u0.size(1), dtype=tokens.dtype, device=tokens.device)
     else:
         u0 = model.core.emb(tokens)
         grid_toks = tokens
@@ -155,7 +155,7 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
         x_emb = patcher.emb(tokens)
         u0, _ = patcher.encode_from_embeddings(x_emb, boundaries)
         aux_loss = patcher.aux_entropy_loss(tokens)
-        grid_toks = tokens[:, : u0.size(1)]
+        grid_toks = torch.zeros(tokens.size(0), u0.size(1), dtype=tokens.dtype, device=tokens.device)
     else:
         u0 = model.core.emb(tokens)
         grid_toks = tokens

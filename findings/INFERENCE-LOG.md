@@ -685,3 +685,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - **Surprise-Gated (`--surprise-threshold 4.25`):** **`90.5s` (`0.222 s/step` — `2.93×` faster wall-clock)**, `501 MiB` peak RSS, `skipped_steps=347` (**86.8% backward passes skipped**, only `53` updates), `dev_bpb`: `4.1817 → 4.0661 →` **`4.0513 bpb`** (`-0.1304 bpb` = **`-0.00246 bpb/update` — `3.12×` higher sample efficiency per backward pass!**).
   - **Verbatim Greedy Samples (`100` bytes, prompt `'Once upon a time'`):** Both arms emit `' t t t t ...'` (still at ~3.87–4.05 bpb on 130 KB Markdown prose).
 - **Verdict:** **PARTIAL PASS (Efficiency Confirmed, Adaptive Threshold Motivated).** Static threshold `4.25` achieved `2.93×` wall-clock speedup and `3.12×` gain per backward pass, then saturated at 96% skips once `dev_bpb` dropped to `4.05`; future continual runs should use an EMA-adaptive threshold.
+
+---
+
+## `tiles-v42-stage23-hier-s7` (Stage 2 Causal BLT Patching + Stage 3 Huginn Deliberation Paged VJP Benchmark — **`4.5886 bpb`**)
+- **Date:** 2026-12-23
+- **Config:** `d_model=128`, `n_tiles=16`, `waves=2`, `visits=2`, `4H-ALiBi`, `product_key_routing=True` (`pk_dim=32`), `quantized_adam=True`, `packed_slab=True`, `l2_tiles=16`, `resident=8`, `grad_clip=1.0`, `--stage2-patches 64` (`4×` byte compression), `--stage3-delib 3` (Huginn KL-halted recurrence), `batch=4`, `steps=600` (`0.61M` tokens), `lr=1e-3`, WSD `(30/450/120)`, `markdown-prose-v1/train.txt`.
+- **Result:** Exit `0` in **`4m32s` (`0.439 s/step` — 28% faster/step than flat byte-level `0.612 s/step` despite 2–3× recurrent deliberation!)**, **`453 MiB` Linux peak RSS** (`-76 MiB` vs flat `529 MiB`), `pages_read=0`, `rollbacks=0`, `dev_bpb`: `5.3854` (step 200) → `4.9808` (step 400) → **`4.5886 bpb`** (step 600, beating flat byte-level `4.8311 bpb` at equal `0.61M` tokens!).
+- **Greedy Inference (`48 bytes`, prompt `'## 1. Architecture\n'`, `mean_eval_steps=2.0`):**
+  - Verbatim sample: `'                                                '` *(48 spaces at 0.61M tokens; also caught and fixed short-prompt `grid_toks` length bug in `hierarchy.py:45,158` when `T < fixed_patches`).*
+- **Verdict:** **PASS (28% faster/step, -76 MiB RAM, and `-0.2425 bpb` better at matched `0.61M` tokens vs flat byte-level).**
