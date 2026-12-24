@@ -117,7 +117,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     offsets = np.arange(batch, dtype=np.int64) * stride
     curve, started = [], time.monotonic()
     step_seconds, skipped_steps, rollbacks = [], 0, 0
-    best_bpb: float | None = None
+    best_bpb: float | None = dev_bits(model, corpus, device) if (resume and (root / "core.pt").exists()) else None
     lr_damp = 1.0
     for index in range(1, steps + 1):
         tick = time.monotonic()

@@ -723,10 +723,10 @@
             <td>150&ndash;300+ tok/s via compiled Rust/CUDA slab runtime + async L2 chunk lookahead prefetch.</td>
           </tr>
           <tr>
-            <td><span class="badge impl">NEW</span></td>
-            <td><b>Specialist Tile Packs ("Grow Your Own Experts")</b><br><span class="mono">tiles/specialist.py:1-295</span><br><span class="mono">tiles/train.py:224-225</span></td>
-            <td>Spawns portable domain packs (<span class="mono">manifest.json</span>, <span class="mono">router.pt</span>, <span class="mono">tiles.slab</span>) via warm mitosis + least-squares PK router alignment, mounts via <span class="mono">OverlayPageStore</span> + interleaved <span class="mono">spec_proj</span>.</td>
-            <td>Verified bit-exact <strong>zero base-model drift</strong> after <span class="mono">freeze_base=True</span> training &amp; <span class="mono">unmount</span>, plus bit-exact reload on re-mount.</td>
+            <td><span class="badge impl">MEASURED</span></td>
+            <td><b>Arm V4-E: Specialist Tile Packs ("Grow Your Own Experts")</b><br><span class="mono">tiles/specialist.py:1-300</span><br><span class="mono">INFERENCE-LOG.md:663-686</span></td>
+            <td>Mounted an 8-tile <span class="mono">python-specialist</span> slab (+50% capacity: 3.98M &rarr; 5.94M) onto a 16-tile Markdown base (<span class="mono">freeze_base=True</span>) for 600 steps vs a matched unfrozen control.</td>
+            <td><span class="good">94.4% adaptation</span> (<span class="mono">-0.8181</span> vs <span class="mono">-0.8669 bpb</span>) in <b>447 MiB RSS</b> (-64 MiB vs control), with <b>+0.000000 bpb base forgetting</b> on unmount vs <span class="warn">+0.3566 bpb</span> control forgetting.</td>
           </tr>
         </tbody>
       </table>
@@ -783,10 +783,10 @@
             <td>Replicate winning V4 arms on <span class="mono">s11</span> + matched controls before promoting any reasoning/binding claim beyond <span class="mono">PARTIAL</span>.</td>
           </tr>
           <tr>
-            <td><span class="badge impl">NEW</span></td>
-            <td><b>Specialist Tile Packs ("Grow Your Own Experts")</b><br><span class="mono">tiles/specialist.py:1-295</span><br><span class="mono">tiles/train.py:224-225</span></td>
-            <td>Spawns portable domain packs (<span class="mono">manifest.json</span>, <span class="mono">router.pt</span>, <span class="mono">tiles.slab</span>) via warm mitosis + least-squares PK router alignment, mounts via <span class="mono">OverlayPageStore</span> + interleaved <span class="mono">spec_proj</span>.</td>
-            <td>Verified bit-exact <strong>zero base-model drift</strong> after <span class="mono">freeze_base=True</span> training &amp; <span class="mono">unmount</span>, plus bit-exact reload on re-mount.</td>
+            <td><span class="badge impl">MEASURED</span></td>
+            <td><b>Arm V4-E: Specialist Tile Packs ("Grow Your Own Experts")</b><br><span class="mono">tiles/specialist.py:1-300</span><br><span class="mono">INFERENCE-LOG.md:663-686</span></td>
+            <td>Mounted an 8-tile <span class="mono">python-specialist</span> slab (+50% capacity: 3.98M &rarr; 5.94M) onto a 16-tile Markdown base (<span class="mono">freeze_base=True</span>) for 600 steps vs a matched unfrozen control.</td>
+            <td><span class="good">94.4% adaptation</span> (<span class="mono">-0.8181</span> vs <span class="mono">-0.8669 bpb</span>) in <b>447 MiB RSS</b> (-64 MiB vs control), with <b>+0.000000 bpb base forgetting</b> on unmount vs <span class="warn">+0.3566 bpb</span> control forgetting.</td>
           </tr>
         </tbody>
       </table>

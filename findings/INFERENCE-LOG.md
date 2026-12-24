@@ -654,3 +654,23 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   1. Running `delta_rank=16` with `householder=False, sparse_topk=0` at `lr=8e-4` without gradient clipping blew up `||S||_2` once `w_po` grew past total step 500, and `train.py` unconditionally overwrote the clean step-200 (`4.9624 bpb`) checkpoint at step 300.
   2. Landed per-tile & Core L2 gradient clipping (`--grad-clip 1.0`, `pager.py:73-84`), automatic checkpoint spike rollback + `0.5×` LR damping (`[spike-guard]` in `train.py:139-156`), and `--d-model` CLI sizing (`train.py:203`) so CPU runs use `4H-ALiBi` + contractive `--delta-householder --sparse-write-topk 4` + live V4.1 Product-Key VJP.
 - **Verdict:** **CROSSED `<5.0 bpb` (`4.9624`) AT STEP 200, FALSIFIED UNCLIPPED NON-HOUSEHOLDER CONTINUAL STABILITY AT STEP 300.** Proceeding to Arm V4.2-Base (`d_model=128, 2-wave 4H-ALiBi, Householder, grad_clip=1.0`) → Arm V4-E (`python-specialist` pack).
+
+---
+
+## `tiles-v42-md-base-s7` + `python-specialist` Pack vs `tiles-v42-unfrozen-ctrl-s7` (Arm V4-E — Modular Specialist Tile Pack Zero-Forgetting Proof)
+- **Date:** 2026-12-23
+- **Base Checkpoint (`tiles-v42-md-base-s7`):** `16` tiles (`3,975,680` params), `d_model=128`, `waves=2`, `visits=2`, `heads=4`, `alibi=True`, `chunk_size=32`, `max_active_tiles=6`, `diff_route=True`, `aux_free_balance=True`, `product_key_routing=True` (`pk_dim=32`), `quantized_adam=True`, `packed_slab=True`, `grad_clip=1.0`, `batch=8`, `resident=8`, `l2_tiles=16`, `steps=1200` (`lr=1e-3`, `12m22s`, `0.612 s/step`, **`529 MiB` Linux peak RSS**, `pages_read=0`, `tiles.slab` steady at `26,673,152 B`). Base `Markdown dev_bpb = 4.1817`, `Python dev_bpb = 4.6753`.
+- **Arm V4-E (`work/packs/python-specialist`, `freeze_base=True`):** Spawned `8` warm specialist tiles (`4`/wave, `21.2 MiB` slab; total `24` tiles = `5,942,848` params, `+50%` capacity) and trained `600` steps (`lr=2e-3`, WSD `30/450/120`, `8m13s`, `0.797 s/step`) on `pure-python-v1/train.txt` inside **`447 MiB` Linux peak RSS** (`-82 MiB` lower RAM than base training!).
+- **Matched Control (`tiles-v42-unfrozen-ctrl-s7`, Unfrozen Continual Fine-Tune):** Cloned base checkpoint and trained all `16` tiles + `Core` unfrozen for `600` steps (`lr=2e-3`, WSD `30/450/120`, `6m58s`, `0.680 s/step`) on `pure-python-v1/train.txt` inside **`511 MiB` Linux peak RSS**.
+- **4-Way Cross-Domain Evaluation (`Markdown` Retention vs `Python` Adaptation):**
+  1. **Base Before Mount (`3.98M`):** `MD_bpb = 4.1817` | `PY_bpb = 4.6753`
+  2. **Specialist Pack Mounted (`5.94M`, `447 MiB` RSS):** `MD_bpb = 4.4611` | **`PY_bpb = 3.8572` (`-0.8181 bpb`, 94.4% of full unfrozen gain with Core + 16 base tiles frozen!)**
+     - Prompt `'def forward(self, '` (`100 bytes`, `sticky_decode_span=16`):
+     - Greedy: `'t te te t te t telate ile in in in in in in in in in in in in in in in in in in in in in in in in in'`
+     - Nucleus (`T=0.8, top_p=0.9`): `'beps l, bevavuold cingit_s t | Norse Norithse + ctelatonatilrn e delit rerorcone rone)\n             '`
+  3. **Base After `unmount_specialist_pack()`:** **`MD_bpb = 4.1817` (`+0.000000 bpb` drift — exact zero catastrophic forgetting!)** | `PY_bpb = 4.6753`
+  4. **Unfrozen Continual Control (`3.98M`, `511 MiB` RSS):** **`MD_bpb = 4.5382` (`+0.3566 bpb` catastrophic forgetting!)** | `PY_bpb = 3.8084` (`-0.8669 bpb`)
+     - Prompt `'def forward(self, '` (`100 bytes`, `sticky_decode_span=16`):
+     - Greedy: `'intereltererentererentererentererentererentererentererentererentererentererentererentererentererente'`
+     - Nucleus (`T=0.8, top_p=0.9`): `'elf.", delf nseiked.ce, = seta_thounsede_psont + rine dete nicocon  """"" paret base = tentit fonted'`
+- **Verdict:** **ARM V4-E PASS.** Modular Specialist Tile Packs (`freeze_base=True`) captured **94.4% of full-model domain adaptation (`-0.8181` vs `-0.8669 bpb`)** in **12.5% less RAM (`447` vs `511 MiB`)** despite **1.5× total parameters**, while completely eliminating the **`+0.3566 bpb` catastrophic forgetting** of standard continual fine-tuning (`+0.000000 bpb` drift on unmount).
