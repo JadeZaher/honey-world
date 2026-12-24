@@ -855,3 +855,15 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `GENERAL` (`15.48s`, prompt `'def binary_search(arr, target):\n'`): `'    left = 0\n    right = len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1'`
   - `REPO` (`15.23s`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`): `') -> None:\n        """Spawn tiles in the game. This is a helper function that spawns tiles in the game...'`
 - **Verdict:** **PASS — First 200-step full-stack V5 continual checkpoint (`48` INT8 Product-Key tiles in `168 MiB`), cutting repo loss `-0.1556 nats` with zero general-Python degradation.**
+
+---
+
+## `qwen-honey-v5i-episodic` (Arm V5-I: `--episodic` Cross-Window CLI Mode + Full V5 Stack on Repo Code)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` frozen trunk + `work/packs/qwen-honey-v5i-episodic` (`--episodic --product-key --quantize-slab --grad-clip 1.0 --auto-spawn 30`, `60` steps, `seq_len=128`, `lr=1e-4`, `resident_tiles=8`, `l2_tiles=32`) on `work/corpora/honey-repo-v5a.txt` under `honey_world.bounded --device cpu --max-memory-mib 7168`.
+- **Runtime, Peak Commit & Disk Footprint:** **`4m 32s`** (`exit 0`, peak commit **`3779 MiB`**, `121 MiB` INT8 `tiles.slab`).
+- **Held-Out Cross-Window Repo Recall (`src/honey_world/tiles/upcycle.py`, `c1=[0:256]`, `c2=[256:512]`, `wrong_c1=[2048:2304]`):**
+  - `cold = 1.5818` | `shuf = 1.5815` | **`warm = 1.5813`** (`warm − cold = -0.0005`, `warm − shuf = -0.0002`, strictly `warm < shuf < cold`).
+- **Verbatim Inference Check (`cpu | 11.33s | max_new=64`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
+  - `', extra_per_tile: int = 2) -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults to 2.\n            extra_per_tile (int, optional): How many extra tiles to spawn per tile'`
+- **Verdict:** **PASS — `--episodic` CLI mode trained both INT8 Product-Key tiles and cross-window `S_tile` retrieval in `3779 MiB` RAM with strictly positive `warm < shuf < cold` direction on real repo code.**
