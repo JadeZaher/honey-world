@@ -598,3 +598,44 @@ def test_quantize_frozen_trunk_trains_and_generates(tmp_path: Path) -> None:
         out_logits = coder.trunk(toks)
     assert torch.isfinite(out_logits).all()
     assert not torch.allclose(out_logits, base_logits, atol=1e-4)
+
+
+def test_int4_slab_shrinks_disk_below_int8_and_reloads(tmp_path: Path) -> None:
+    torch.manual_seed(113)
+    trunk = _TinyTrunk(vocab=64, d=64, n_layers=4)
+    toks = torch.randint(0, 64, (2, 16))
+
+    p_fp32 = tmp_path / "pack_fp32"
+    p_q8 = tmp_path / "pack_q8"
+    p_q4 = tmp_path / "pack_q4"
+    for p_dir, name, bits in ((p_fp32, "pack_fp32", 0), (p_q8, "pack_q8", 8), (p_q4, "pack_q4", 4)):
+        init_upcycle_pack(
+            p_dir, name, "tiny", d_model=64, d_ff=512,
+            hook_layers=(1, 3), tiles_per_layer=4, top_k=2, mem_rank=16, slab_bits=bits,
+        )
+        torch.manual_seed(131)
+        coder = UpcycledTiledCoder(trunk)
+        coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+        for _ in range(4):
+            coder.train_step(toks, lr=5e-3)
+        coder.unmount_all(save=True)
+
+    fp32_bytes = (p_fp32 / "tiles.slab").stat().st_size
+    q8_bytes = (p_q8 / "tiles.slab").stat().st_size
+    q4_bytes = (p_q4 / "tiles.slab").stat().st_size
+    assert q4_bytes > 0 and q4_bytes < q8_bytes, (
+        f"Expected INT4 slab < INT8 slab (fp32={fp32_bytes}, q8={q8_bytes}, q4={q4_bytes})"
+    )
+    assert fp32_bytes >= 2.2 * q4_bytes, (
+        f"Expected INT4 slab >= 2.2x smaller than FP32 (fp32={fp32_bytes}, q4={q4_bytes})"
+    )
+
+    coder_q4 = UpcycledTiledCoder(trunk)
+    reloaded = coder_q4.mount_pack(p_q4, resident_tiles=4, l2_tiles=8)
+    assert reloaded.cfg.slab_bits == 4
+    with torch.no_grad():
+        reloaded_logits = coder_q4.trunk(toks)
+    assert torch.isfinite(reloaded_logits).all()
+
+    m = coder_q4.train_step(toks, lr=5e-3)
+    assert m["updated_tiles"] > 0 and torch.isfinite(torch.tensor(m["loss"]))

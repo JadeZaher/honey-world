@@ -187,7 +187,11 @@ class L2PageStore(PageStore):
                     k: (
                         {"__q8__": True, "q": v["q"].to(dev), "s": v["s"].to(dev)}
                         if isinstance(v, dict) and v.get("__q8__")
-                        else v.to(dev)
+                        else (
+                            {"__q4__": True, "q": v["q"].to(dev), "s": v["s"].to(dev), "shape": v["shape"]}
+                            if isinstance(v, dict) and v.get("__q4__")
+                            else v.to(dev)
+                        )
                     )
                     for k, v in rec["weights"].items()
                 },

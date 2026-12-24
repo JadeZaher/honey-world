@@ -35,6 +35,7 @@ class UpcyclePackConfig:
     layer_stride: int = 10000
     use_product_key: bool = False
     quantize_slab: bool = False
+    slab_bits: int = 0
     created_at: str = ""
 
 
@@ -185,27 +186,48 @@ class LoRAAdapter(nn.Module):
         return self.b(self.a(x))
 
 
-def _quantize_tile_weights(state: dict[str, torch.Tensor]) -> dict:
-    """Quantize large 2D weight tensors to per-row FP16-scaled signed INT8 for compact `.slab` storage."""
+def _quantize_tile_weights(state: dict[str, torch.Tensor], bits: int = 8) -> dict:
+    """Quantize large 2D weight tensors to per-row INT8 (`bits=8`) or group-64 packed INT4 (`bits=4`)."""
     out: dict = {}
     for k, v in state.items():
         t = v.detach().cpu()
-        if t.ndim == 2 and t.numel() >= 1024:
+        if t.ndim == 2 and t.numel() >= 1024 and bits in (4, 8):
             t_f = t.float()
-            scale_f16 = (t_f.abs().amax(dim=-1, keepdim=True) / 127.0).to(torch.float16)
-            scale_safe = scale_f16.float().clamp(min=1e-8)
-            q = torch.clamp(torch.round(t_f / scale_safe), -127, 127).to(torch.int8)
-            out[k] = {"__q8__": True, "q": q, "s": scale_f16}
+            if bits == 4:
+                rows, cols = t_f.shape
+                pad = (-cols) % 64
+                if pad:
+                    t_f = F.pad(t_f, (0, pad))
+                groups = t_f.reshape(-1, 64)
+                s = (groups.abs().amax(dim=-1, keepdim=True) / 7.0).clamp(min=1e-8).to(torch.float16)
+                s_safe = s.float().clamp(min=1e-8)
+                q_u4 = (torch.clamp(torch.round(groups / s_safe), -7, 7).to(torch.int16) + 8).to(torch.uint8)
+                q_pairs = q_u4.reshape(-1, 32, 2)
+                packed = (q_pairs[..., 0] << 4) | q_pairs[..., 1]
+                out[k] = {"__q4__": True, "q": packed, "s": s.squeeze(-1), "shape": tuple(t.shape)}
+            else:
+                scale_f16 = (t_f.abs().amax(dim=-1, keepdim=True) / 127.0).to(torch.float16)
+                scale_safe = scale_f16.float().clamp(min=1e-8)
+                q = torch.clamp(torch.round(t_f / scale_safe), -127, 127).to(torch.int8)
+                out[k] = {"__q8__": True, "q": q, "s": scale_f16}
         else:
             out[k] = t
     return out
 
 
 def _dequantize_tile_weights(weights: dict) -> dict[str, torch.Tensor]:
-    """Transparently dequantize any per-row INT8 entries back to float32 while passing FP32 tensors through."""
+    """Transparently dequantize any INT8 or group-64 packed INT4 entries back to float32."""
     out: dict[str, torch.Tensor] = {}
     for k, v in weights.items():
-        if isinstance(v, dict) and v.get("__q8__"):
+        if isinstance(v, dict) and v.get("__q4__"):
+            q = v["q"]
+            hi = ((q >> 4) & 0xF).to(torch.int16)
+            lo = (q & 0xF).to(torch.int16)
+            unpacked = torch.stack((hi, lo), dim=-1).reshape(q.size(0), 64)
+            vals = (unpacked - 8).float() * v["s"].float().unsqueeze(-1)
+            rows, cols = v["shape"]
+            out[k] = vals.reshape(rows, -1)[:, :cols].contiguous()
+        elif isinstance(v, dict) and v.get("__q8__"):
             out[k] = v["q"].float() * v["s"].float()
         else:
             out[k] = v
@@ -216,10 +238,11 @@ class FFNTileCache:
     """Bounded LRU resident cache of `FFNTile`s backed by `L2PageStore`-over-`PackedSlabStore`."""
 
     def __init__(self, d_model: int, d_ff: int, store: L2PageStore, capacity: int, device: torch.device,
-                 mem_rank: int = 32, quantize_slab: bool = False) -> None:
+                 mem_rank: int = 32, quantize_slab: bool = False, slab_bits: int = 0) -> None:
         self.d_model, self.d_ff, self.store, self.capacity, self.device = d_model, d_ff, store, capacity, device
         self.mem_rank = mem_rank
         self.quantize_slab = quantize_slab
+        self.slab_bits = slab_bits if slab_bits in (4, 8) else (8 if quantize_slab else 0)
         self.tiles: dict[int, FFNTile] = {}
         self.adam: dict[int, dict] = {}
         self.fast_S: dict[int, torch.Tensor] = {}
@@ -280,7 +303,7 @@ class FFNTileCache:
         if t is not None and t.S is not None and bool(torch.count_nonzero(t.S).item() > 0):
             self.fast_S[index] = t.S.detach().cpu()
         if index in self.dirty and t is not None:
-            weights = _quantize_tile_weights(t.state_dict()) if self.quantize_slab else cpu_state(t.state_dict())
+            weights = _quantize_tile_weights(t.state_dict(), bits=self.slab_bits) if self.slab_bits in (4, 8) else cpu_state(t.state_dict())
             self.store.save(index, {"weights": weights, "adam": cpu_adam(self.adam[index]), "seed": t.seed})
         self.dirty.discard(index)
         self.adam.pop(index, None)
@@ -302,7 +325,7 @@ class MountedFFNPack:
         store = L2PageStore(pack_dir, l2_capacity=l2_tiles, backing=backing)
         self.cache = FFNTileCache(
             cfg.d_model, cfg.d_ff, store, capacity=resident_tiles, device=device,
-            mem_rank=cfg.mem_rank, quantize_slab=cfg.quantize_slab,
+            mem_rank=cfg.mem_rank, quantize_slab=cfg.quantize_slab, slab_bits=cfg.slab_bits,
         )
         if cfg.use_product_key:
             self.routers = nn.ModuleDict(
@@ -856,13 +879,14 @@ class UpcycledTiledCoder:
 def init_upcycle_pack(pack_dir: Path, name: str, base_model: str, d_model: int, d_ff: int,
                       hook_layers: tuple[int, ...], tiles_per_layer: int = 4, top_k: int = 2,
                       mem_rank: int = 32, attn_lora_rank: int = 16, layer_stride: int = 10000,
-                      use_product_key: bool = False, quantize_slab: bool = False) -> UpcyclePackConfig:
+                      use_product_key: bool = False, quantize_slab: bool = False,
+                      slab_bits: int = 0) -> UpcyclePackConfig:
     pack_dir.mkdir(parents=True, exist_ok=True)
     cfg = UpcyclePackConfig(
         name=name, base_model=base_model, d_model=d_model, d_ff=d_ff,
         hook_layers=hook_layers, tiles_per_layer=tiles_per_layer, top_k=top_k,
         mem_rank=mem_rank, attn_lora_rank=attn_lora_rank, layer_stride=layer_stride,
-        use_product_key=use_product_key, quantize_slab=quantize_slab,
+        use_product_key=use_product_key, quantize_slab=quantize_slab, slab_bits=slab_bits,
         created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     )
     (pack_dir / "manifest.json").write_text(json.dumps(vars(cfg), indent=2), encoding="utf-8")
@@ -970,6 +994,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="Use O(sqrt(N)) Product-Key tile routing for newly initialized packs.")
     p.add_argument("--quantize-slab", action="store_true",
                    help="Quantize dormant 2D tile weights to per-row FP16-scaled INT8 inside tiles.slab.")
+    p.add_argument("--slab-bits", type=int, choices=(0, 4, 8), default=0,
+                   help="Disk slab weight quantization bit-width (0=FP32, 8=INT8, 4=group-64 packed INT4).")
     p.add_argument("--quantize-trunk", action="store_true",
                    help="Apply dynamic INT8 quantization to the frozen trunk on CPU (~2x less RAM).")
     p.add_argument("--episodic", action="store_true",
@@ -996,7 +1022,8 @@ def main(argv: list[str] | None = None) -> None:
         hooks = tuple(range(max(0, n_layers - 4), n_layers))
         init_upcycle_pack(args.pack, args.pack.name, args.model, trunk.config.hidden_size,
                           min(1024, trunk.config.intermediate_size // 4), hooks,
-                          use_product_key=args.product_key, quantize_slab=args.quantize_slab)
+                          use_product_key=args.product_key, quantize_slab=args.quantize_slab,
+                          slab_bits=args.slab_bits)
     coder.mount_pack(args.pack, resident_tiles=args.resident_tiles, l2_tiles=args.l2_tiles)
 
     if args.train_corpus is not None:
