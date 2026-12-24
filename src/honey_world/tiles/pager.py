@@ -183,7 +183,14 @@ class L2PageStore(PageStore):
             rec = self.cache[index] = self.cache.pop(index)
             dev = device or torch.device("cpu")
             return {
-                "weights": {k: v.to(dev) for k, v in rec["weights"].items()},
+                "weights": {
+                    k: (
+                        {"__q8__": True, "q": v["q"].to(dev), "s": v["s"].to(dev)}
+                        if isinstance(v, dict) and v.get("__q8__")
+                        else v.to(dev)
+                    )
+                    for k, v in rec["weights"].items()
+                },
                 "adam": {
                     **rec["adam"],
                     **{n: (_move_moment(m, dev), _move_moment(v, dev)) for n in state_names(rec["adam"]) for m, v in [rec["adam"][n]]},

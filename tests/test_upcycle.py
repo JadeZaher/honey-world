@@ -425,3 +425,57 @@ def test_product_key_router_upcycle_train_spawn_and_reload(tmp_path: Path) -> No
         assert isinstance(r, ProductKeyTileRouter) and r.side == 3 and r.n_tiles == 6
     with torch.no_grad():
         assert torch.allclose(coder.trunk(toks), trained_logits, atol=1e-6)
+
+
+def test_quantized_slab_shrinks_disk_footprint_and_reloads(tmp_path: Path) -> None:
+    torch.manual_seed(73)
+    trunk = _TinyTrunk(vocab=64, d=64, n_layers=4)
+    toks = torch.randint(0, 64, (2, 16))
+
+    p_fp32 = tmp_path / "pack_fp32"
+    p_q8 = tmp_path / "pack_q8"
+    init_upcycle_pack(
+        p_fp32, "pack_fp32", "tiny", d_model=64, d_ff=256,
+        hook_layers=(1, 3), tiles_per_layer=4, top_k=2, mem_rank=16, quantize_slab=False,
+    )
+    init_upcycle_pack(
+        p_q8, "pack_q8", "tiny", d_model=64, d_ff=256,
+        hook_layers=(1, 3), tiles_per_layer=4, top_k=2, mem_rank=16, quantize_slab=True,
+    )
+
+    # Train FP32 pack and save to tiles.slab
+    torch.manual_seed(101)
+    coder_fp32 = UpcycledTiledCoder(trunk)
+    coder_fp32.mount_pack(p_fp32, resident_tiles=4, l2_tiles=8)
+    for _ in range(4):
+        coder_fp32.train_step(toks, lr=5e-3)
+    coder_fp32.unmount_all(save=True)
+
+    # Train identical INT8-slab pack, capture pre-save logits, and save to tiles.slab
+    torch.manual_seed(101)
+    coder_q8 = UpcycledTiledCoder(trunk)
+    coder_q8.mount_pack(p_q8, resident_tiles=4, l2_tiles=8)
+    for _ in range(4):
+        coder_q8.train_step(toks, lr=5e-3)
+    coder_q8.reset_memory()
+    with torch.no_grad():
+        pre_save_logits = coder_q8.trunk(toks).detach().clone()
+    coder_q8.unmount_all(save=True)
+
+    fp32_bytes = (p_fp32 / "tiles.slab").stat().st_size
+    q8_bytes = (p_q8 / "tiles.slab").stat().st_size
+    # Trained tiles store weights + INT8 Adam (2 B/param), so 4B->1B weights yields ~1.85-2.0x total slab reduction
+    assert q8_bytes > 0 and fp32_bytes >= 1.8 * q8_bytes, (
+        f"Expected quantized slab to be >= 1.8x smaller (fp32={fp32_bytes}, q8={q8_bytes})"
+    )
+
+    # Reload quantized pack and verify finite, closely matching logits + clean train_step
+    reloaded = coder_q8.mount_pack(p_q8, resident_tiles=4, l2_tiles=8)
+    assert reloaded.cfg.quantize_slab is True
+    with torch.no_grad():
+        reloaded_logits = coder_q8.trunk(toks)
+    assert torch.isfinite(reloaded_logits).all()
+    assert torch.allclose(reloaded_logits, pre_save_logits, atol=5e-2, rtol=5e-2)
+
+    m = coder_q8.train_step(toks, lr=5e-3)
+    assert m["updated_tiles"] > 0 and torch.isfinite(torch.tensor(m["loss"]))
