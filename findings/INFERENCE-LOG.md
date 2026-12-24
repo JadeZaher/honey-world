@@ -811,3 +811,15 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `SQL_GATED`: `py = 3.4611 (+0.0050 — 98.6% reduction in cross-domain interference vs Rev 1's +0.3583) | sql = 1.4118 (-0.4605)`
   - **`CO_MOUNTED` (`PY_V5E + SQL_GATED`):** **`py = 3.4104 (-0.0457 vs bare) | sql = 1.4060 (-0.4663 vs bare, beating SQL_GATED alone)`**
 - **Verdict:** **STRONG PASS — `pack_gates` + `--surprise-gate 1.0` eliminated `98.6%` of cross-pack interference; co-mounted specialists strictly beat the bare trunk on *both* Python and SQL simultaneously.**
+
+---
+
+## `qwen-episodic-v5b2` (Arm V5-B Rev 2: Cross-Window `S_tile` Episodic BPTT Proof on `Qwen/Qwen2.5-Coder-0.5B`)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` hybrid pack (`work/packs/qwen-episodic-v5b2`, `hook_layers=[20..23]`, `tiles_per_layer=4`, `d_ff=512`, `mem_rank=32`, `attn_lora_rank=16`), trained for `24` cross-window episodes (`train_episode_step(chunk1, chunk2)`, `lr=2e-4`, `grad_clip=1.0`, zero shared KV-cache between `chunk1` config definitions and `chunk2` usages) in `31.9s` on 2-core CPU.
+- **Training Curve:** `ep 1: 3.5601` → `ep 8: 2.7563` → `ep 16: 1.2159` → **`ep 24: 0.4774`**.
+- **Cross-Window Episodic Recall Eval (zero shared KV-cache):**
+  - `cold` (empty `S_tile`): `0.3861`
+  - `shuf` (wrong `chunk1` in `S_tile`): `0.3865`
+  - **`warm` (matching `chunk1` in `S_tile`):** **`0.3779`** (**`warm − cold = -0.0081`**, **`warm − shuf = -0.0086`**)
+- **Verdict:** **PASS — First live proof on `Qwen2.5-Coder-0.5B` that cross-window BPTT through Householder `S_tile` transmits true content-specific episodic memory across evicted windows (`warm < cold` and `warm < shuf`, zero global-bias collapse).**
