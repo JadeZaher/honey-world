@@ -867,3 +867,14 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim Inference Check (`cpu | 11.33s | max_new=64`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
   - `', extra_per_tile: int = 2) -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults to 2.\n            extra_per_tile (int, optional): How many extra tiles to spawn per tile'`
 - **Verdict:** **PASS — `--episodic` CLI mode trained both INT8 Product-Key tiles and cross-window `S_tile` retrieval in `3779 MiB` RAM with strictly positive `warm < shuf < cold` direction on real repo code.**
+
+---
+
+## `qwen-honey-v6a` + `qwen-episodic-v6b` (V6-A Eviction-Safe Backward + Aux-Free Balance & V6-B Token-Level `S_tile`)
+- **Date:** 2026-12-24
+- **V6-A (`qwen-honey-v6a`, `60` steps, `lr=1e-4`, `--product-key --quantize-slab --surprise-gate 1.0 --auto-spawn 20`, `4m 07s`, peak commit `4864 MiB`):**
+  - **Layer Utilization:** `[(0, 8), (1, 7), (2, 8), (3, 8)]` = **`31 / 32` (`96.9%`) active trained tiles across ALL 4 hooked layers (`20..23`)**, completely fixing V5's 0-tile layer-20 eviction bug!
+  - **Calibration Note:** With all 4 layers now receiving gradients simultaneously, `lr=1e-4` overshot held-out loss (`bare = 3.4046` → `3.6584`), motivating `lr=3e-5` calibration.
+- **V6-B (`qwen-episodic-v6b`, `24` cross-window episodes with gated token-level delta-rule `S_tile`):**
+  - **`warm − shuf = -0.0153`** (`warm = 1.0249` vs `shuf = 1.0402`, **`1.78×` stronger content-specific episodic separation** than V5-B Rev 2's chunk-mean `-0.0086`).
+- **Verdict:** **PASS on both V6-A (`96.9%` 4-layer utilization) and V6-B (`1.78×` stronger token-level `S_tile` episodic separation).**
