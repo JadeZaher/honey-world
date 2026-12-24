@@ -286,3 +286,75 @@ def test_pack_gate_day0_identity_training_persistence_and_legacy_fallback(tmp_pa
     with torch.no_grad():
         out_legacy = coder.trunk(toks)
     assert torch.isfinite(out_legacy).all()
+
+
+def test_cross_window_episode_step_trains_householder_s_tile(tmp_path: Path) -> None:
+    torch.manual_seed(53)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    coder = UpcycledTiledCoder(trunk)
+    p_dir = tmp_path / "pack_episode"
+    init_upcycle_pack(
+        p_dir, "pack_episode", "tiny", d_model=32, d_ff=64,
+        hook_layers=(1, 3), tiles_per_layer=2, top_k=2, mem_rank=16,
+    )
+    pack = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+
+    # Two cross-window episodes sharing the exact same chunk2 query prefix [1..6] but
+    # requiring different target tokens (40,41 vs 50,51) that depend solely on chunk1.
+    c1_a = torch.tensor([[10, 11, 12, 13, 14, 15, 16, 17]])
+    c2_a = torch.tensor([[1, 2, 3, 4, 5, 6, 40, 41]])
+    c1_b = torch.tensor([[20, 21, 22, 23, 24, 25, 26, 27]])
+    c2_b = torch.tensor([[1, 2, 3, 4, 5, 6, 50, 51]])
+
+    # 1. Warm up 1 episode step so Day-0 zero-init w_mo becomes non-zero, then verify
+    #    live cross-window autograd produces non-zero gradients on w_mk, w_mv, w_mq, w_mo.
+    m0 = coder.train_episode_step(c1_a, c2_a, lr=1e-2)
+    assert m0["updated_tiles"] > 0
+
+    coder.reset_memory()
+    coder.trunk(input_ids=c1_a)
+    logits2 = coder.trunk(input_ids=c2_a)
+    loss2 = nn.functional.cross_entropy(logits2[:, :-1].reshape(-1, logits2.size(-1)), c2_a[:, 1:].reshape(-1))
+    tiles = list(pack.cache.tiles.values())
+    mem_params = {
+        name: [getattr(t, name).weight for t in tiles]
+        for name in ("w_mk", "w_mv", "w_mq", "w_mo")
+    }
+    flat_params = [p for plist in mem_params.values() for p in plist]
+    grads = torch.autograd.grad(loss2, flat_params, allow_unused=True)
+    idx = 0
+    for name, plist in mem_params.items():
+        g_slice = grads[idx : idx + len(plist)]
+        idx += len(plist)
+        assert any(g is not None and float(g.norm().item()) > 0.0 for g in g_slice), f"Expected non-zero grad for {name}"
+    coder.reset_memory()
+
+    # 2. Train alternating episodes via train_episode_step and confirm chunk2 loss drops
+    def _eval_pair(warm: bool) -> float:
+        total = 0.0
+        with torch.no_grad():
+            for c1, c2 in ((c1_a, c2_a), (c1_b, c2_b)):
+                coder.reset_memory()
+                if warm:
+                    coder.trunk(input_ids=c1)
+                lg = coder.trunk(input_ids=c2)
+                total += float(nn.functional.cross_entropy(lg[:, :-1].reshape(-1, lg.size(-1)), c2[:, 1:].reshape(-1)))
+        coder.reset_memory()
+        return total / 2.0
+
+    initial_warm_loss = _eval_pair(warm=True)
+    for _ in range(25):
+        coder.train_episode_step(c1_a, c2_a, lr=1e-2)
+        coder.train_episode_step(c1_b, c2_b, lr=1e-2)
+
+    final_warm_loss = _eval_pair(warm=True)
+    final_cold_loss = _eval_pair(warm=False)
+    assert final_warm_loss < initial_warm_loss
+    assert final_warm_loss < final_cold_loss
+
+    # 3. Verify train_step(..., reset_mem=False) retains detached S across calls while reset_mem=True clears it
+    coder.reset_memory()
+    coder.train_step(c1_a, lr=1e-3, reset_mem=False)
+    assert any(t.S is not None and not t.S.requires_grad and float(t.S.norm().item()) > 0.0 for t in pack.cache.tiles.values())
+    coder.train_step(c2_a, lr=1e-3, reset_mem=True)
+    assert all(t.S is None or float(t.S.norm().item()) == 0.0 for t in pack.cache.tiles.values())

@@ -82,23 +82,27 @@ class FFNTile(nn.Module):
 
     def reset_memory(self) -> None:
         if self.S is not None:
-            self.S.zero_()
+            self.S = torch.zeros_like(self.S.detach())
+
+    def detach_memory(self) -> None:
+        if self.S is not None:
+            self.S = self.S.detach()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h = self.norm(x)
         out = self.w_down(F.silu(self.w_gate(h)) * self.w_up(h))
         if self.mem_rank > 0 and self.w_mq is not None and self.S is not None:
             q = F.normalize(self.w_mq(h), dim=-1)
-            mem_read = self.w_mo(q @ self.S.detach().clone().T)
+            mem_read = self.w_mo(q @ self.S.T)
             out = out + mem_read
-            # O(1) contractive Householder update on pooled chunk summary (out-of-place for autograd safety)
-            with torch.no_grad():
-                h_bar = h.detach().mean(dim=0)
-                k = F.normalize(self.w_mk(h_bar), dim=-1)
-                v = self.w_mv(h_bar)
-                beta = 0.2 * torch.sigmoid(self.w_mbeta(h_bar)).squeeze(-1)
-                proj = self.S @ k
-                self.S = 0.95 * self.S + float(beta.item()) * torch.outer(v - proj, k)
+            # O(1) contractive Householder update on pooled chunk summary (out-of-place for autograd safety;
+            # stays differentiable during training so episodic BPTT flows across chunks through `self.S`).
+            h_bar = h.mean(dim=0)
+            k = F.normalize(self.w_mk(h_bar), dim=-1)
+            v = self.w_mv(h_bar)
+            beta = 0.2 * torch.sigmoid(self.w_mbeta(h_bar)).squeeze(-1)
+            proj = self.S @ k
+            self.S = 0.95 * self.S + beta * torch.outer(v - proj, k)
         return out
 
 
@@ -166,6 +170,10 @@ class FFNTileCache:
         self.fast_S.clear()
         for t in self.tiles.values():
             t.reset_memory()
+
+    def detach_memory(self) -> None:
+        for t in self.tiles.values():
+            t.detach_memory()
 
     def evict(self, index: int) -> None:
         t = self.tiles.get(index)
@@ -349,6 +357,10 @@ class UpcycledTiledCoder:
         for p in self.packs:
             p.cache.reset_memory()
 
+    def detach_memory(self) -> None:
+        for p in self.packs:
+            p.cache.detach_memory()
+
     def unmount_all(self, save: bool = False) -> None:
         for h in self._handles:
             h.remove()
@@ -391,22 +403,15 @@ class UpcycledTiledCoder:
                             return _qv_hook
                         self._handles.append(proj.register_forward_hook(_make_qv(key)))
 
-    def train_step(self, input_ids: torch.Tensor, lr: float = 5e-4, weight_decay: float = 0.01,
-                   quantized_adam: bool = True, grad_clip: float = 1.0,
-                   surprise_threshold: float = 0.0) -> dict:
-        """One bounded-memory continual step updating ONLY mounted specialist FFN tiles + routers (trunk frozen)."""
-        if not self.packs:
-            raise RuntimeError("Mount at least one specialist pack before calling train_step().")
-        input_ids = input_ids.to(self.device)
-        out = self.trunk(input_ids=input_ids)
-        logits = out.logits if hasattr(out, "logits") else out
-        loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), input_ids[:, 1:].reshape(-1))
-        loss_val = float(loss.detach())
-        peak_res = max(p.cache.peak_resident for p in self.packs)
-        if surprise_threshold > 0.0 and loss_val < surprise_threshold:
-            return {"loss": loss_val, "updated_tiles": 0, "skipped": True, "peak_resident": peak_res}
-
-        # Collect active specialist parameters that participated in the forward pass
+    def _step_from_loss(
+        self,
+        loss: torch.Tensor,
+        lr: float,
+        weight_decay: float,
+        quantized_adam: bool,
+        grad_clip: float,
+    ) -> int:
+        """Compute gradients from `loss`, clip, and step all active mounted specialist parameters."""
         active_tiles: list[tuple[MountedFFNPack, int, FFNTile]] = []
         active_routers: list[tuple[MountedFFNPack, str, nn.Parameter]] = []
         active_pack_gates: list[tuple[MountedFFNPack, str, nn.Linear]] = []
@@ -474,7 +479,60 @@ class UpcycledTiledCoder:
                            gb if gb is not None else torch.zeros_like(qv_mod.b.weight)]
                 adam_step([qv_mod.a.weight, qv_mod.b.weight], g_clean, pack.qv_adam[qv_key], lr, weight_decay,
                           quantized=quantized_adam, max_grad_norm=grad_clip)
+        return updated_tiles
+
+    def train_step(self, input_ids: torch.Tensor, lr: float = 5e-4, weight_decay: float = 0.01,
+                   quantized_adam: bool = True, grad_clip: float = 1.0,
+                   surprise_threshold: float = 0.0, reset_mem: bool = True) -> dict:
+        """One bounded-memory continual step updating ONLY mounted specialist FFN tiles + routers (trunk frozen)."""
+        if not self.packs:
+            raise RuntimeError("Mount at least one specialist pack before calling train_step().")
+        if reset_mem:
+            self.reset_memory()
+        input_ids = input_ids.to(self.device)
+        out = self.trunk(input_ids=input_ids)
+        logits = out.logits if hasattr(out, "logits") else out
+        loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), input_ids[:, 1:].reshape(-1))
+        loss_val = float(loss.detach())
+        peak_res = max(p.cache.peak_resident for p in self.packs)
+        if surprise_threshold > 0.0 and loss_val < surprise_threshold:
+            if reset_mem:
+                self.reset_memory()
+            else:
+                self.detach_memory()
+            return {"loss": loss_val, "updated_tiles": 0, "skipped": True, "peak_resident": peak_res}
+
+        updated_tiles = self._step_from_loss(loss, lr, weight_decay, quantized_adam, grad_clip)
+        if reset_mem:
+            self.reset_memory()
+        else:
+            self.detach_memory()
         return {"loss": loss_val, "updated_tiles": updated_tiles, "skipped": False, "peak_resident": peak_res}
+
+    def train_episode_step(
+        self,
+        chunk1: torch.Tensor,
+        chunk2: torch.Tensor,
+        lr: float = 1e-4,
+        weight_decay: float = 0.01,
+        quantized_adam: bool = True,
+        grad_clip: float = 1.0,
+    ) -> dict:
+        """2-chunk episodic BPTT step: populate Householder `S_tile` on `chunk1`, then backprop `chunk2`'s loss through `S_tile`."""
+        if not self.packs:
+            raise RuntimeError("Mount at least one specialist pack before calling train_episode_step().")
+        self.reset_memory()
+        chunk1 = chunk1.to(self.device)
+        chunk2 = chunk2.to(self.device)
+        self.trunk(input_ids=chunk1)
+        out2 = self.trunk(input_ids=chunk2)
+        logits2 = out2.logits if hasattr(out2, "logits") else out2
+        loss = F.cross_entropy(logits2[:, :-1].reshape(-1, logits2.size(-1)), chunk2[:, 1:].reshape(-1))
+        loss_val = float(loss.detach())
+        peak_res = max(p.cache.peak_resident for p in self.packs)
+        updated_tiles = self._step_from_loss(loss, lr, weight_decay, quantized_adam, grad_clip)
+        self.reset_memory()
+        return {"loss": loss_val, "updated_tiles": updated_tiles, "peak_resident": peak_res}
 
     @torch.no_grad()
     def ingest_long_context(
