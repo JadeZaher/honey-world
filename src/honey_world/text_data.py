@@ -15,20 +15,24 @@ DOC_END = 3  # the flower corpora separate documents with byte 0x03
 
 
 class ByteCorpus:
-    """Bytes of one train.txt; the last `dev_fraction` is the dev split and is never sampled for training."""
+    """Bytes of one train.txt (zero-copy `np.memmap` from disk); the last `dev_fraction` is the untouched dev tail."""
 
-    def __init__(self, data: bytes | np.ndarray, window: int, dev_fraction: float = 0.02) -> None:
+    def __init__(self, data: bytes | np.ndarray, window: int, dev_fraction: float = 0.02,
+                 max_dev_bytes: int = 16 * 1024 * 1024) -> None:
         self.data = np.frombuffer(data, dtype=np.uint8) if isinstance(data, (bytes, bytearray)) else data
         self.window = window
-        self.dev_start = len(self.data) - int(len(self.data) * dev_fraction)
+        dev_len = min(int(len(self.data) * dev_fraction), max(max_dev_bytes, window * 64))
+        self.dev_start = len(self.data) - dev_len
         if self.dev_start < window + 1 or len(self.data) - self.dev_start < window:
             raise ValueError("corpus too small for the window and dev split")
 
     @classmethod
-    def from_path(cls, path: str | Path, window: int, dev_fraction: float = 0.02) -> "ByteCorpus":
+    def from_path(cls, path: str | Path, window: int, dev_fraction: float = 0.02,
+                  memmap: bool = True) -> "ByteCorpus":
         if "heldout" in str(path).lower() or "private" in str(path).lower():
             raise ValueError(f"refused: held-out or private text is never read ({path})")
-        return cls(np.fromfile(path, dtype=np.uint8), window, dev_fraction)
+        arr = np.memmap(path, dtype=np.uint8, mode="r") if memmap else np.fromfile(path, dtype=np.uint8)
+        return cls(arr, window, dev_fraction)
 
     def sample_batch(self, rng: np.random.Generator, batch_size: int) -> torch.Tensor:
         """[B, window] int64 windows lying fully inside the train region."""

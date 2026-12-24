@@ -190,3 +190,16 @@ def test_wsd_and_micro_replay() -> None:
     clip_grads(g, max_norm=1.0)
     assert float(g[0].norm().item()) == pytest.approx(1.0, rel=1e-5)
 
+
+def test_byte_corpus_memmap_streaming(tmp_path: Path) -> None:
+    import numpy as np
+    from honey_world.text_data import ByteCorpus
+
+    p = tmp_path / "stream.txt"
+    p.write_bytes((b"def f(x): return x + 1\n\x03" * 2000))
+    c = ByteCorpus.from_path(p, window=64, dev_fraction=0.02)
+    assert isinstance(c.data, np.memmap)
+    batch = c.sample_batch(np.random.default_rng(7), 4)
+    assert batch.shape == (4, 64) and c.dev_windows(4).shape == (4, 64)
+
+
