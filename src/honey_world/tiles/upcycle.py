@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -32,6 +33,7 @@ class UpcyclePackConfig:
     mem_rank: int = 32
     attn_lora_rank: int = 16
     layer_stride: int = 10000
+    use_product_key: bool = False
     created_at: str = ""
 
 
@@ -120,6 +122,54 @@ def fresh_ffn_adam(mem_rank: int = 32) -> dict:
     return {"step": 0, "names": names}
 
 
+class ProductKeyTileRouter(nn.Module):
+    """O(sqrt(N)) Product-Key router for scaling a single specialist pack to 1,000 -> 1,000,000+ tiles."""
+
+    def __init__(self, d_model: int, n_tiles: int) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.n_tiles = n_tiles
+        self.side = max(1, math.ceil(math.sqrt(n_tiles)))
+        self.pk_dim = max(16, min(64, d_model // 8))
+        self.q1 = nn.Linear(d_model, self.pk_dim, bias=False)
+        self.q2 = nn.Linear(d_model, self.pk_dim, bias=False)
+        self.k1 = nn.Parameter(torch.empty(self.side, self.pk_dim))
+        self.k2 = nn.Parameter(torch.empty(self.side, self.pk_dim))
+        nn.init.normal_(self.q1.weight, std=0.02)
+        nn.init.normal_(self.q2.weight, std=0.02)
+        nn.init.normal_(self.k1, std=0.02)
+        nn.init.normal_(self.k2, std=0.02)
+
+    def router_params(self) -> list[torch.Tensor]:
+        return [self.q1.weight, self.q2.weight, self.k1, self.k2]
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        s1 = self.q1(x) @ self.k1.T  # [..., side]
+        s2 = self.q2(x) @ self.k2.T  # [..., side]
+        scores = (s1.unsqueeze(-1) + s2.unsqueeze(-2)).reshape(*x.shape[:-1], self.side * self.side)
+        return scores[..., : self.n_tiles]
+
+    @torch.no_grad()
+    def expand(self, new_n_tiles: int, jitter: float = 1e-3, seed: int = 7) -> int:
+        """Grow `n_tiles` (and `side` if needed) while preserving existing `k1, k2` rows bit-for-bit."""
+        new_side = max(1, math.ceil(math.sqrt(new_n_tiles)))
+        extra_side = new_side - self.side
+        if extra_side > 0:
+            old_side = self.side
+            g = torch.Generator(device="cpu").manual_seed(seed)
+            for attr in ("k1", "k2"):
+                old_k = getattr(self, attr).detach()
+                parent_idx = [j % old_side for j in range(extra_side)]
+                src_rows = old_k[parent_idx].clone()
+                noise = torch.randn(src_rows.shape, generator=g, dtype=torch.float32).to(
+                    device=old_k.device, dtype=old_k.dtype
+                ) * jitter
+                setattr(self, attr, nn.Parameter(torch.cat([old_k, src_rows + noise], dim=0)))
+            self.side = new_side
+        self.n_tiles = new_n_tiles
+        return extra_side
+
+
 class LoRAAdapter(nn.Module):
     """Zero-initialized low-rank Q/V attention adapter preserving Day-0 trunk identity."""
 
@@ -200,8 +250,16 @@ class MountedFFNPack:
         backing = PackedSlabStore(pack_dir)
         store = L2PageStore(pack_dir, l2_capacity=l2_tiles, backing=backing)
         self.cache = FFNTileCache(cfg.d_model, cfg.d_ff, store, capacity=resident_tiles, device=device, mem_rank=cfg.mem_rank)
-        self.routers = nn.ModuleDict({str(l): nn.Linear(cfg.d_model, cfg.tiles_per_layer, bias=False) for l in cfg.hook_layers}).to(device)
-        self.router_adam = {str(l): {"step": 0, "names": ["w"]} for l in cfg.hook_layers}
+        if cfg.use_product_key:
+            self.routers = nn.ModuleDict(
+                {str(l): ProductKeyTileRouter(cfg.d_model, cfg.tiles_per_layer) for l in cfg.hook_layers}
+            ).to(device)
+            self.router_adam = {str(l): {"step": 0, "names": ["q1", "q2", "k1", "k2"]} for l in cfg.hook_layers}
+        else:
+            self.routers = nn.ModuleDict(
+                {str(l): nn.Linear(cfg.d_model, cfg.tiles_per_layer, bias=False) for l in cfg.hook_layers}
+            ).to(device)
+            self.router_adam = {str(l): {"step": 0, "names": ["w"]} for l in cfg.hook_layers}
         self.pack_gates = nn.ModuleDict({str(l): nn.Linear(cfg.d_model, 1, bias=True) for l in cfg.hook_layers}).to(device)
         self.pack_gate_adam = {str(l): {"step": 0, "names": ["w", "b"]} for l in cfg.hook_layers}
         for g in self.pack_gates.values():
@@ -232,8 +290,9 @@ class MountedFFNPack:
             if "qv_adam" in rec:
                 self.qv_adam = rec["qv_adam"]
         else:
-            for r in self.routers.values():
-                nn.init.normal_(r.weight, std=0.02)
+            if not cfg.use_product_key:
+                for r in self.routers.values():
+                    nn.init.normal_(r.weight, std=0.02)
 
     def tile_id(self, layer_idx: int, local_k: int) -> int:
         pos = self.cfg.hook_layers.index(layer_idx)
@@ -256,22 +315,34 @@ class MountedFFNPack:
         g = torch.Generator(device="cpu").manual_seed(seed)
         for l in self.cfg.hook_layers:
             l_key = str(l)
-            old_w = self.routers[l_key].weight.detach()
-            order = torch.argsort(old_w.norm(dim=-1), descending=True)
-            parent_idx = [int(order[j % old_k].item()) for j in range(extra_per_layer)]
-            src_rows = old_w[parent_idx].clone()
-            noise = torch.randn(src_rows.shape, generator=g, dtype=torch.float32).to(
-                device=old_w.device, dtype=old_w.dtype
-            ) * jitter
-            full_w = torch.cat([old_w, src_rows + noise], dim=0)
-            new_router = nn.Linear(self.cfg.d_model, new_k, bias=False).to(device=old_w.device, dtype=old_w.dtype)
-            new_router.weight.copy_(full_w)
-            self.routers[l_key] = new_router
+            if self.cfg.use_product_key:
+                pk_router = self.routers[l_key]
+                assert isinstance(pk_router, ProductKeyTileRouter)
+                extra_side = pk_router.expand(new_k, jitter=jitter, seed=seed + l)
+                if extra_side > 0:
+                    st = self.router_adam.get(l_key)
+                    if st is not None:
+                        for k_name in ("k1", "k2"):
+                            if k_name in st:
+                                m_old, v_old = st[k_name]
+                                st[k_name] = (_grow_router_moment(m_old, extra_side), _grow_router_moment(v_old, extra_side))
+            else:
+                old_w = self.routers[l_key].weight.detach()
+                order = torch.argsort(old_w.norm(dim=-1), descending=True)
+                parent_idx = [int(order[j % old_k].item()) for j in range(extra_per_layer)]
+                src_rows = old_w[parent_idx].clone()
+                noise = torch.randn(src_rows.shape, generator=g, dtype=torch.float32).to(
+                    device=old_w.device, dtype=old_w.dtype
+                ) * jitter
+                full_w = torch.cat([old_w, src_rows + noise], dim=0)
+                new_router = nn.Linear(self.cfg.d_model, new_k, bias=False).to(device=old_w.device, dtype=old_w.dtype)
+                new_router.weight.copy_(full_w)
+                self.routers[l_key] = new_router
 
-            st = self.router_adam.get(l_key)
-            if st is not None and "w" in st:
-                m_old, v_old = st["w"]
-                st["w"] = (_grow_router_moment(m_old, extra_per_layer), _grow_router_moment(v_old, extra_per_layer))
+                st = self.router_adam.get(l_key)
+                if st is not None and "w" in st:
+                    m_old, v_old = st["w"]
+                    st["w"] = (_grow_router_moment(m_old, extra_per_layer), _grow_router_moment(v_old, extra_per_layer))
         self.cfg = replace(self.cfg, tiles_per_layer=new_k)
         return new_k
 
@@ -413,7 +484,7 @@ class UpcycledTiledCoder:
     ) -> int:
         """Compute gradients from `loss`, clip, and step all active mounted specialist parameters."""
         active_tiles: list[tuple[MountedFFNPack, int, FFNTile]] = []
-        active_routers: list[tuple[MountedFFNPack, str, nn.Parameter]] = []
+        active_routers: list[tuple[MountedFFNPack, str, list[torch.Tensor]]] = []
         active_pack_gates: list[tuple[MountedFFNPack, str, nn.Linear]] = []
         active_qv: list[tuple[MountedFFNPack, str, LoRAAdapter]] = []
         params: list[torch.Tensor] = []
@@ -423,8 +494,9 @@ class UpcycledTiledCoder:
                 params.extend(ffn_tile_params(tile))
         for pack in self.packs:
             for l_key, r_mod in pack.routers.items():
-                active_routers.append((pack, l_key, r_mod.weight))
-                params.append(r_mod.weight)
+                r_params = r_mod.router_params() if isinstance(r_mod, ProductKeyTileRouter) else [r_mod.weight]
+                active_routers.append((pack, l_key, r_params))
+                params.extend(r_params)
         for pack in self.packs:
             for l_key, g_mod in pack.pack_gates.items():
                 active_pack_gates.append((pack, l_key, g_mod))
@@ -458,11 +530,12 @@ class UpcycledTiledCoder:
                 adam_step(tp, g_clean, pack.cache.adam[tid], lr, weight_decay, quantized=quantized_adam, max_grad_norm=grad_clip)
                 pack.cache.dirty.add(tid)
                 updated_tiles += 1
-        for pack, l_key, rw in active_routers:
-            rg = grads[cur]
-            cur += 1
-            if rg is not None:
-                adam_step([rw], [rg], pack.router_adam[l_key], lr, weight_decay, quantized=quantized_adam, max_grad_norm=grad_clip)
+        for pack, l_key, r_params in active_routers:
+            r_grads = grads[cur : cur + len(r_params)]
+            cur += len(r_params)
+            if any(g is not None for g in r_grads):
+                g_clean = [g if g is not None else torch.zeros_like(p) for g, p in zip(r_grads, r_params)]
+                adam_step(r_params, g_clean, pack.router_adam[l_key], lr, weight_decay, quantized=quantized_adam, max_grad_norm=grad_clip)
         for pack, l_key, g_mod in active_pack_gates:
             gw, gb = grads[cur], grads[cur + 1]
             cur += 2
@@ -611,12 +684,14 @@ class UpcycledTiledCoder:
 
 def init_upcycle_pack(pack_dir: Path, name: str, base_model: str, d_model: int, d_ff: int,
                       hook_layers: tuple[int, ...], tiles_per_layer: int = 4, top_k: int = 2,
-                      mem_rank: int = 32, attn_lora_rank: int = 16, layer_stride: int = 10000) -> UpcyclePackConfig:
+                      mem_rank: int = 32, attn_lora_rank: int = 16, layer_stride: int = 10000,
+                      use_product_key: bool = False) -> UpcyclePackConfig:
     pack_dir.mkdir(parents=True, exist_ok=True)
     cfg = UpcyclePackConfig(
         name=name, base_model=base_model, d_model=d_model, d_ff=d_ff,
         hook_layers=hook_layers, tiles_per_layer=tiles_per_layer, top_k=top_k,
         mem_rank=mem_rank, attn_lora_rank=attn_lora_rank, layer_stride=layer_stride,
+        use_product_key=use_product_key,
         created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     )
     (pack_dir / "manifest.json").write_text(json.dumps(vars(cfg), indent=2), encoding="utf-8")
@@ -708,6 +783,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--stride", type=int, default=512, help="Sliding window stride for long-context ingestion.")
     p.add_argument("--resident-tiles", type=int, default=8)
     p.add_argument("--l2-tiles", type=int, default=16)
+    p.add_argument("--product-key", action="store_true",
+                   help="Use O(sqrt(N)) Product-Key tile routing for newly initialized packs.")
     p.add_argument("--seed", type=int, default=7)
     args = p.parse_args(argv)
     if args.mode == "train" and args.train_corpus is None:
@@ -726,7 +803,8 @@ def main(argv: list[str] | None = None) -> None:
         n_layers = len(coder.layers)
         hooks = tuple(range(max(0, n_layers - 4), n_layers))
         init_upcycle_pack(args.pack, args.pack.name, args.model, trunk.config.hidden_size,
-                          min(1024, trunk.config.intermediate_size // 4), hooks)
+                          min(1024, trunk.config.intermediate_size // 4), hooks,
+                          use_product_key=args.product_key)
     coder.mount_pack(args.pack, resident_tiles=args.resident_tiles, l2_tiles=args.l2_tiles)
 
     if args.train_corpus is not None:

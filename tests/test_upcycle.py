@@ -7,7 +7,7 @@ import torch
 import torch.nn as nn
 
 from honey_world.tiles.pager import _unpack_moment
-from honey_world.tiles.upcycle import UpcycledTiledCoder, init_upcycle_pack, run_continual_train
+from honey_world.tiles.upcycle import ProductKeyTileRouter, UpcycledTiledCoder, init_upcycle_pack, run_continual_train
 
 
 class _TinyAttn(nn.Module):
@@ -358,3 +358,70 @@ def test_cross_window_episode_step_trains_householder_s_tile(tmp_path: Path) -> 
     assert any(t.S is not None and not t.S.requires_grad and float(t.S.norm().item()) > 0.0 for t in pack.cache.tiles.values())
     coder.train_step(c2_a, lr=1e-3, reset_mem=True)
     assert all(t.S is None or float(t.S.norm().item()) == 0.0 for t in pack.cache.tiles.values())
+
+
+def test_product_key_router_upcycle_train_spawn_and_reload(tmp_path: Path) -> None:
+    torch.manual_seed(67)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    toks = torch.randint(0, 64, (2, 16))
+    base_logits = trunk(toks).detach().clone()
+
+    coder = UpcycledTiledCoder(trunk)
+    p_dir = tmp_path / "pack_pk"
+    init_upcycle_pack(
+        p_dir, "pack_pk", "tiny", d_model=32, d_ff=64,
+        hook_layers=(1, 3), tiles_per_layer=4, top_k=2, use_product_key=True,
+    )
+    pack = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+    assert pack.cfg.use_product_key is True
+    for l in (1, 3):
+        r = pack.routers[str(l)]
+        assert isinstance(r, ProductKeyTileRouter)
+        assert r.side == 2 and r.n_tiles == 4
+
+    # 1. Day-0 bit-exact identity with use_product_key=True
+    with torch.no_grad():
+        assert torch.allclose(coder.trunk(toks), base_logits, atol=1e-6)
+
+    # 2. train_step updates ProductKeyTileRouter parameters cleanly
+    pk_before = {
+        l: [p.detach().clone() for p in pack.routers[str(l)].router_params()]
+        for l in (1, 3)
+    }
+    loss_0 = coder.train_step(toks, lr=5e-3)["loss"]
+    for _ in range(4):
+        m = coder.train_step(toks, lr=5e-3)
+    assert m["loss"] < loss_0 and m["updated_tiles"] > 0
+    for l in (1, 3):
+        r = pack.routers[str(l)]
+        assert any(not torch.equal(p.detach(), b) for p, b in zip(r.router_params(), pk_before[l]))
+
+    # 3. spawn_tiles() expands tiles_per_layer across a side boundary (4 -> 6, side 2 -> 3)
+    #    preserving existing k1, k2 rows bit-for-bit
+    old_k = {l: (pack.routers[str(l)].k1.detach().clone(), pack.routers[str(l)].k2.detach().clone()) for l in (1, 3)}
+    assert pack.spawn_tiles(extra_per_layer=2, jitter=1e-3, seed=13) == 6
+    assert pack.cfg.tiles_per_layer == 6
+    for l in (1, 3):
+        r = pack.routers[str(l)]
+        assert isinstance(r, ProductKeyTileRouter)
+        assert r.side == 3 and r.n_tiles == 6
+        assert r.k1.shape == (3, r.pk_dim) and r.k2.shape == (3, r.pk_dim)
+        assert torch.equal(r.k1.detach()[:2], old_k[l][0])
+        assert torch.equal(r.k2.detach()[:2], old_k[l][1])
+
+    # Continue training on expanded ProductKeyTileRouter without errors
+    m_after = coder.train_step(toks, lr=5e-3)
+    assert m_after["updated_tiles"] > 0
+
+    # 4. save() + mount_pack() reloads cleanly with exact logits
+    coder.reset_memory()
+    with torch.no_grad():
+        trained_logits = coder.trunk(toks).detach().clone()
+    coder.unmount_all(save=True)
+    reloaded = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+    assert reloaded.cfg.use_product_key is True and reloaded.cfg.tiles_per_layer == 6
+    for l in (1, 3):
+        r = reloaded.routers[str(l)]
+        assert isinstance(r, ProductKeyTileRouter) and r.side == 3 and r.n_tiles == 6
+    with torch.no_grad():
+        assert torch.allclose(coder.trunk(toks), trained_logits, atol=1e-6)
