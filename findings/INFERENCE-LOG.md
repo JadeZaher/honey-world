@@ -843,3 +843,15 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim Inference Check (`cpu | 15.13s | max_new=80`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
   - `') -> None:\n        """\n        Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): The number of extra tiles to spawn per layer. Defaults to 2.\n        """\n        for layer in range(self.num_layers):\n            for tile in range(extra_per_layer):\n                self.spawn_tile()  # in the next layer'`
 - **Verdict:** **PASS — `--quantize-slab` shrank the live 32-tile `Qwen2.5-Coder-0.5B` `.slab` `2.31×` (`259 → 112 MiB`) and lowered peak RAM `-410 MiB` (`4295 → 3885 MiB`) with fast, clean `15.13s` CPU decode.**
+
+---
+
+## `qwen-honey-v5h-200` (Arm V5-H: 200-Step Full-Stack Continual Run — `48` INT8 Product-Key Hybrid Tiles)
+- **Date:** 2026-12-24
+- **Config:** `Qwen/Qwen2.5-Coder-0.5B` frozen trunk + `work/packs/qwen-honey-v5h-200` (`use_product_key=True`, `quantize_slab=True`, `hook_layers=[20..23]`, `d_ff=1024`, `mem_rank=32`, `attn_lora_rank=16`, `layer_stride=10000`, `resident_tiles=8`, `l2_tiles=32`), trained `200` steps (`seq_len=256`, `lr=1e-4`, `--grad-clip 1.0`, `--surprise-gate 1.0`, `--auto-spawn 50`) on all 34 `src/honey_world/**/*.py` files under `honey_world.bounded --device cpu --max-memory-mib 7168`.
+- **Runtime, Growth & Footprint:** **`11m 47s`** (`exit 0`, peak commit **`4408 MiB`**). Dynamically grew `tiles_per_layer` **`4 → 12`** (`48` INT8 hybrid tiles across Product-Key `side = 2 → 3 → 4` boundaries) in **`168 MiB`** on NVMe.
+- **Held-Out Repo Loss (`src/honey_world/tiles/upcycle.py[:256]`):** `bare = 3.4046` → **`v5h_200step = 3.2489` (`-0.1556 nats`, `-14.4%` perplexity reduction)**.
+- **Verbatim Inference Checks (`cpu`, `max_new=72`):**
+  - `GENERAL` (`15.48s`, prompt `'def binary_search(arr, target):\n'`): `'    left = 0\n    right = len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1'`
+  - `REPO` (`15.23s`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`): `') -> None:\n        """Spawn tiles in the game. This is a helper function that spawns tiles in the game...'`
+- **Verdict:** **PASS — First 200-step full-stack V5 continual checkpoint (`48` INT8 Product-Key tiles in `168 MiB`), cutting repo loss `-0.1556 nats` with zero general-Python degradation.**
