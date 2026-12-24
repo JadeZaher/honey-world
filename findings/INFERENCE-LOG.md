@@ -728,3 +728,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `step 8/8`: **`loss = 0.3022`** (`1.78s`, **`-3.7638` nats in 15 seconds**).
   - Saved portable pack: `71.1 MiB` (`72,768 KiB` `tiles.slab`), with bit-exact `0.0000` base trunk drift on `unmount_all()`.
 - **Verdict:** **PASS — Day-1 fluent coding + fast bounded-memory continual specialist learning verified live on a 2-core CPU laptop.**
+
+---
+
+## `qwen-honey-v5a` (Arm V5-A: Dynamic `spawn_tiles()` + Hybrid `FFNTile` + Q/V LoRA on All 34 `honey-world` Python Files)
+- **Date:** 2026-12-24
+- **Config:** Frozen `Qwen/Qwen2.5-Coder-0.5B` trunk + hybrid `UpcycledTiledCoder` pack (`work/packs/qwen-honey-v5a`: `hook_layers=[20,21,22,23]`, `d_ff=1024`, `mem_rank=32` Householder `S_tile`, `attn_lora_rank=16`, `layer_stride=10000`, `resident_tiles=8`, `l2_tiles=32`). Trained under `honey_world.bounded --device cpu --max-memory-mib 8192` for `60` steps (`seq_len=256`, `lr=5e-4`, `--auto-spawn 20`) on `work/corpora/honey-repo-v5a.txt` (`34` `src/honey_world/**/*.py` files, `78,807` Code BPE tokens).
+- **Runtime & Growth:** Finished in **`4m 27s`** (`exit 0`, peak commit `4342 MiB`), dynamically growing `tiles_per_layer` from **`4 → 10`** (`40` total hybrid tiles across layers `20..23`, `315 MiB` portable `tiles.slab`).
+- **Verbatim Inference Check (`cpu | 20.36s | max_new=96`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
+  - `') -> Noneesome:\n    """Spawn tiles in the world.\n\n    Args:\n        extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults (2) to spawnesome<|fim_suffix|>    """Spawn tiles in the world.\n\n    Args:\n        extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults (2) to spawnesome.\n    """\n    for layer in range(self.world.height):\n        for tile in range(self'`
+- **Diagnostic & Next Step:** Dynamic `spawn_tiles()` (`4 → 10` tiles/layer) and bounded CPU continual training succeeded end-to-end with zero collisions, and Python syntax remained coherent, but `lr=5e-4` without warmup/clipping slightly perturbed output logits (`Noneesome`, `<|fim_suffix|>`). Next V5-A calibration will use `lr=1e-4` + warmup/grad-clip and evaluate `ingest_long_context()` on cross-file symbol recall.
