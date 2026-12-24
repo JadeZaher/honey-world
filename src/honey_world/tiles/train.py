@@ -76,6 +76,23 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
             model.delta_pheromone.active_flower.copy_(af_old)
 
 
+def sample_text(model: S.TiledModel, prompt: bytes = b"Once upon a time", max_new: int = 80) -> str:
+    """Compact greedy inference sample for live per-checkpoint checks (supports flat and Stage 2+3 hierarchy)."""
+    if max_new <= 0:
+        return ""
+    if getattr(model, "patcher", None) is not None or getattr(model, "deliberation", None) is not None:
+        from .hierarchy import hierarchical_predict
+
+        dev = model.core.emb.weight.device
+        seq = list(prompt)
+        with torch.no_grad():
+            for _ in range(max_new):
+                logits, _ = hierarchical_predict(model, torch.tensor([seq[-WINDOW:]], dtype=torch.long, device=dev))
+                seq.append(int(logits[0, -1].argmax().item()))
+        return decode(seq[len(prompt) :])
+    return decode(S.greedy(model, list(prompt), max_new))
+
+
 def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: int, lr: float, seed: int, device: torch.device,
           root: Path, eval_every: int = 250, sample_bytes: int = 160, pheromone_cfg: PheromoneConfig | None = None,
           sequential: bool = False, jepa_weight: float = 0.0, detach_write: bool = False, l2_tiles: int = 0,
@@ -178,10 +195,13 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                         mount_specialist_pack(model, mount_pack, freeze_base=False)
                 else:
                     model.save(root)
+            ckpt_sample = sample_text(model, b"Once upon a time", min(sample_bytes, 80)) if sample_bytes > 0 else None
             curve.append({"step": index, "dev_bpb": round(cur_bpb, 4), "seconds": round(time.monotonic() - started, 1),
                         "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2), "lr": round(model.lr, 7),
-                        "skipped_steps": skipped_steps, "rollbacks": rollbacks})
+                        "skipped_steps": skipped_steps, "rollbacks": rollbacks, "sample": ckpt_sample})
             print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} lr={model.lr:.2e} skipped={skipped_steps} rb={rollbacks} elapsed={curve[-1]['seconds']}s", flush=True)
+            if ckpt_sample is not None:
+                print(f"  [sample@{index}] {ckpt_sample!r}", flush=True)
     if mount_pack is not None:
         save_specialist_pack(model, mount_pack)
     elif best_bpb is None:
@@ -192,7 +212,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
             "pages_written": model.cache.store.writes if model.cache.store else 0,
             "skipped_steps": skipped_steps,
             "mean_step_seconds": round(float(np.mean(step_seconds)), 3),
-            "sample": decode(S.greedy(model, list(b"Once upon a time"), sample_bytes)) if sample_bytes > 0 else None}
+            "sample": sample_text(model, b"Once upon a time", sample_bytes) if sample_bytes > 0 else None}
 
 
 def main() -> None:
