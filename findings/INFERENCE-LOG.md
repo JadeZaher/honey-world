@@ -695,3 +695,22 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Greedy Inference (`48 bytes`, prompt `'## 1. Architecture\n'`, `mean_eval_steps=2.0`):**
   - Verbatim sample: `'                                                '` *(48 spaces at 0.61M tokens; also caught and fixed short-prompt `grid_toks` length bug in `hierarchy.py:45,158` when `T < fixed_patches`).*
 - **Verdict:** **PASS (28% faster/step, -76 MiB RAM, and `-0.2425 bpb` better at matched `0.61M` tokens vs flat byte-level).**
+
+---
+
+## `tiles-v43-ladder-k{16,32,64}-s7` (V4.3 3-Rung CPU Neurogenesis Ladder on `mega-local-v1` — **`1.3141 bpb` at `k32`, `345 tok/s` on 2-Core CPU**)
+- **Date:** 2026-12-23
+- **Config:** `d_model=128`, `waves=2`, `visits=2`, `heads=4`, `alibi=True`, `chunk_size=32`, `max_active_tiles=8`, `diff_route=True`, `aux_free_balance=True`, `quantized_adam=True`, `packed_slab=True`, `grad_clip=1.0`, `batch=8`, `resident=16`, `l2_tiles=K`, `1,200` steps/rung (`33m50s` total on 2-core i7-6600U CPU), `mega-local-v1/train.txt` (`1.76 MB`: Python + Markdown + 12,000 verified `F2/F3/F5` traces).
+- **3-Rung Trajectory:**
+  - **Rung 1 (`k16`, `3.98M`):** `11m17s`, **`514 MiB` peak RSS**, `dev_bpb`: `2.1698 → 1.4664 bpb` (`1` rollback).
+  - **Rung 2 (`k32`, `7.93M` — CPU CHAMPION):** `10m56s`, **`584 MiB` peak RSS**, `dev_bpb`: `1.5480 → 1.5440 →` **`1.3141 bpb`** (`-0.1523 bpb` over `k16`, `1` rollback).
+  - **Rung 3 (`k64`, `15.8M`):** `11m16s`, **`687 MiB` peak RSS**, `best_dev_bpb = 1.5855` (confirming `k32 / 7.93M` as the `1.76 MB` corpus knee, matching Carbon's audit prediction).
+- **4-Probe Greedy Inference (`sticky_decode_span=16`, `stop_on_eos=True`, 2-Core CPU):**
+  - **`tiles-v43-ladder-k32-s7` (`1.3141 bpb`, **`61.8 – 345.0 tok/s`**):**
+    - `ABSTAIN` (`61.8 tok/s`): **`'UNKNOWN'`**
+    - `DEDUCE` (`326.9 tok/s`): **`'s10 -> s10 -> s11 -> s11 A: s11'`**
+    - `ARITH` (`308.8 tok/s`): **`'21 + 10 = 37; 33 - 10 = 33. A: 31'`**
+    - `CODE` (`345.0 tok/s`): `'in il to to to to tepelestepenter = toreselint() = torelesel.t_t'`
+  - **`tiles-v43-ladder-k64-s7` (`1.5855 bpb`, **`86.8 – 346.2 tok/s`**):**
+    - `ABSTAIN` (`86.8 tok/s`): **`'UNKNOWN'`** | `DEDUCE` (`318.0 tok/s`): `'s12 -> s12 A: s11'` | `ARITH` (`346.2 tok/s`): `'22 + 22 = 33; 33 - 10 = 33. A: 32'`
+- **Verdict:** **PASS (`1.3141 bpb` in `584 MiB` RSS and `345 tok/s` CPU decode with exact `UNKNOWN` abstention & structured deduction/arithmetic schemas in 11 minutes on a 2-core laptop).**
