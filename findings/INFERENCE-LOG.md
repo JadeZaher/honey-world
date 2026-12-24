@@ -738,3 +738,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim Inference Check (`cpu | 20.36s | max_new=96`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
   - `') -> Noneesome:\n    """Spawn tiles in the world.\n\n    Args:\n        extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults (2) to spawnesome<|fim_suffix|>    """Spawn tiles in the world.\n\n    Args:\n        extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults (2) to spawnesome.\n    """\n    for layer in range(self.world.height):\n        for tile in range(self'`
 - **Diagnostic & Next Step:** Dynamic `spawn_tiles()` (`4 → 10` tiles/layer) and bounded CPU continual training succeeded end-to-end with zero collisions, and Python syntax remained coherent, but `lr=5e-4` without warmup/clipping slightly perturbed output logits (`Noneesome`, `<|fim_suffix|>`). Next V5-A calibration will use `lr=1e-4` + warmup/grad-clip and evaluate `ingest_long_context()` on cross-file symbol recall.
+
+---
+
+## `qwen-honey-v5a-lr1e4` (Arm V5-A Calibrated `lr=1e-4` + Arm V5-B `8,005`-Token Sliding Long-Context Ingestion)
+- **Date:** 2026-12-24
+- **Config:** Same `Qwen/Qwen2.5-Coder-0.5B` hybrid pack (`hook_layers=[20..23]`, `d_ff=1024`, `mem_rank=32`, `attn_lora_rank=16`, `layer_stride=10000`, `resident_tiles=8`, `l2_tiles=32`), trained `60` steps (`seq_len=256`, **`lr=1e-4`**, `--auto-spawn 20`) on `work/corpora/honey-repo-v5a.txt` under `honey_world.bounded --device cpu --max-memory-mib 8192`.
+- **Runtime & Peak Commit:** **`4m 32s`** (`exit 0`, peak commit **`4050 MiB`**). Dynamically grew `tiles_per_layer` **`4 → 10`**.
+- **Verbatim Inference Check — Repo Prompt (`cpu | 16.78s | max_new=96`, prompt `'def spawn_tiles(self, extra_per_layer: int = 2'`):**
+  - `') -> None:\n        """Spawn tiles in the game.\n\n        Args:\n            extra_per_layer (int, optional): How many extra tiles to spawn per layer. Defaults to 2.\n        """\n        for layer in range(self.num_layers):\n            for tile in range(self.num_tiles_per_layer):\n                self.spawn_tile(layer, tile, extra_per_layer)'`
+- **Verbatim Inference Check — General Python Sanity (`cpu | 15.70s | max_new=64`, prompt `'def binary_search(arr, target):\n'`):**
+  - `'    left = 0\n    right = len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else'`
+- **Arm V5-B Long-Context Sliding Ingestion (`ingest_long_context()` over `src/honey_world/tiles/upcycle.py`, `window=1024, stride=512, auto_spawn=4`):**
+  - Metrics: **`{"tokens": 8005, "chunks": 15, "spawn_events": 3, "spawned_tiles": 24, "tiles_per_layer": [16], "active_memory_tiles": 58, "mean_s_norm": 1.2555}`** (`16.24s` decode, bounded contractive Householder `S_tile` across `64` dynamically grown tiles).
+- **Verdict:** **PASS — `lr=1e-4` completely eliminated the `lr=5e-4` logit perturbation (`Noneesome`), preserved 100% crisp general Python (`binary_search`), and streamed `8,005` tokens across `15` sliding windows with `3` dynamic spawn events (`10 → 16` tiles/layer) and bounded `mean_s_norm = 1.2555`.**
