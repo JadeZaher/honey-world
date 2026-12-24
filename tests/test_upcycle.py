@@ -8,7 +8,13 @@ import torch
 import torch.nn as nn
 
 from honey_world.tiles.pager import _unpack_moment
-from honey_world.tiles.upcycle import ProductKeyTileRouter, UpcycledTiledCoder, init_upcycle_pack, run_continual_train
+from honey_world.tiles.upcycle import (
+    ProductKeyTileRouter,
+    UpcycledTiledCoder,
+    init_upcycle_pack,
+    quantize_frozen_trunk,
+    run_continual_train,
+)
 
 
 class _TinyAttn(nn.Module):
@@ -554,3 +560,41 @@ def test_all_hook_layers_receive_updates_under_small_resident_cache_and_aux_free
     # 3. router_bias persists cleanly across save() + mount_pack()
     for l in (0, 1, 2, 3):
         assert torch.equal(reloaded.router_bias[str(l)], saved_bias[str(l)])
+
+
+def test_quantize_frozen_trunk_trains_and_generates(tmp_path: Path) -> None:
+    torch.manual_seed(109)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    q_trunk = quantize_frozen_trunk(trunk)
+    toks = torch.randint(0, 64, (2, 16))
+    with torch.no_grad():
+        base_logits = q_trunk(toks).detach().clone()
+    assert torch.isfinite(base_logits).all()
+
+    coder = UpcycledTiledCoder(q_trunk)
+    p_dir = tmp_path / "pack_qtrunk"
+    init_upcycle_pack(
+        p_dir, "pack_qtrunk", "tiny", d_model=32, d_ff=64,
+        hook_layers=(1, 3), tiles_per_layer=4, top_k=2,
+    )
+    pack = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+    assert len(pack.qv_adapters) == 4  # 2 layers x (q, v)
+
+    # 1. Day-0 bit-exact identity on dynamically quantized trunk
+    with torch.no_grad():
+        assert torch.allclose(coder.trunk(toks), base_logits, atol=1e-6)
+
+    # 2. Continual train_step flows non-zero gradients into specialist pack & drops loss
+    loss_0 = coder.train_step(toks, lr=5e-3)["loss"]
+    for _ in range(5):
+        m = coder.train_step(toks, lr=5e-3)
+    assert m["updated_tiles"] > 0 and m["loss"] < loss_0
+    assert any(float(t.w_down.weight.norm().item()) > 0.0 for t in pack.cache.tiles.values())
+    assert any(float(qv.b.weight.norm().item()) > 0.0 for qv in pack.qv_adapters.values())
+
+    # 3. Forward/generation produces finite logits distinct from Day-0 base
+    coder.reset_memory()
+    with torch.no_grad():
+        out_logits = coder.trunk(toks)
+    assert torch.isfinite(out_logits).all()
+    assert not torch.allclose(out_logits, base_logits, atol=1e-4)

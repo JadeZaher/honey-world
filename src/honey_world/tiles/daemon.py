@@ -11,7 +11,7 @@ from pathlib import Path
 import torch
 
 from honey_world.hardware import detect_hardware
-from honey_world.tiles.upcycle import MountedFFNPack, UpcycledTiledCoder, init_upcycle_pack
+from honey_world.tiles.upcycle import MountedFFNPack, UpcycledTiledCoder, init_upcycle_pack, quantize_frozen_trunk
 
 WATCH_PATTERNS = ("*.py", "*.md", "*.rs", "*.ts", "*.sql")
 IGNORED_DIRS = {".git", ".venv", "__pycache__", "node_modules", "target"}
@@ -155,6 +155,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--device", default="auto")
     p.add_argument("--resident-tiles", type=int, default=8)
     p.add_argument("--l2-tiles", type=int, default=16)
+    p.add_argument("--quantize-trunk", action="store_true",
+                   help="Apply dynamic INT8 quantization to the frozen trunk on CPU (~2x less RAM).")
     args = p.parse_args(argv)
 
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -163,6 +165,9 @@ def main(argv: list[str] | None = None) -> None:
     dev = torch.device(hw.device)
     tok = AutoTokenizer.from_pretrained(args.model)
     trunk = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float32)
+    if args.quantize_trunk:
+        trunk = quantize_frozen_trunk(trunk)
+        dev = torch.device("cpu")
     coder = UpcycledTiledCoder(trunk, tokenizer=tok, device=dev)
     if not (args.pack / "manifest.json").exists():
         n_layers = len(coder.layers)

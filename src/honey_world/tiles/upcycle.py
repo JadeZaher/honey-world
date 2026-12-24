@@ -487,6 +487,64 @@ def _get_transformer_layers(trunk: nn.Module) -> nn.ModuleList:
     raise ValueError("Unsupported trunk architecture: expected `.model.layers`, `.transformer.h`, or `.layers`")
 
 
+class _QuantizedLinearFn(torch.autograd.Function):
+    """Differentiable input-gradient bridge for frozen dynamically-quantized INT8 linear layers."""
+
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, qmod: nn.Module) -> torch.Tensor:
+        ctx.qmod = qmod
+        return qmod(x)
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        w = ctx.qmod.weight().dequantize().to(dtype=grad_out.dtype, device=grad_out.device)
+        return grad_out.matmul(w), None
+
+
+class _DiffDynamicLinear(nn.Module):
+    """Thin wrapper around a dynamically quantized INT8 Linear that preserves input autograd & hook compatibility."""
+
+    def __init__(self, qmod: nn.Module) -> None:
+        super().__init__()
+        self.qmod = qmod
+        self.in_features: int = int(getattr(qmod, "in_features"))
+        self.out_features: int = int(getattr(qmod, "out_features"))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if torch.is_grad_enabled() and x.requires_grad:
+            return _QuantizedLinearFn.apply(x, self.qmod)
+        return self.qmod(x)
+
+
+def quantize_frozen_trunk(trunk: nn.Module) -> nn.Module:
+    """Dynamically quantize a frozen CPU trunk's `nn.Linear` layers to INT8 (~2x less CPU RAM) while keeping autograd."""
+    trunk = trunk.cpu().eval()
+    q_fn = getattr(getattr(torch, "ao", None), "quantization", None)
+    quantize_dynamic = getattr(q_fn, "quantize_dynamic", None) or torch.quantization.quantize_dynamic
+    q_trunk = quantize_dynamic(trunk, {nn.Linear}, dtype=torch.qint8)
+
+    dyn_types: list[type] = []
+    for mod_path in (
+        getattr(getattr(getattr(torch, "ao", None), "nn", None), "quantized", None),
+        getattr(getattr(torch, "nn", None), "quantized", None),
+    ):
+        dyn = getattr(mod_path, "dynamic", None)
+        lin_cls = getattr(dyn, "Linear", None)
+        if lin_cls is not None:
+            dyn_types.append(lin_cls)
+    dyn_tuple = tuple(dyn_types)
+
+    def _wrap(module: nn.Module) -> None:
+        for name, child in list(module.named_children()):
+            if dyn_tuple and isinstance(child, dyn_tuple):
+                setattr(module, name, _DiffDynamicLinear(child))
+            else:
+                _wrap(child)
+
+    _wrap(q_trunk)
+    return q_trunk
+
+
 class UpcycledTiledCoder:
     """Frozen pretrained coder trunk + N co-mounted pure-FFN Specialist Tile Packs."""
 
@@ -912,6 +970,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="Use O(sqrt(N)) Product-Key tile routing for newly initialized packs.")
     p.add_argument("--quantize-slab", action="store_true",
                    help="Quantize dormant 2D tile weights to per-row FP16-scaled INT8 inside tiles.slab.")
+    p.add_argument("--quantize-trunk", action="store_true",
+                   help="Apply dynamic INT8 quantization to the frozen trunk on CPU (~2x less RAM).")
     p.add_argument("--episodic", action="store_true",
                    help="Use 2-chunk episodic cross-window BPTT through Householder fast-weight memory S.")
     p.add_argument("--seed", type=int, default=7)
@@ -927,6 +987,9 @@ def main(argv: list[str] | None = None) -> None:
     dev = torch.device(hw.device)
     tok = AutoTokenizer.from_pretrained(args.model)
     trunk = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float32)
+    if args.quantize_trunk:
+        trunk = quantize_frozen_trunk(trunk)
+        dev = torch.device("cpu")
     coder = UpcycledTiledCoder(trunk, tokenizer=tok, device=dev)
     if not (args.pack / "manifest.json").exists():
         n_layers = len(coder.layers)
