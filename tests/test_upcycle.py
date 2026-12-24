@@ -479,3 +479,36 @@ def test_quantized_slab_shrinks_disk_footprint_and_reloads(tmp_path: Path) -> No
 
     m = coder_q8.train_step(toks, lr=5e-3)
     assert m["updated_tiles"] > 0 and torch.isfinite(torch.tensor(m["loss"]))
+
+
+def test_run_continual_train_episodic_mode(tmp_path: Path) -> None:
+    torch.manual_seed(89)
+    trunk = _TinyTrunk(vocab=64, d=32, n_layers=4)
+    coder = UpcycledTiledCoder(trunk)
+    p_dir = tmp_path / "pack_episodic_cli"
+    init_upcycle_pack(
+        p_dir, "pack_episodic_cli", "tiny", d_model=32, d_ff=64,
+        hook_layers=(1, 3), tiles_per_layer=2, top_k=2, mem_rank=16,
+    )
+    pack = coder.mount_pack(p_dir, resident_tiles=4, l2_tiles=8)
+
+    # Snapshot initial Householder memory weights across all tiles before episodic training
+    before = {
+        (l, k, name): getattr(pack.cache.get(pack.tile_id(l, k)), name).weight.detach().clone()
+        for l in (1, 3) for k in range(2) for name in ("w_mk", "w_mv", "w_mq", "w_mo")
+    }
+    corpus = torch.randint(0, 64, (1, 96))
+    summary = run_continual_train(coder, corpus, steps=4, seq_len=16, lr=5e-3, seed=7, episodic=True)
+
+    assert summary["steps"] == 4
+    assert summary["skipped_steps"] == 0
+    assert summary["tiles_per_layer"] == [2]
+    assert torch.isfinite(torch.tensor(summary["initial_loss"]))
+    assert torch.isfinite(torch.tensor(summary["final_loss"]))
+
+    # Verify w_mk, w_mv, w_mq, w_mo were all updated by episodic cross-window BPTT
+    for name in ("w_mk", "w_mv", "w_mq", "w_mo"):
+        assert any(
+            not torch.equal(getattr(pack.cache.get(pack.tile_id(l, k)), name).weight.detach(), before[(l, k, name)])
+            for l in (1, 3) for k in range(2)
+        ), f"Expected {name} to be updated during episodic continual training"

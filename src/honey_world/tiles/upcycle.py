@@ -743,13 +743,15 @@ def run_continual_train(
     log_every: int = 0,
     surprise_gate: float = 0.0,
     grad_clip: float = 1.0,
+    episodic: bool = False,
 ) -> dict:
     """Run `steps` of bounded-memory continual specialist training over `token_ids` `[1, N]`."""
     if token_ids.ndim == 1:
         token_ids = token_ids.unsqueeze(0)
     n_tok = int(token_ids.size(1))
-    if n_tok < 2:
-        raise ValueError(f"Training corpus must contain at least 2 tokens (got {n_tok})")
+    min_tok = 4 if episodic else 2
+    if n_tok < min_tok:
+        raise ValueError(f"Training corpus must contain at least {min_tok} tokens (got {n_tok})")
     g = torch.Generator(device="cpu").manual_seed(seed)
     losses: list[float] = []
     ema_loss: float | None = None
@@ -757,13 +759,23 @@ def run_continual_train(
     spawned = 0
     t0 = time.monotonic()
     for step in range(1, steps + 1):
-        if n_tok <= seq_len:
-            batch = token_ids
+        if episodic:
+            if n_tok < 2 * seq_len:
+                mid = n_tok // 2
+                chunk1, chunk2 = token_ids[:, :mid], token_ids[:, mid:]
+            else:
+                start = int(torch.randint(0, n_tok - 2 * seq_len + 1, (1,), generator=g).item())
+                chunk1 = token_ids[:, start : start + seq_len]
+                chunk2 = token_ids[:, start + seq_len : start + 2 * seq_len]
+            m = coder.train_episode_step(chunk1, chunk2, lr=lr, weight_decay=weight_decay, grad_clip=grad_clip)
         else:
-            off = int(torch.randint(0, n_tok - seq_len + 1, (1,), generator=g).item())
-            batch = token_ids[:, off : off + seq_len]
-        thresh = (surprise_gate * ema_loss) if (surprise_gate > 0.0 and step > 2 and ema_loss is not None) else 0.0
-        m = coder.train_step(batch, lr=lr, weight_decay=weight_decay, grad_clip=grad_clip, surprise_threshold=thresh)
+            if n_tok <= seq_len:
+                batch = token_ids
+            else:
+                off = int(torch.randint(0, n_tok - seq_len + 1, (1,), generator=g).item())
+                batch = token_ids[:, off : off + seq_len]
+            thresh = (surprise_gate * ema_loss) if (surprise_gate > 0.0 and step > 2 and ema_loss is not None) else 0.0
+            m = coder.train_step(batch, lr=lr, weight_decay=weight_decay, grad_clip=grad_clip, surprise_threshold=thresh)
         losses.append(m["loss"])
         ema_loss = m["loss"] if ema_loss is None else (0.9 * ema_loss + 0.1 * m["loss"])
         if m.get("skipped"):
@@ -820,6 +832,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="Use O(sqrt(N)) Product-Key tile routing for newly initialized packs.")
     p.add_argument("--quantize-slab", action="store_true",
                    help="Quantize dormant 2D tile weights to per-row FP16-scaled INT8 inside tiles.slab.")
+    p.add_argument("--episodic", action="store_true",
+                   help="Use 2-chunk episodic cross-window BPTT through Householder fast-weight memory S.")
     p.add_argument("--seed", type=int, default=7)
     args = p.parse_args(argv)
     if args.mode == "train" and args.train_corpus is None:
@@ -849,6 +863,7 @@ def main(argv: list[str] | None = None) -> None:
             coder, corpus_ids, steps=args.steps, seq_len=args.seq_len, lr=args.lr,
             weight_decay=args.weight_decay, auto_spawn=args.auto_spawn, seed=args.seed,
             log_every=max(1, args.steps // 5), surprise_gate=args.surprise_gate, grad_clip=args.grad_clip,
+            episodic=args.episodic,
         )
         print(json.dumps(summary))
         if args.mode == "train":
