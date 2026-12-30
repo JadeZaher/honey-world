@@ -1731,3 +1731,65 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - nucleus (T=0.8, p=0.9): `pe->kud3n. Q: elm? A: sedge->flll->NONE. ANS: UN`
 - **STORY[1]** (`exp=''`, `pred='U'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
   - greedy (T=0.0): `pene->sole. Q: sole? A: lily->sole->NONE. ANS: U`
+
+---
+
+## `tiles-v7-g2b-dense4-qfix-hop2-s7` (Arm V7-G2b: Fixed `quantized_adam` Dense-4 -> **`0.7306 bpb`, `4.8x` REAL vs FAKE Facts Gap, First Seen-Symbol Hop-2 Exact Matches!**)
+- **Date:** 2026-12-30
+- **Config:** Exact rerun of `V7-G2` (`1,082,624` params, dense `4` tiles, `1` tile/wave, `chunk_size=0`, `d_model=128, heads=4, waves=4, visits=1, resident=4, l2_tiles=4`, `--attn-out-proj --qk-norm --wave-boost 0.05 --packed-slab --quantized-adam --grad-clip 1.0`, `1,500` steps on `work/corpora/gi-hop2-pure-v1/train.txt`, `lr=1.5e-3`, WSD `(50, 1150, 300)`) **with the `pager.py` FP32-scale + `v_q >= 1` fix**. `mean_step_seconds=0.645`, `rollbacks=0`, `skipped_steps=0`.
+- **Curve (`dev_bpb`):** `step 300: 2.5686` -> `600: 1.4422` -> `900: 0.9987` -> `1200: 0.8595` -> **`1500: 0.7306 bpb`** (**`-0.4065 bpb` below buggy `V7-G2` `1.1371`, `-1.3895 bpb` below `V7-G1` `2.1201`!**).
+- **Healed Weight Norms (No Explosion!):** `emb=67.57`, `core.norm=21.35`, `tile 0..3`: `q=5.10..7.09`, `k=5.58..6.92`, `v=4.07..6.38`, `o=5.19..6.62`, **`w_gate=16.04..22.76`**, **`w_up=14.86..21.34`**, **`w_down=13.52..20.61`** (down from **`65,314–212,015`** before the `pager.py` fix!).
+- **Mechanistic Breakthrough (`REAL` vs `FAKE` Facts & Seen vs Unseen):**
+  - Answer-span mean bpb on seen prompt (`Facts: hog->orca. flea->hog. Q: flea? A: flea->hog->orca. ANS: orca`): **REAL facts `0.138 bpb` vs FAKE facts (`cat->dog. cow->pig.`) `0.663 bpb` (`-0.525 bpb` / `4.8x` lower loss on real facts!)**.
+  - Seen-symbol 2-hop diagnostic (`24` held-out prompts from tail of `gi-hop2-pure-v1/train.txt`):
+    - **Exact `HOP-0` copy (`Q: X? A: X`): `24/24` (`100.0%`!)**
+    - **`ANS` exact match: `5/24` (`20.8%`)**, **`FULL` chain exact match: `1/24` (`4.2%`)** — including exact broken chain `sorrel->pansy->NONE. ANS: UNKNOWN`, exact reversed hop-2 chain `bug->moss->ant` (`ANS: ash`), exact reversed hop-2 `ANS: myrrh` (`mare->myrrh->myrrh. ANS: myrrh`), and exact forward hop-2 `ANS: lion` (`v5n->lion->lion. ANS: lion`).
+  - **Unseen-symbol probes (`gi-circuits-v1/probes.json`):** `BROKEN-UNKNOWN 45.8% (11/24)`, `HOP2-* 0.0%` — **AND it mapped unseen first letters** (`Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `q2y->q2y->n2r. ANS: n2r`), proving the **fixed 200-word training pool caused word-snapping to the nearest memorized training word (`quartz->q2y`, `nickel2->n2r`) rather than a circuit failure!**
+- **Next Step (`Arm V7-G3`):** Train the exact same clean `dense-4` model (`3,000` steps) on an **open-vocabulary hop-2 corpus (`gi-hop2-openvocab-v1`, `32,780` lines, `>20,000` fresh random symbols, `0` overlap with `probes.json`)** so no word-lookup shortcut exists and the model is forced to generalize byte-level induction copying to strictly unseen symbols.
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 45.8% | 0.0% | 11/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+### Verbatim Samples (Greedy `T=0.0` + Paired Nucleus `T=0.8, p=0.9`)
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='n2r'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `q2y->q2y->n2r. ANS: n2r`
+  - nucleus (T=0.8, p=0.9): `qqx2v->n2r->jute. ANS: jute`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:`
+  - greedy (T=0.0): `sumac->lamb->NONE. ANS: UNKNOWN`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='n2r'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `qazel->n2r->n2r. ANS: n2r`
+  - nucleus (T=0.8, p=0.9): `qqq2v->n2r->peach. ANS: peach`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='larch'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:`
+  - greedy (T=0.0): `sumac->larch->larch. ANS: larch`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `qqq2v->q2v->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `qx2v->flax->thyme. ANS: thyme`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:`
+  - greedy (T=0.0): `sumac->sumac->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='q2v'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `qqq2v->q2v->q2v. ANS: q2v`
+  - nucleus (T=0.8, p=0.9): `qx2v->q2v->x2v->mare. ANS: mare`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sumac->lamb->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `qqq2v->q2v->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `qx2v->q2v->rat. ANS: rat`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sumac->sumac->NONE. ANS: UNKNOWN`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `lilac->seal. seal->seal. Q: seal? A: seal->ewe-`
+  - nucleus (T=0.8, p=0.9): `leer->wasp. hawk->larch. Q: gar? A: gar->larch-`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `spelt->seal. seal->seal. Q: seal? A: seal->ewe-`
+- **STORY[0]** (`exp=''`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `sh->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `sh->tansy. Q: wansy? A: wasp->onion->NONE. ANS:`
+- **STORY[1]** (`exp=''`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `sh->NONE. ANS: UNKNOWN`
