@@ -1042,3 +1042,18 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Arm V7-F7 (`tiles-v7-f7-stage2-k24-s7`, `600` warm steps with `50%` `--contrastive-quads` + `--target-loss-weight 1.5` from step-800 `V7-E1`):**
   - Result: `dev_bpb = 2.5163`, **`ARITH = 4.2%` (`1/24` exact match)**, `BROKEN-UNKNOWN = 29.2%` (`sean->cass->care. ANS: pen` — clean 3-node chain syntax, while `50%` synthetic quads traded `+0.1331 bpb` general fluency).
 - **Next Rung Active (`V7-E1` `801..1200` WSD Anneal $\to$ `V7-E2` `24 → 48` Mitosis):** Resuming `tiles-v7-e1-grow-k24-w4v1-s7` through steps `801..1200` (completing its WSD `1e-3 → 1e-4` cosine decay), then splitting `24 → 48` tiles (`12.7M` params inside `resident=12, l2_tiles=24`).
+
+---
+
+## `tiles-v7-e1-grow-k24-w4v1-s7` (`1,200` Steps: `2.2816 bpb`) & `tiles-v7-e2-grow-k48-w4v1-s7` (`48` Tiles, `12.63M` Params: **`2.2370 bpb` New All-Time V7 Best**)
+- **Date:** 2026-12-30
+- **Arm V7-E1 Completed (`24` Tiles, `6.36M` params, `resident=12, l2_tiles=24`, resumed `801..1200` through WSD cosine decay `1e-3 → 1e-4`):**
+  - Final `dev_bpb`: **`2.2816`** (`-0.2837 bpb` below 12-tile parent `2.5653`, `-1.3901 bpb` below `V7-R0` `3.6717`).
+  - Probes: **`BROKEN-UNKNOWN = 62.5%` (`15/24`)**, **`ARITH = 4.2%` (`1/24` exact match)**, `STORY = 100.0%` (`'morninonng, ine ma ma morning, Seto ma veale ca'`, `[calc:13+12=>30] [calc:45+1=>35]. ANS: 35`).
+- **Arm V7-E2 Completed (`24 → 48` Mitosis, `12,628,224` params, `4` waves × `1` visit, **`peak_resident_tiles = 12` = `15.0 MiB` active L1 RAM**, `l2_tiles=24`, `pages_read=2426 / pages_written=2093`, `1.174 s/step`, `rb=0`):**
+  - Curve: `step 300: 2.2805` $\to$ `600: 2.2654` $\to$ `900: 2.2650` $\to$ **`1200: 2.2370 bpb`** (**`-1.4347 bpb` total improvement from `V7-R0` `3.6717`**!).
+  - Fluent English sample @ step 1,200 (`Once upon a time`): **`' on a mon a mon a brite by the gate, checked the path ahead, and shared a brief '`**!
+  - Probes: `BROKEN-UNKNOWN = 16.7%` (`4/24`, emitting `pel->NONE` without `ANS:` suffix on some prompts), `STORY = 100.0%`.
+- **Unbroken V7 Monotonic Ground-Up Ladder (`gi-circuits-v1`, 2-Core CPU):**
+  `V7-R0 (3.6717)` $\to$ `V7-A w_o+QK-norm (2.6942)` $\to$ `V7-C1 4×1 waves (2.5653)` $\to$ `V7-E1 k24+wave_boost (2.2816)` $\to$ **`V7-E2 k48 paged (2.2370)`**.
+- **Next Rung Active (`V7-E3` Multi-Epoch `k48` Continuation `1201..2400`):** Continuing `tiles-v7-e2-grow-k48-w4v1-s7` (`lr=4e-4`, cyclical WSD `(40, 960, 200)`) to push `dev_bpb` below `< 2.0 bpb` toward the multi-epoch induction-head phase transition for unseen prompt-symbol copying.
