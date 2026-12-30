@@ -963,3 +963,11 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **6-Probe Evaluation (`dev_bpb = 2.6942`):**
   - `BROKEN-UNKNOWN`: **`95.8%`** (`23/24`) | `STORY`: `100.0%` | `HOP2-FWD/REV/DIST/HOP3/ARITH`: `0.0%` (template syntax emerged cleanly: `lol->sor->NE. ANS: UNKNOWN`, `[calc:31+12=>32]. ANS:`, `Q: value of nale? ANS: UNKNOWN`).
 - **Verdict:** **MASSIVE PASS (`-0.9775 bpb`, `0` rollbacks, strictly monotonic descent) — Cross-head `self.o` + QK-`RMSNorm` is a mandatory ground-up recipe primitive for `TiledModel`. Next: Arm V7-B (`--pos-mode hybrid_rope_nope`).**
+
+---
+
+## `tiles-v7-b-hybrid-ropenope-s7` (Arm V7-B: 50% RoPE + 50% `0`-Slope NoPE Heads — Raw-Byte Falsifier)
+- **Date:** 2026-12-30
+- **Config:** 100% matched to `tiles-v7-a-wo-qknorm-s7` (`3,181,824` params, `1,200` steps), replacing `--alibi` with `--pos-mode hybrid_rope_nope` (`2` RoPE heads + `2` `0`-slope NoPE heads).
+- **Curve & Probes:** `step 300: 4.0419` $\to$ `step 600: 3.3688` $\to$ `step 900: 3.4737` $\to$ **`step 1200: 3.3365 bpb`** (`+0.6423 bpb` worse than `V7-A`'s `4H-ALiBi` at `2.6942 bpb`; all exact-match probes `0.0%`).
+- **Verdict & Mechanistic Explanation:** **FALSIFIER TRIGGERED (keep `4H-ALiBi` + `self.o` + QK-`RMSNorm`)** — In a raw-byte model (`256`-byte window, 4 heads), removing positional bias from `50%` of heads (`NoPE`) degrades multi-byte token assembly into bag-of-bytes averaging, whereas `4H-ALiBi` already provides a geometric spectrum from local byte-assembly (`slope = 2^{-2} = 0.25`) down to gentle whole-window content lookup (`slope = 2^{-8} = 1/256`, only `-1.0` across 256 bytes). Proceeding to **Arm V7-C** (`waves=4, visits=1` and `waves=6, visits=1` vs `V7-A`'s `waves=2, visits=2`).
