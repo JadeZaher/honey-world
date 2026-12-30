@@ -914,3 +914,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `distractor`: `Facts: s123->s131. s110->s127. s131->s104. s108->s107. Q: s123? A:` → `' s123->s131. s110->s127.'` (`expect='s104'`)
   - `broken`: `Facts: s112->s137. s122->s106. Q: s112? A:` → `' s112->s137. s122->s106.'` (`expect='UNKNOWN'`)
 - **Verdict:** **FALSIFIER TRIGGERED — Both H1 and H2 gamed `forward=100%` via a verbatim copy-first-two-facts shortcut without learning transitive lookup or `UNKNOWN` abstention. Next: Arm H3 (prompt-masked loss `weights=0` on prompt + non-copying target format + 120 steps).**
+
+---
+
+## `qwen-hop2-h3a-direct` & `qwen-hop2-h3b-scratchpad` (Arm H3a/H3b: Prompt-Masked CE — Prior Collapse & Prefix-Memorization Falsifier)
+- **Date:** 2026-12-29
+- **Script:** `scripts/exp_hop2_h3.py` (`120` prompt-masked steps, `lr=1e-4`, `Qwen/Qwen2.5-Coder-0.5B` + V6 `ProductKeyTileRouter`, trained on `t1..t29`, evaluated on unseen `s101..s144`).
+- **Results:**
+  - `H3a` (Direct Answer, `126.3s`, loss `1.7112 → 0.1070`): `forward=0.0% | reversed=0.0% | distractor=0.0% | broken=100.0%` — collapsed onto constant `' UNKNOWN'` (highest-prior single token at 25% frequency).
+  - `H3b` (2-Step Scratchpad, `152.5s`, loss `4.1012 → 0.1330`): `forward=0.0% | reversed=0.0% | distractor=0.0% | broken=16.7%` — emitted `' hop1=t; hop2=t; out=t...'` because all training symbols shared the constant prefix `t*`, causing the pack to memorize the prefix `t` instead of invoking prompt-copy induction heads.
+- **Verdict:** **FALSIFIER TRIGGERED (mechanistic root cause isolated) — Shared training symbol prefix `t*` + non-code syntax blocked induction-head transfer. Next: Arm H3c with prefix-free diverse symbols + code-native Python dict-lookup framing.**
