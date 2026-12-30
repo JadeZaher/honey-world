@@ -31,9 +31,10 @@ def parameters(cfg: TilesConfig) -> int:
     side = int(math.ceil(math.sqrt(cfg.n_tiles)))
     r_params = (2 * d * cfg.pk_dim + 2 * cfg.pk_dim * side) if cfg.product_key_routing else (d * cfg.n_tiles)
     base = cfg.vocab_size * d + r_params + d + cfg.n_tiles * (3 * d * d + 3 * d * d * cfg.ffn_mult + d)
+    o_proj = (cfg.n_tiles * d * d) if cfg.attn_out_proj else 0
     dw = (d * d + d + 1) if cfg.diff_write else 0
     dp = (4 * d * cfg.delta_rank + d + 1) if cfg.delta_rank > 0 else 0
-    return base + dw + dp
+    return base + o_proj + dw + dp
 
 
 def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, windows: int = 32) -> float:
@@ -307,6 +308,9 @@ def main() -> None:
     p.add_argument("--jepa-weight", type=float, default=0.0, help="Weight of StepJEPA pheromone-to-next-window latent loss.")
     p.add_argument("--heads", type=int, default=1, help="Number of attention heads per tile.")
     p.add_argument("--alibi", action="store_true", help="Enable parameter-free ALiBi linear positional distance bias (Press et al., 2022).")
+    p.add_argument("--attn-out-proj", action="store_true", help="Enable cross-head attention output projection (Arm V7-A).")
+    p.add_argument("--qk-norm", action="store_true", help="Enable per-head QK-RMSNorm before RoPE and dot-product scoring (Arm V7-A).")
+    p.add_argument("--pos-mode", choices=["", "none", "alibi", "rope", "hybrid_rope_nope"], default="", help="Positional encoding mode (Arm V7-B).")
     p.add_argument("--waves", type=int, default=1, help="Number of sequential disjoint tile-streaming waves (Arm P1).")
     p.add_argument("--pre-norm", action="store_true", help="Apply parameter-free pre-attention/router RMSNorm.")
     p.add_argument("--residual-scale", type=float, default=None, help="Per-wave residual multiplier (defaults to 1/waves).")
@@ -364,6 +368,7 @@ def main() -> None:
         diff_route=args.diff_route, aux_free_balance=args.aux_free_balance, bias_lr=args.bias_lr,
         product_key_routing=args.product_key_routing, pk_dim=args.pk_dim,
         sliding_window=args.sliding_window, hybrid_linear_ratio=args.hybrid_linear_ratio,
+        attn_out_proj=args.attn_out_proj, qk_norm=args.qk_norm, pos_mode=args.pos_mode,
     )
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     d_cfg = (DeltaPheromoneConfig(

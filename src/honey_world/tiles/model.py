@@ -36,6 +36,26 @@ class TilesConfig:
     pk_dim: int = 64
     sliding_window: int = 0
     hybrid_linear_ratio: int = 0
+    attn_out_proj: bool = False
+    qk_norm: bool = False
+    pos_mode: str = ""
+
+
+def _apply_rope(x: torch.Tensor, positions: torch.Tensor, n_rope_heads: int) -> torch.Tensor:
+    """Apply Rotary Position Embeddings to the first `n_rope_heads` of `x` [nh, L, dh]; leave remaining heads unrotated (NoPE)."""
+    if n_rope_heads <= 0:
+        return x
+    dh = x.size(-1)
+    inv_freq = 10000.0 ** (-torch.arange(0, dh, 2, device=x.device, dtype=torch.float32) / dh)
+    angles = positions.to(torch.float32).unsqueeze(-1) * inv_freq.unsqueeze(0)  # [L, dh // 2]
+    cos = angles.cos().to(x.dtype).unsqueeze(0)  # [1, L, dh // 2]
+    sin = angles.sin().to(x.dtype).unsqueeze(0)  # [1, L, dh // 2]
+    x_rot = x[:n_rope_heads]
+    x0, x1 = x_rot[..., 0::2], x_rot[..., 1::2]
+    rotated = torch.stack((x0 * cos - x1 * sin, x0 * sin + x1 * cos), dim=-1).flatten(-2)
+    if n_rope_heads == x.size(0):
+        return rotated
+    return torch.cat([rotated, x[n_rope_heads:]], dim=0)
 
 
 class Tile(nn.Module):
@@ -52,10 +72,16 @@ class Tile(nn.Module):
         self.tile_index = tile_index
         self.n_heads = cfg.n_heads
         self.alibi = cfg.alibi
+        self.qk_norm = cfg.qk_norm
+        self.pos_mode = cfg.pos_mode
+        effective_pos_mode = self.pos_mode or ("alibi" if self.alibi else "none")
+        if effective_pos_mode in ("rope", "hybrid_rope_nope") and (d // cfg.n_heads) % 2 != 0:
+            raise ValueError(f"head dim ({d // cfg.n_heads}) must be even for pos_mode={effective_pos_mode!r}")
         self.pre_norm = cfg.pre_norm
         self.sliding_window = cfg.sliding_window
         self.use_linear_attn = cfg.hybrid_linear_ratio > 0 and (tile_index % (cfg.hybrid_linear_ratio + 1)) != cfg.hybrid_linear_ratio
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
+        self.o: nn.Linear | None = nn.Linear(d, d, bias=False) if cfg.attn_out_proj else None
         self.norm = nn.RMSNorm(d)
         self.w_gate, self.w_up = (nn.Linear(d, d * cfg.ffn_mult, bias=False) for _ in range(2))
         self.w_down = nn.Linear(d * cfg.ffn_mult, d, bias=False)
@@ -66,6 +92,8 @@ class Tile(nn.Module):
         torch.manual_seed(self.seed)
         for layer in (self.q, self.k, self.v, self.w_gate, self.w_up, self.w_down):
             nn.init.normal_(layer.weight, std=0.02)
+        if self.o is not None:
+            nn.init.normal_(self.o.weight, std=0.02)
         with torch.no_grad():
             self.norm.weight.fill_(1.0)
 
@@ -88,7 +116,14 @@ class Tile(nn.Module):
         v_all = self.v(ctx_in)          # [B, T, D]
         q_x = self.q(x_in)              # [n, D]
         t_idx = torch.arange(width, device=x.device).unsqueeze(0)  # [1, T]
-        slopes = (2.0 ** (-8.0 * torch.arange(1, nh + 1, device=x.device, dtype=x.dtype) / nh)).view(nh, 1, 1) if self.alibi else None
+        effective_pos_mode = self.pos_mode or ("alibi" if self.alibi else "none")
+        slopes = (
+            (2.0 ** (-8.0 * torch.arange(1, nh + 1, device=x.device, dtype=x.dtype) / nh)).view(nh, 1, 1)
+            if effective_pos_mode == "alibi"
+            else None
+        )
+        n_rope_heads = nh if effective_pos_mode == "rope" else (nh // 2 if effective_pos_mode == "hybrid_rope_nope" else 0)
+        k_pos = torch.arange(width, device=x.device) if n_rope_heads > 0 else None
         k_p_all = self.k(pheromone) if pheromone is not None else None
         v_p_all = self.v(pheromone) if pheromone is not None else None
         chunks = []
@@ -115,6 +150,12 @@ class Tile(nn.Module):
                 den = torch.einsum("hnd,hnd->hn", phi_q, k_sel).unsqueeze(-1).clamp(min=1e-6)
                 out_b = (num / den).transpose(0, 1).reshape(nb, d)
             else:
+                if self.qk_norm:
+                    q_b = F.rms_norm(q_b, (dh,))
+                    k_b = F.rms_norm(k_b, (dh,))
+                if n_rope_heads > 0 and k_pos is not None:
+                    q_b = _apply_rope(q_b, pos_b, n_rope_heads)
+                    k_b = _apply_rope(k_b, k_pos, n_rope_heads)
                 scores = torch.bmm(q_b, k_b.transpose(1, 2)) * (dh ** -0.5)   # [nh, n_b, T]
                 pos_col = pos_b.unsqueeze(1)                                  # [n_b, 1]
                 if slopes is not None:
@@ -143,6 +184,8 @@ class Tile(nn.Module):
             q_mem = F.normalize(w_pq(attended), dim=-1)
             m_mem = torch.bmm(s_tile[seq], q_mem.unsqueeze(-1)).squeeze(-1)
             attended = attended + w_po(m_mem)
+        if self.o is not None:
+            attended = self.o(attended)
         h = self.norm(x + attended)
         gate = self.w_gate(h)
         if act_pheromone is not None:

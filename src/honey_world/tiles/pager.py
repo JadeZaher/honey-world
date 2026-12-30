@@ -129,12 +129,18 @@ def adam_step(parameters: list[torch.Tensor], gradients: list[torch.Tensor], sta
 
 def tile_parameters(tile: Tile) -> list[torch.Tensor]:
     """A tile's trainable tensors in a fixed order; Adam state is keyed by the same order."""
-    return [layer.weight for layer in (tile.q, tile.k, tile.v, tile.w_gate, tile.w_up, tile.w_down)] + [tile.norm.weight]
+    params = [layer.weight for layer in (tile.q, tile.k, tile.v)]
+    if tile.o is not None:
+        params.append(tile.o.weight)
+    params.extend(layer.weight for layer in (tile.w_gate, tile.w_up, tile.w_down))
+    params.append(tile.norm.weight)
+    return params
 
 
-def fresh_state() -> dict:
+def fresh_state(attn_out_proj: bool = False) -> dict:
     """An Adam state with no moments yet; moments are created lazily at the first step for a tensor."""
-    return {"step": 0, "names": ["q", "k", "v", "w_gate", "w_up", "w_down", "norm"]}
+    names = ["q", "k", "v", "o", "w_gate", "w_up", "w_down", "norm"] if attn_out_proj else ["q", "k", "v", "w_gate", "w_up", "w_down", "norm"]
+    return {"step": 0, "names": names}
 
 
 class PageStore:
@@ -336,7 +342,7 @@ class ResidentCache:
                 tile.load_state_dict(record["weights"])
                 self.adam[index] = record["adam"]
             else:
-                self.adam[index] = fresh_state()
+                self.adam[index] = fresh_state(self.cfg.attn_out_proj)
             tile.to(self.device)
             self.adam[index] = {
                 **self.adam[index],
