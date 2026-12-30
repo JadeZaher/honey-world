@@ -1608,3 +1608,61 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
 - **ARITH[1]** (`exp='53'`, `pred='41'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:11=>41] [calc:41+11=>4]. ANS: 41`
 - **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `conlrrre one alrrre orrrree rrreee rrree orrre`
 - **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `conlrrre one alrrre orrrree rrreee rrree orrre`
+
+---
+
+## `tiles-v7-g1-pure-hop2-w4v1-s7` (Arm V7-G1: Pure 4-View Hop-2 Corpus, First Paired Greedy + Nucleus Eval)
+- **Date:** 2026-12-30
+- **Config:** `d_model=128, heads=4, tiles=12, waves=4, visits=1, chunk_size=32, max_active_tiles=3, resident=12, l2_tiles=12`, `--attn-out-proj --qk-norm --wave-boost 0.05 --diff-route --aux-free-balance --packed-slab --quantized-adam --grad-clip 1.0`, `3,181,824` params, `1,500` steps on `work/corpora/gi-hop2-pure-v1/train.txt` (`2.50 MB`, `32,780` lines, `200` train symbols), `lr=1.5e-3`, WSD `(50, 1150, 300)`, `peak job commit 469 MiB`, `mean_step_seconds=1.182`, `rollbacks=0`.
+- **Curve (`dev_bpb` on held-out 2% tail of `gi-hop2-pure-v1`):** `step 300: 3.4013` -> `600: 2.5486` -> `900: 2.3068` -> `1200: 2.4318` -> **`1500: 2.1201 bpb`**.
+- **Diagnostic (Seen vs Unseen & Real vs Fake Facts):**
+  - `generate_fast` (`sticky=8` and `sticky=0`) matched full `predict()` argmax bit-exact (`' man->male->NONE. ANS: UNKNOWN'`) — **zero inference caching bug**.
+  - Answer-span mean bpb on seen training prompt `Facts: hog->orca. flea->hog. Q: flea? A: flea->hog->orca. ANS: orca`: **REAL facts `2.351 bpb` vs FAKE facts (`cat->dog. cow->pig.`) `2.384 bpb` (`-0.033 bpb` delta only!)** — syntax (`->`, `ANS: `, `: `) dropped to `0.00–0.08 bpb`, while copied symbols stayed at `2.4–6.7 bpb`.
+  - **Hypothesis Identified:** After `1,500` steps (`~1.2` epochs), `4x1` `chunk_size=32` `bank=3` (`3` tiles/wave, `residual_scale=0.25`) learned exact syntax + average training-symbol priors (`cace`, `sele`, `sace`, `sole`, `cole`) rather than crossing the **induction-head phase transition** — even failing to copy `flea` from 4 bytes ago (`Q: flea? A:`).
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 33.3% | 0.0% | 8/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+### Verbatim Samples (Greedy `T=0.0` + Paired Nucleus `T=0.8, p=0.9`)
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='cole'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `cace->sele->sace. ANS: cole? A: cace->NS: ceel-`
+  - nucleus (T=0.8, p=0.9): `csh3s. Q: cawcip. her? A: crove->male. Q: hin?`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='cole'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:`
+  - greedy (T=0.0): `cace->sele->sace. ANS: cole? A: slan->slan->hel`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='sole'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `cace->sele->sace. ANS: sole`
+  - nucleus (T=0.8, p=0.9): `csh3s. Q: pet6y->picla->laslk. ANS: nre? A: cil`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='cole'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:`
+  - greedy (T=0.0): `cace->sele->sace. ANS: cole? A: cace->NS: ceel-`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='cole'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `cace->NS: ceel->sace. ANS: cole? A: slan->slan-`
+  - nucleus (T=0.8, p=0.9): `cpoe. race->becy->lamh->hoclk. ANS: nrot`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='sole'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:`
+  - greedy (T=0.0): `sole->sole->hale. ANS: sole`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='sole'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `cace->sele->sace. ANS: sole`
+  - nucleus (T=0.8, p=0.9): `csh3s. Q: cawcip. see`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='seel-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `cace->sele->sace. ANS: seel->sole->sole. Q: col`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='cale-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `cace->NS: ceel->sace. ANS: cale->slan. pele->so`
+  - nucleus (T=0.8, p=0.9): `ccoe. racs? A: kern->tonsssp->susoch. ANS: moal`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='sole'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `cace->sele->hale. ANS: sole`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `ele->seel->sace. A: hole? A: cace->sele->NOWNKN`
+  - nucleus (T=0.8, p=0.9): `ewt? A: halip->veel->peor. ANS: tulin? ANS: cli`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `ele? A: hele->seel->sace. A: hole? A: cale->sol`
+- **STORY[0]** (`exp=''`, `pred='U'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `nse->larss. Q: sole? A: cole->sole->NONE. ANS: U`
+  - nucleus (T=0.8, p=0.9): `vet->sole. Q: waw? A: paspe->v5s->cansh->NONE. A`
+- **STORY[1]** (`exp=''`, `pred='U'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `nse->larss. Q: sole? A: cole->sole->NONE. ANS: U`
