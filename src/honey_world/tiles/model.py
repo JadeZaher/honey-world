@@ -39,6 +39,8 @@ class TilesConfig:
     attn_out_proj: bool = False
     qk_norm: bool = False
     pos_mode: str = ""
+    diff_attn: bool = False
+    wave_velocity: bool = False
 
 
 def _apply_rope(x: torch.Tensor, positions: torch.Tensor, n_rope_heads: int) -> torch.Tensor:
@@ -74,14 +76,20 @@ class Tile(nn.Module):
         self.alibi = cfg.alibi
         self.qk_norm = cfg.qk_norm
         self.pos_mode = cfg.pos_mode
+        self.diff_attn = cfg.diff_attn
+        self.wave_velocity = cfg.wave_velocity
         effective_pos_mode = self.pos_mode or ("alibi" if self.alibi else "none")
         if effective_pos_mode in ("rope", "hybrid_rope_nope") and (d // cfg.n_heads) % 2 != 0:
             raise ValueError(f"head dim ({d // cfg.n_heads}) must be even for pos_mode={effective_pos_mode!r}")
+        if self.diff_attn and (d // cfg.n_heads) % 2 != 0:
+            raise ValueError(f"head dim ({d // cfg.n_heads}) must be even for diff_attn=True")
         self.pre_norm = cfg.pre_norm
         self.sliding_window = cfg.sliding_window
         self.use_linear_attn = cfg.hybrid_linear_ratio > 0 and (tile_index % (cfg.hybrid_linear_ratio + 1)) != cfg.hybrid_linear_ratio
         self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
         self.o: nn.Linear | None = nn.Linear(d, d, bias=False) if cfg.attn_out_proj else None
+        self.diff_lambda: nn.Parameter | None = nn.Parameter(torch.zeros(cfg.n_heads)) if cfg.diff_attn else None
+        self.vel_gain: nn.Parameter | None = nn.Parameter(torch.tensor(0.5)) if cfg.wave_velocity else None
         self.norm = nn.RMSNorm(d)
         self.w_gate, self.w_up = (nn.Linear(d, d * cfg.ffn_mult, bias=False) for _ in range(2))
         self.w_down = nn.Linear(d * cfg.ffn_mult, d, bias=False)
@@ -96,11 +104,16 @@ class Tile(nn.Module):
             nn.init.normal_(self.o.weight, std=0.02)
         with torch.no_grad():
             self.norm.weight.fill_(1.0)
+            if self.diff_lambda is not None:
+                self.diff_lambda.fill_(-0.4)
+            if self.vel_gain is not None:
+                self.vel_gain.fill_(0.5)
 
     def forward(self, x: torch.Tensor, ctx: torch.Tensor, seq: torch.Tensor, pos: torch.Tensor, ctx_seq: torch.Tensor, width: int,
                 pheromone: torch.Tensor | None = None, act_pheromone: torch.Tensor | None = None,
                 delta_mem: tuple[torch.Tensor, nn.Linear, nn.Linear] | None = None,
-                return_attended: bool = False) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+                return_attended: bool = False,
+                velocity: torch.Tensor | None = None) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
         """`x` [n, D] inputs of visited positions; `ctx` [B*T, D] all context rows; `seq`/`pos` of each
         visited position; `ctx_seq` of each context row and `width` rows per sequence. A position attends
         only to rows of its own sequence at or before it (O(n*T) memory, linear in batch size B).
@@ -114,7 +127,12 @@ class Tile(nn.Module):
         ctx_in = F.rms_norm(ctx_3d, (d,)) if self.pre_norm else ctx_3d
         k_all = self.k(ctx_in)          # [B, T, D]
         v_all = self.v(ctx_in)          # [B, T, D]
-        q_x = self.q(x_in)              # [n, D]
+        if self.vel_gain is not None and velocity is not None:
+            vel_in = F.rms_norm(velocity, (d,)) if self.pre_norm else velocity
+            x_q = x_in + torch.tanh(self.vel_gain) * vel_in
+        else:
+            x_q = x_in
+        q_x = self.q(x_q)               # [n, D]
         t_idx = torch.arange(width, device=x.device).unsqueeze(0)  # [1, T]
         effective_pos_mode = self.pos_mode or ("alibi" if self.alibi else "none")
         slopes = (
@@ -156,23 +174,52 @@ class Tile(nn.Module):
                 if n_rope_heads > 0 and k_pos is not None:
                     q_b = _apply_rope(q_b, pos_b, n_rope_heads)
                     k_b = _apply_rope(k_b, k_pos, n_rope_heads)
-                scores = torch.bmm(q_b, k_b.transpose(1, 2)) * (dh ** -0.5)   # [nh, n_b, T]
                 pos_col = pos_b.unsqueeze(1)                                  # [n_b, 1]
-                if slopes is not None:
-                    scores = scores - slopes * (pos_col - t_idx).clamp(min=0).unsqueeze(0)
                 mask_causal = t_idx > pos_col
                 if self.sliding_window > 0:
                     mask_causal = mask_causal | ((pos_col - t_idx) >= self.sliding_window)
-                scores = scores.masked_fill(mask_causal.unsqueeze(0), float("-inf"))
-                if k_p_all is not None and v_p_all is not None:
-                    kp_raw = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
-                    vp_raw = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
-                    k_p = kp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
-                    v_p = vp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
-                    p_score = torch.bmm(q_b, k_p.transpose(1, 2)) * (dh ** -0.5)  # [nh, n_b, 1]
-                    scores = torch.cat([p_score, scores], dim=-1)             # [nh, n_b, T+1]
-                    v_b = torch.cat([v_p, v_b], dim=1)                        # [nh, T+1, dh]
-                out_b = torch.bmm(scores.softmax(dim=-1), v_b).transpose(0, 1).reshape(nb, d)
+                alibi_bias = (slopes * (pos_col - t_idx).clamp(min=0).unsqueeze(0)) if slopes is not None else None
+                if self.diff_attn and self.diff_lambda is not None:
+                    dh2 = dh // 2
+                    scale_d = dh2 ** -0.5
+                    q1, q2 = q_b.chunk(2, dim=-1)
+                    k1, k2 = k_b.chunk(2, dim=-1)
+                    s1 = torch.bmm(q1, k1.transpose(1, 2)) * scale_d
+                    s2 = torch.bmm(q2, k2.transpose(1, 2)) * scale_d
+                    if alibi_bias is not None:
+                        s1 = s1 - alibi_bias
+                        s2 = s2 - alibi_bias
+                    s1 = s1.masked_fill(mask_causal.unsqueeze(0), float("-inf"))
+                    s2 = s2.masked_fill(mask_causal.unsqueeze(0), float("-inf"))
+                    if k_p_all is not None and v_p_all is not None:
+                        kp_raw = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
+                        vp_raw = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
+                        k_p = kp_raw.view(1, nh, dh).transpose(0, 1)
+                        v_p = vp_raw.view(1, nh, dh).transpose(0, 1)
+                        kp1, kp2 = k_p.chunk(2, dim=-1)
+                        p_s1 = torch.bmm(q1, kp1.transpose(1, 2)) * scale_d
+                        p_s2 = torch.bmm(q2, kp2.transpose(1, 2)) * scale_d
+                        s1 = torch.cat([p_s1, s1], dim=-1)
+                        s2 = torch.cat([p_s2, s2], dim=-1)
+                        v_b = torch.cat([v_p, v_b], dim=1)
+                    lam = torch.sigmoid(self.diff_lambda).view(nh, 1, 1)
+                    attn = s1.softmax(dim=-1) - lam * s2.softmax(dim=-1)
+                    head_out = F.rms_norm(torch.bmm(attn, v_b), (dh,)) * (1.0 - 0.4)
+                    out_b = head_out.transpose(0, 1).reshape(nb, d)
+                else:
+                    scores = torch.bmm(q_b, k_b.transpose(1, 2)) * (dh ** -0.5)   # [nh, n_b, T]
+                    if alibi_bias is not None:
+                        scores = scores - alibi_bias
+                    scores = scores.masked_fill(mask_causal.unsqueeze(0), float("-inf"))
+                    if k_p_all is not None and v_p_all is not None:
+                        kp_raw = k_p_all[bi : bi + 1] if k_p_all.dim() == 2 else k_p_all.view(1, d)
+                        vp_raw = v_p_all[bi : bi + 1] if v_p_all.dim() == 2 else v_p_all.view(1, d)
+                        k_p = kp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
+                        v_p = vp_raw.view(1, nh, dh).transpose(0, 1)              # [nh, 1, dh]
+                        p_score = torch.bmm(q_b, k_p.transpose(1, 2)) * (dh ** -0.5)  # [nh, n_b, 1]
+                        scores = torch.cat([p_score, scores], dim=-1)             # [nh, n_b, T+1]
+                        v_b = torch.cat([v_p, v_b], dim=1)                        # [nh, T+1, dh]
+                    out_b = torch.bmm(scores.softmax(dim=-1), v_b).transpose(0, 1).reshape(nb, d)
             chunks.append(out_b)
             order.append(idx_b)
         attended = torch.empty_like(x)

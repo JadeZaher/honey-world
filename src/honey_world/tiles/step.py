@@ -65,7 +65,8 @@ class TiledModel:
             rw, gw = self.core.route_gates(u, route_bias=bias, wave=w)
             routes_list.append(rw)
             gates_list.append(gw.detach() if gw is not None else None)
-            dw = sum_tiles(self, u, tokens, routes=rw, gates=gates_list[-1], wave=w)
+            vel_w = (states[w] - states[w - 1]) if (self.cfg.wave_velocity and w >= 1) else None
+            dw = sum_tiles(self, u, tokens, routes=rw, gates=gates_list[-1], wave=w, velocity=vel_w)
             deltas.append(dw)
             if w < n_waves - 1:
                 u = u + scale * dw.view_as(u)
@@ -119,11 +120,15 @@ class TiledModel:
         g_wpo = torch.zeros_like(self.core.w_po.weight) if delta_active and self.core.w_po is not None else None
         post_doc_flat = post_doc_end_mask_flat(tokens) if (delta_active and self.delta_pheromone is not None and self.delta_pheromone.cfg.reset_on_doc_end) else None
         staged_deposits, staged_delta, staged_delta_sal = [], [], []
+        pending_vel_sub: torch.Tensor | None = None
         for w in reversed(range(self.cfg.waves)):
             rw, gw, u_w = routes_list[w], gates_list[w], states[w]
             tiles_w = torch.unique(rw).tolist()
             visited_total += len(tiles_w)
             wave_in_grad = torch.zeros_like(g_u)
+            use_vel = self.cfg.wave_velocity and w >= 1
+            vel_flat = (states[w] - states[w - 1]).reshape(-1, u_w.size(-1)) if use_vel else None
+            wave_vel_grad = torch.zeros_like(g_u) if use_vel else None
             d_gw_flat = torch.zeros(rw.size(0) * rw.size(1), rw.size(2), device=tokens.device, dtype=u_w.dtype) if gw is not None else None
             for tile in tiles_w:
                 index, g_tile = visit_gates(rw, gw, tile)
@@ -131,16 +136,22 @@ class TiledModel:
                 resident = self.cache.get(tile)
                 x = x.detach().requires_grad_()
                 flat = flat.detach().requires_grad_()
+                vel_in = vel_flat[index].detach().requires_grad_() if vel_flat is not None else None
                 p_raw = self.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if self.pheromone is not None else None
                 use_p = diff_active and p_raw is not None
                 p_in = p_raw.detach().requires_grad_() if use_p else (p_raw.detach() if p_raw is not None else None)
                 s_leaf = self.delta_pheromone.tile_matrix(tile, x.device, tokens.size(0)).detach().requires_grad_() if delta_active and self.delta_pheromone is not None else None
                 d_mem = (s_leaf, self.core.w_pq, self.core.w_po) if (delta_active and s_leaf is not None and self.core.w_pq is not None and self.core.w_po is not None) else None
-                out, att_ctx = resident(x, flat, s, p, all_seq, width, pheromone=p_in, act_pheromone=p_in, delta_mem=d_mem, return_attended=True)
+                out, att_ctx = resident(x, flat, s, p, all_seq, width, pheromone=p_in, act_pheromone=p_in,
+                                        delta_mem=d_mem, return_attended=True, velocity=vel_in)
                 grad_out = scale * (g_u[index] * g_tile if g_tile is not None else g_u[index])
                 is_frozen = tile in self.frozen_tiles
                 t_params = [] if is_frozen else list(tile_parameters(resident))
-                extras = ([s_leaf, self.core.w_pq.weight, self.core.w_po.weight] if d_mem is not None else []) + ([p_in] if use_p else [])
+                extras = (
+                    ([s_leaf, self.core.w_pq.weight, self.core.w_po.weight] if d_mem is not None else [])
+                    + ([p_in] if use_p else [])
+                    + ([vel_in] if vel_in is not None else [])
+                )
                 all_g = torch.autograd.grad(out, (*t_params, x, flat, *extras), grad_outputs=grad_out, allow_unused=True)
                 n_tp = len(t_params)
                 gradients = [g if g is not None else torch.zeros_like(tp) for g, tp in zip(all_g[:n_tp], t_params)]
@@ -167,11 +178,16 @@ class TiledModel:
                         staged_delta_sal.append(pos_sal[index[keep_p]])
                 if use_p:
                     g_p = all_g[cur]
+                    cur += 1
                     if p_grad is not None and g_p is not None:
                         if g_p.dim() == 2 and g_p.size(0) == p_grad.size(0):
                             p_grad[:, tile] += g_p
                         elif p_grad.size(0) == 1:
                             p_grad[0, tile] += g_p.sum(dim=0) if g_p.dim() == 2 else g_p
+                if vel_in is not None:
+                    g_v = all_g[cur]
+                    if wave_vel_grad is not None and g_v is not None:
+                        wave_vel_grad.index_add_(0, index, g_v)
                 if d_gw_flat is not None:
                     g_sc = (scale * g_u[index] * out.detach()).sum(dim=-1, keepdim=True)
                     d_gw_flat.index_add_(0, index, g_sc * (rw == tile).reshape(-1, rw.size(2))[index].to(u_w.dtype))
@@ -186,6 +202,11 @@ class TiledModel:
             if d_gw_flat is not None and self.cfg.diff_route:
                 self._accumulate_route_gate_vjp(tokens, u_w, rw, w, d_gw_flat, core_grads, wave_in_grad, diff_active, p_grad)
             g_u = g_u + wave_in_grad
+            if wave_vel_grad is not None:
+                g_u = g_u + wave_vel_grad
+            if pending_vel_sub is not None:
+                g_u = g_u - pending_vel_sub
+            pending_vel_sub = wave_vel_grad
         return g_u, visited_total, p_grad, s_grad, g_wpq, g_wpo, staged_deposits, staged_delta, staged_delta_sal
 
     def _accumulate_route_gate_vjp(self, tokens: torch.Tensor, u_w: torch.Tensor, rw: torch.Tensor, wave: int,

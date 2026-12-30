@@ -79,7 +79,7 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
                     w_copy["w_down.weight"] = w_copy["w_down.weight"] + torch.randn(
                         w_copy["w_down.weight"].shape, generator=g, dtype=w_copy["w_down.weight"].dtype
                     ) * jitter
-                dst_store.save(dst_idx, {"weights": w_copy, "adam": fresh_state(new_cfg.attn_out_proj), "seed": 1000 + dst_idx})
+                dst_store.save(dst_idx, {"weights": w_copy, "adam": fresh_state(new_cfg.attn_out_proj, new_cfg.diff_attn, new_cfg.wave_velocity), "seed": 1000 + dst_idx})
     dst_store.flush()
 
     new_adam = fresh_state()

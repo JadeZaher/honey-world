@@ -134,12 +134,23 @@ def tile_parameters(tile: Tile) -> list[torch.Tensor]:
         params.append(tile.o.weight)
     params.extend(layer.weight for layer in (tile.w_gate, tile.w_up, tile.w_down))
     params.append(tile.norm.weight)
+    if tile.diff_lambda is not None:
+        params.append(tile.diff_lambda)
+    if tile.vel_gain is not None:
+        params.append(tile.vel_gain)
     return params
 
 
-def fresh_state(attn_out_proj: bool = False) -> dict:
+def fresh_state(attn_out_proj: bool = False, diff_attn: bool = False, wave_velocity: bool = False) -> dict:
     """An Adam state with no moments yet; moments are created lazily at the first step for a tensor."""
-    names = ["q", "k", "v", "o", "w_gate", "w_up", "w_down", "norm"] if attn_out_proj else ["q", "k", "v", "w_gate", "w_up", "w_down", "norm"]
+    names = ["q", "k", "v"]
+    if attn_out_proj:
+        names.append("o")
+    names.extend(["w_gate", "w_up", "w_down", "norm"])
+    if diff_attn:
+        names.append("diff_lambda")
+    if wave_velocity:
+        names.append("vel_gain")
     return {"step": 0, "names": names}
 
 
@@ -342,7 +353,7 @@ class ResidentCache:
                 tile.load_state_dict(record["weights"])
                 self.adam[index] = record["adam"]
             else:
-                self.adam[index] = fresh_state(self.cfg.attn_out_proj)
+                self.adam[index] = fresh_state(self.cfg.attn_out_proj, self.cfg.diff_attn, self.cfg.wave_velocity)
             tile.to(self.device)
             self.adam[index] = {
                 **self.adam[index],

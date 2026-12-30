@@ -89,13 +89,15 @@ def visit_gates(routes: torch.Tensor, gates: torch.Tensor | None, tile: int) -> 
 
 
 def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes: torch.Tensor | None = None,
-              gates: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
+              gates: torch.Tensor | None = None, wave: int = 0,
+              velocity: torch.Tensor | None = None) -> torch.Tensor:
     """Weighted sum of visited tile outputs per position [B*T, D] within `wave`, one tile resident at a time."""
     if routes is None:
         bias = model.pheromone.route_affinity(ctx.detach()) if model.pheromone is not None else None
         routes, gates = model.core.route_gates(ctx.detach(), route_bias=bias, wave=wave, cap_active=False)
     seq, pos = batch_grid(tokens)
     tile_sum = torch.zeros_like(ctx).reshape(-1, ctx.size(-1))
+    vel_flat = velocity.reshape(-1, ctx.size(-1)).detach() if velocity is not None else None
     with torch.no_grad():
         for tile in torch.unique(routes).tolist():
             index, g_tile = visit_gates(routes, gates, tile)
@@ -104,8 +106,9 @@ def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes
             d_mem = None
             if model.delta_pheromone is not None and model.core.w_pq is not None and model.core.w_po is not None:
                 d_mem = (model.delta_pheromone.tile_matrix(tile, x.device, tokens.size(0)), model.core.w_pq, model.core.w_po)
+            vel_vis = vel_flat[index] if vel_flat is not None else None
             out = model.cache.get(tile)(x.detach(), flat.detach(), s, p, all_seq, width,
-                                        pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem)
+                                        pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem, velocity=vel_vis)
             tile_sum[index] += out * g_tile if g_tile is not None else out
     return tile_sum
 
@@ -118,8 +121,11 @@ def predict(model: TiledModel, tokens: torch.Tensor) -> torch.Tensor:
         model.delta_pheromone.refresh_flower_view(f_ids)
     u = model.core.emb(tokens)
     scale = model.cfg.residual_scale
+    u_prev: torch.Tensor | None = None
     for w in range(model.cfg.waves):
-        delta = sum_tiles(model, u, tokens, wave=w)
+        vel_w = (u - u_prev) if (model.cfg.wave_velocity and u_prev is not None) else None
+        delta = sum_tiles(model, u, tokens, wave=w, velocity=vel_w)
+        u_prev = u
         u = u + scale * delta.view_as(u)
     return model.core.logits(u)
 
@@ -140,17 +146,21 @@ def commit_window_fast_state(model: TiledModel, tokens: torch.Tensor, commit_fro
     staged_sal: list[torch.Tensor] = []
     emb_dist = (u - u.mean(dim=1, keepdim=True)).norm(dim=-1)
     sal_flat = ((emb_dist - emb_dist.mean(dim=1, keepdim=True)) / (emb_dist.std(dim=1, keepdim=True, unbiased=False) + 1e-6)).reshape(-1)
+    u_prev: torch.Tensor | None = None
     for w in range(model.cfg.waves):
         bias = model.pheromone.route_affinity(u) if model.pheromone is not None else None
         rw, gw = model.core.route_gates(u, route_bias=bias, wave=w, cap_active=False)
         tile_sum = torch.zeros_like(u).reshape(-1, u.size(-1))
+        vel_flat = (u - u_prev).reshape(-1, u.size(-1)) if (model.cfg.wave_velocity and u_prev is not None) else None
         for tile in torch.unique(rw).tolist():
             index, g_tile = visit_gates(rw, gw, tile)
             x, flat, s, p, all_seq, width = model._tile_inputs(u, index, seq, pos)
             p_vec = model.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if model.pheromone is not None else None
             d_mem = (model.delta_pheromone.tile_matrix(tile, x.device, tokens.size(0)), model.core.w_pq, model.core.w_po)
+            vel_vis = vel_flat[index] if vel_flat is not None else None
             out, att_ctx = model.cache.get(tile)(
-                x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem, return_attended=True
+                x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec,
+                delta_mem=d_mem, return_attended=True, velocity=vel_vis,
             )
             valid = p >= commit_from
             if post_flat is not None:
@@ -160,6 +170,7 @@ def commit_window_fast_state(model: TiledModel, tokens: torch.Tensor, commit_fro
                 staged_sal.append(sal_flat[index[valid]])
             tile_sum[index] += out * g_tile if g_tile is not None else out
         if w < model.cfg.waves - 1:
+            u_prev = u
             u = u + scale * tile_sum.view_as(u)
     flower_ids = extract_flower_ids(new_slice, model.delta_pheromone.n_regions, fallback=model.delta_pheromone.active_flower)
     doc_end = (new_slice == DOC_END).any(dim=1)
@@ -178,9 +189,12 @@ def _prefill_waves(model: TiledModel, tokens: torch.Tensor) -> tuple[list[torch.
     u = model.core.emb(tokens)
     scale = model.cfg.residual_scale
     u_waves: list[torch.Tensor] = []
+    u_prev: torch.Tensor | None = None
     for w in range(model.cfg.waves):
         u_waves.append(u)
-        delta = sum_tiles(model, u, tokens, wave=w)
+        vel_w = (u - u_prev) if (model.cfg.wave_velocity and u_prev is not None) else None
+        delta = sum_tiles(model, u, tokens, wave=w, velocity=vel_w)
+        u_prev = u
         u = u + scale * delta.view_as(u)
     return u_waves, model.core.logits(u[:, -1:, :]).squeeze(1)
 
@@ -198,6 +212,7 @@ def _step_one_wave_cache(
     dev = u_cur.device
     s_one = torch.zeros(1, dtype=torch.long, device=dev)
     used_routes: list[tuple[torch.Tensor, torch.Tensor | None]] = []
+    u_prev_cur: torch.Tensor | None = None
     for w in range(model.cfg.waves):
         u_full = torch.cat([u_waves[w], u_cur], dim=1)
         u_waves[w] = u_full
@@ -212,6 +227,7 @@ def _step_one_wave_cache(
         used_routes.append((rw_last, gw_last))
         flat = u_full.reshape(length, u_full.size(-1))
         x_last = u_cur.reshape(1, -1)
+        vel_last = (u_cur - u_prev_cur).reshape(1, -1) if (model.cfg.wave_velocity and u_prev_cur is not None) else None
         p_one = torch.tensor([length - 1], dtype=torch.long, device=dev)
         all_seq = torch.zeros(length, dtype=torch.long, device=dev)
         delta_last = torch.zeros_like(x_last)
@@ -221,8 +237,9 @@ def _step_one_wave_cache(
             if model.delta_pheromone is not None and model.core.w_pq is not None and model.core.w_po is not None:
                 d_mem = (model.delta_pheromone.tile_matrix(tile_id, dev, 1), model.core.w_pq, model.core.w_po)
             out = model.cache.get(tile_id)(x_last, flat, s_one, p_one, all_seq, length,
-                                           pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem)
+                                           pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem, velocity=vel_last)
             delta_last = delta_last + (out * gw_last[slot] if gw_last is not None else out)
+        u_prev_cur = u_cur
         u_cur = u_cur + scale * delta_last.unsqueeze(0)
     return model.core.logits(u_cur).squeeze(1), used_routes
 
