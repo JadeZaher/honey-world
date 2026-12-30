@@ -12,38 +12,38 @@ import torch.nn.functional as F
 from honey_world.hardware import detect_hardware
 from honey_world.text_data import ByteCorpus, decode
 from honey_world.tiles.checkpoint import load
-from honey_world.tiles.infer import predict
+from honey_world.tiles.infer import generate_fast
 from honey_world.tiles.train import WINDOW, dev_bits
 
 ANS_RE = re.compile(r"ANS:\s*([A-Za-z0-9_-]+)")
 
 
 def _generate(model, prompt: str, max_new: int, device: torch.device,
-              temperature: float = 0.0, top_p: float = 0.9) -> str:
-    seq = list(prompt.encode("utf-8"))
-    with torch.no_grad():
-        for _ in range(max_new):
-            x = torch.tensor([seq[-WINDOW:]], dtype=torch.long, device=device)
-            if getattr(model, "patcher", None) is not None or getattr(model, "deliberation", None) is not None:
-                from honey_world.tiles.hierarchy import hierarchical_predict
+              temperature: float = 0.0, top_p: float = 0.9, sticky_span: int = 8) -> str:
+    p_bytes = list(prompt.encode("utf-8"))
+    if getattr(model, "patcher", None) is not None or getattr(model, "deliberation", None) is not None:
+        from honey_world.tiles.hierarchy import hierarchical_predict
+        seq = list(p_bytes)
+        with torch.no_grad():
+            for _ in range(max_new):
+                x = torch.tensor([seq[-WINDOW:]], dtype=torch.long, device=device)
                 logits, _ = hierarchical_predict(model, x)
-            else:
-                logits = predict(model, x)
-            nxt_logits = logits[0, -1]
-            if temperature > 0.0:
-                probs = F.softmax(nxt_logits / temperature, dim=-1)
-                sorted_p, sorted_idx = torch.sort(probs, descending=True)
-                cdf = torch.cumsum(sorted_p, dim=-1)
-                mask = cdf - sorted_p > top_p
-                sorted_p[mask] = 0.0
-                sorted_p = sorted_p / sorted_p.sum().clamp(min=1e-12)
-                nxt = int(sorted_idx[torch.multinomial(sorted_p, 1)].item())
-            else:
-                nxt = int(nxt_logits.argmax().item())
-            seq.append(nxt)
-            if nxt == 10 and len(seq) > len(prompt) + 4:  # stop at newline
-                break
-    return decode(seq[len(prompt.encode("utf-8")) :])
+                nxt = int(logits[0, -1].argmax().item())
+                seq.append(nxt)
+                if nxt == 10 and len(seq) > len(p_bytes) + 4:
+                    break
+        return decode(seq[len(p_bytes) :])
+    out = generate_fast(
+        model,
+        p_bytes,
+        max_new=max_new,
+        width=WINDOW,
+        temperature=temperature,
+        top_p=top_p if temperature > 0.0 else 1.0,
+        stop_on_newline=True,
+        sticky_decode_span=sticky_span,
+    )
+    return decode(out)
 
 
 def _extract_ans(gen: str) -> str:
@@ -53,7 +53,7 @@ def _extract_ans(gen: str) -> str:
 
 def evaluate(run_dir: Path, probes_path: Path, corpus_path: Path, device: torch.device,
              max_new: int = 48, temperature: float = 0.0, top_p: float = 0.9,
-             resident: int = 8, l2_tiles: int = 16) -> dict:
+             resident: int = 64, l2_tiles: int = 64) -> dict:
     pages_dir = run_dir / "pages"
     model = load(pages_dir, capacity=resident, l2_tiles=l2_tiles, packed_slab=(pages_dir / "tiles.slab").exists())
     model.core.to(device)
@@ -115,8 +115,8 @@ def main() -> None:
     p.add_argument("--max-new", type=int, default=48)
     p.add_argument("--temperature", type=float, default=0.0, help="0.0=greedy; >0 enables nucleus sampling.")
     p.add_argument("--top-p", type=float, default=0.9)
-    p.add_argument("--resident", type=int, default=8)
-    p.add_argument("--l2-tiles", type=int, default=16)
+    p.add_argument("--resident", type=int, default=64)
+    p.add_argument("--l2-tiles", type=int, default=64)
     args = p.parse_args()
 
     hw = detect_hardware(preferred_device=args.device)

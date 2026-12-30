@@ -924,3 +924,13 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `H3a` (Direct Answer, `126.3s`, loss `1.7112 → 0.1070`): `forward=0.0% | reversed=0.0% | distractor=0.0% | broken=100.0%` — collapsed onto constant `' UNKNOWN'` (highest-prior single token at 25% frequency).
   - `H3b` (2-Step Scratchpad, `152.5s`, loss `4.1012 → 0.1330`): `forward=0.0% | reversed=0.0% | distractor=0.0% | broken=16.7%` — emitted `' hop1=t; hop2=t; out=t...'` because all training symbols shared the constant prefix `t*`, causing the pack to memorize the prefix `t` instead of invoking prompt-copy induction heads.
 - **Verdict:** **FALSIFIER TRIGGERED (mechanistic root cause isolated) — Shared training symbol prefix `t*` + non-code syntax blocked induction-head transfer. Next: Arm H3c with prefix-free diverse symbols + code-native Python dict-lookup framing.**
+
+---
+
+## `tiles-v7-r0-base-s7` (Arm V7-R0 Diagnostic: Unchunked No-PreNorm Ground-Up Baseline + Live `SIGTERM` Atomic Resume Proof)
+- **Date:** 2026-12-30
+- **Config:** Ground-up `TiledModel` (`d_model=144, heads=6, tiles=24, waves=2, visits=4, resident=6, l2_tiles=12, batch=16, lr=1e-3`, `--alibi --diff-route --aux-free-balance --packed-slab --quantized-adam`, **no `--pre-norm`, no `--chunk-size`, no WSD warmup**) on `gi-circuits-v1/train.txt` (`4.00 MiB`).
+- **Systems & Recipe Findings:**
+  1. **Live Production `SIGTERM` + Step-Exact Resume:** Phase 1 hit `--wall-seconds 1200` inside `653 MiB` peak commit, flushed `train_state.pt` cleanly (`0` errors), and resumed seamlessly into Phase 2 (`global_step = 300`, `0` rollbacks).
+  2. **Eval Speedup (`scripts/eval_ground_up_probes.py`):** Switching from byte-loop `predict()` (`resident=8`) to wave-cached `generate_fast(..., sticky_decode_span=8)` (`resident=64`) cut 168-prompt 7-category probe eval to **`1m 16s`**.
+  3. **Ground-Up Recipe Lesson:** Without `--chunk-size 32` (`5.19 s/step` vs `0.55 s/step`) and without `--pre-norm` + `--wsd-warmup 50`, step 300 stalls at the byte-unigram floor (`dev_bpb = 5.0916`, all probes `0.0%`, whitespace samples) — whereas `--pre-norm --chunk-size 32 --wsd-warmup 50 --lr 1.5e-3` reaches `2.17 bpb` by step 300 and `1.47 bpb` by step 1,200. Launching calibrated 12-tile (`2/4/6`-wave divisible) `tiles-v7-r0-calibrated-s7` (`600 + --resume 1200`) next.
