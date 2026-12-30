@@ -900,3 +900,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Verbatim INT8-Trunk Decode (`cpu | 9.30s | 1.67× faster than FP32 15.48s | max_new=64`, prompt `'def binary_search(arr, target):\n'`):**
   - `'    for i in range(len(arr)):\n        if arr[i] == target:\n            return i\n    return -1\n\narr = [1, 2, 3, 4, 5]\ntarget = 3\nresult = binary_search(arr, target)\nprint(result)'`
 - **Verdict:** **PASS — `--quantize-trunk` delivered a `1.67×` CPU decode speedup (`15.48s → 9.30s`) while supporting full continual backpropagation through frozen trunk layers + Q/V LoRA.**
+
+---
+
+## `qwen-hop2-h1` & `qwen-hop2-h2` (Hop-2 Transitive Deduction: H1 `1×` CE vs H2 `4×` Answer CE — Copy-Shortcut Falsifier)
+- **Date:** 2026-12-29
+- **Script:** `scripts/exp_hop2_deduction.py` on frozen `Qwen/Qwen2.5-Coder-0.5B` + V6 `ProductKeyTileRouter` (`slab_bits=8`, `begin_training_pin()`, aux-free `router_bias`), trained `40` steps on `t1..t24` (`lr=1e-4`), evaluated on strictly held-out symbols `s101..s140` across `forward`, `reversed`, `distractor`, and `broken` (`UNKNOWN`).
+- **Results:**
+  - `BARE`: `forward=33.3% | reversed=0.0% | distractor=0.0% | broken=0.0%`
+  - `H1` (`1×` CE, `65.4s`, loss `4.0208 → 1.2246`): `forward=100.0% | reversed=0.0% | distractor=0.0% | broken=0.0%`
+  - `H2` (`4×` answer CE, `69.5s`, loss `4.8301 → 1.0574`): `forward=100.0% | reversed=0.0% | distractor=0.0% | broken=0.0%`
+- **Verbatim Samples (H1 & H2):**
+  - `distractor`: `Facts: s123->s131. s110->s127. s131->s104. s108->s107. Q: s123? A:` → `' s123->s131. s110->s127.'` (`expect='s104'`)
+  - `broken`: `Facts: s112->s137. s122->s106. Q: s112? A:` → `' s112->s137. s122->s106.'` (`expect='UNKNOWN'`)
+- **Verdict:** **FALSIFIER TRIGGERED — Both H1 and H2 gamed `forward=100%` via a verbatim copy-first-two-facts shortcut without learning transitive lookup or `UNKNOWN` abstention. Next: Arm H3 (prompt-masked loss `weights=0` on prompt + non-copying target format + 120 steps).**
