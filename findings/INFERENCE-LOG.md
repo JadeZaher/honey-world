@@ -1029,3 +1029,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - Result: **`dev_bpb = 3.0246`** (`BROKEN-UNKNOWN = 4.2%`, `STORY = 100.0%`).
   - Diagnosis: Decaying dormant tile momentum by `0.9^{dt-1}` across chunk-routed steps erases accumulated gradient direction when tiles alternate every few steps (`dt = 2..6`); standard undecayed per-row `INT8 sqrt(v)` AdamW (`V7-C1` `2.5653 bpb`) preserves cross-chunk momentum cleanly.
 - **Pruned 12-Arm Synthesis Verdict (`V7-E` + `V7-F7`):** Across 12 strictly matched ground-up arms (`V7-R0..V7-F6`), the winning leave-one-out synthesis is **`4×1` Disjoint Waves + `4H-ALiBi` + Cross-Head `self.o` + Softmax QK-`RMSNorm` + Standard Per-Row `INT8 sqrt(v)` AdamW (`2.5653 bpb`) + Gentle `--wave-boost 0.05` (`ARITH` lift at `0` extra params)**, followed by **neurogenesis mitosis (`12 → 24` tiles) and warm-stage contrastive circuit refinement**.
+
+---
+
+## `tiles-v7-e1-grow-k24-w4v1-s7` & `tiles-v7-f7-stage2-k24-s7` (Step 9: `12 → 24` Mitosis + `--wave-boost 0.05` — **`2.3832 bpb` New All-Time V7 Best @ Step 800**)
+- **Date:** 2026-12-30
+- **Arm V7-E1 (`12 → 24` Mitosis from `V7-C1`, `6.36M` params, `resident=12, l2_tiles=24`, `--wave-boost 0.05`, `lr=1.0e-3`, `rb=0`):**
+  - Reached `global_step = 800` at wall boundary (`train_state.pt` atomic flush before WSD cosine decay `1000..1200`): `step 300: 2.5051` $\to$ `step 600: 2.4187` $\to$ **`step 800: 2.3832 bpb`** (**`-0.1821 bpb` below 12-tile parent `2.5653`, `-1.2885 bpb` below `V7-R0` `3.6717`**!).
+  - **6-Probe Topological Separation (`dev_bpb = 2.3832`):**
+    - **`BROKEN-UNKNOWN = 70.8%` (`17/24`)** WITH genuine connected-vs-broken structural discrimination: emitted `'cene->senl. ANS: sern'` on 2-fact connected `HOP2-FWD/REV` (zero `UNKNOWN` collapse!) vs **`'cen->serne->NONE. ANS: UNKNOWN'`** on disconnected `BROKEN-UNKNOWN`!
+    - `ARITH` (`exp='30'`): `Compute: 18 + 16 - 4. Trace:` $\to$ `'[calc:11+11=>41] [calc:41+11=>41]. ANS: 31'` (off by `1`).
+- **Arm V7-F7 (`tiles-v7-f7-stage2-k24-s7`, `600` warm steps with `50%` `--contrastive-quads` + `--target-loss-weight 1.5` from step-800 `V7-E1`):**
+  - Result: `dev_bpb = 2.5163`, **`ARITH = 4.2%` (`1/24` exact match)**, `BROKEN-UNKNOWN = 29.2%` (`sean->cass->care. ANS: pen` — clean 3-node chain syntax, while `50%` synthetic quads traded `+0.1331 bpb` general fluency).
+- **Next Rung Active (`V7-E1` `801..1200` WSD Anneal $\to$ `V7-E2` `24 → 48` Mitosis):** Resuming `tiles-v7-e1-grow-k24-w4v1-s7` through steps `801..1200` (completing its WSD `1e-3 → 1e-4` cosine decay), then splitting `24 → 48` tiles (`12.7M` params inside `resident=12, l2_tiles=24`).
