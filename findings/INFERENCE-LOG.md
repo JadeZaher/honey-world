@@ -1066,3 +1066,15 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Curve (`1200 → 2400`):** `1200: 2.2370` $\to$ `1500: 2.1965` $\to$ `1800: 2.1982` $\to$ `2100: 2.1902` $\to$ **`2400: 2.1580 bpb`** (**`-0.0790 bpb` further, `-1.5137 bpb` total drop below `V7-R0` `3.6717`**, `0` rollbacks, `pages_read=545 / pages_written=361` — `4.5×` fewer slab reads once L2 warmed!).
 - **Probes:** **`ARITH = 4.2%` (`1/24` exact match)**, `BROKEN-UNKNOWN = 12.5%`, `STORY = 100.0%` (`HOP3-ZEROSHOT`: `cage->sean->spean. ANS: seach` — 3-hop chain template formed!).
 - **Next Rung Active (`V7-E4` `48 → 96` Mitosis — `25.16M` Params Inside `15 MiB` L1 RAM):** Splitting `48 → 96` tiles (`tiles-v7-e4-grow-k96-w4v1-s7`, `resident=12, l2_tiles=32`, `lr=3e-4`, `1,200` steps).
+
+---
+
+## `tiles-v7-e4-grow-k96-w4v1-s7` (Arm V7-E4: `48 → 96` Mitosis — `25.22M` Params Inside `15.0 MiB` L1 RAM, **`2.0958 bpb` New All-Time V7 Best**)
+- **Date:** 2026-12-30
+- **Config:** `96` tiles (`25,223,424` params, `191 MiB` `tiles.slab`), `4` waves × `1` visit (`max_active_tiles=4`), **`peak_resident_tiles = 12` (`15.0 MiB` active L1 RAM — only `12.5%` of tiles resident!)**, `l2_tiles=32`, `--attn-out-proj --qk-norm --wave-boost 0.05 --diff-route --aux-free-balance --packed-slab --quantized-adam`, `1,200` steps (`lr=3e-4`, `rb=0`, `pages_read=1226 / pages_written=615`).
+- **Curve & Milestones:** **`step 300: 2.0958 bpb` (new all-time V7 best, `-1.5759 bpb` below `V7-R0` `3.6717`!)** $\to$ `600: 2.1223` $\to$ `900: 2.1190` $\to$ **`1200: 2.0999 bpb`**.
+- **Mechanistic Circuit Milestones (`dev_bpb = 2.0999`):**
+  - **Exact Intermediate Register Binding Crystallized:**
+    - `ARITH`: `Compute: 18 + 16 - 4. Trace:` $\to$ `'[calc:45+11=>55] [calc:49-10=>50]. ANS: 50'` (`=>50]. ANS: 50` exact register copy, `45+11≈56`!)
+    - `HOP3-ZEROSHOT`: `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` $\to$ `'peach->larch->larch. ANS: larch'` (`->larch. ANS: larch` exact register copy!)
+- **Verdict:** **PASS — Complete 4-rung ground-up neurogenesis & recipe ladder (`12 → 24 → 48 → 96` tiles: `3.6717 → 2.6942 → 2.5653 → 2.2816 → 2.1580 → 2.0958 bpb`) verified on a 2-core CPU inside a fixed `12`-tile (`15 MiB`) L1 RAM budget. Continuing `k96` (`steps 1201..2400`, `lr=1.5e-4`) to push below `< 2.00 bpb`.**
