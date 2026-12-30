@@ -1017,3 +1017,15 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Arm V7-F4 (`--diff-route-vel`, `1,200` steps on `4×1` `V7-C1` backbone):**
   - Result: `dev_bpb = 3.3979` (falsified: feeding `ctx + 0.5 * velocity` into a single shared `Core.router` shifts wave `1..3` query geometry against wave `0`).
 - **Verdict:** **`V7-C1` (`2.5653 bpb`) remains the cleanest forward architecture; proceeding to Track B Optimizer Differential Arms `V7-F5` (`C-DiffAdam`: 0-byte cautious sign-aligned Nesterov-difference INT8 Adam) and `V7-F6` (`StaleDiff-Adam`: paging sleep-interval momentum decay) which preserve `V7-C1`'s unperturbed forward pass.**
+
+---
+
+## `tiles-v7-f5-cdiffadam-w4v1-s7` & `tiles-v7-f6-stalediff-w4v1-s7` (Track B Optimizer Differential Arms V7-F5 & V7-F6)
+- **Date:** 2026-12-30
+- **Arm V7-F5 (`--cautious-diff-adam`, `1,200` steps on `4×1` `V7-C1` backbone, `0.934 s/step`, `0` extra slab bytes, `rb=0`):**
+  - Curve: `step 300: 4.9016` $\to$ `600: 3.9434` $\to$ `900: 3.3491` $\to$ **`1200: 3.0143 bpb`** (`BROKEN-UNKNOWN = 25.0%`, `STORY = 100.0%`).
+  - Diagnosis: Zeroing anti-aligned coordinates (`u_hat * g <= 0`) slows early convergence on small `batch=8` multi-skill streams (`45%` prose/code + `30%` graph + `15%` arith + `10%` abstain) with INT8 quantized moments, because instantaneous batch gradients routinely oppose cross-skill EMA momentum averaging.
+- **Arm V7-F6 (`--stale-diff-adam`, `1,200` steps on `4×1` `V7-C1` backbone, `rb=0`):**
+  - Result: **`dev_bpb = 3.0246`** (`BROKEN-UNKNOWN = 4.2%`, `STORY = 100.0%`).
+  - Diagnosis: Decaying dormant tile momentum by `0.9^{dt-1}` across chunk-routed steps erases accumulated gradient direction when tiles alternate every few steps (`dt = 2..6`); standard undecayed per-row `INT8 sqrt(v)` AdamW (`V7-C1` `2.5653 bpb`) preserves cross-chunk momentum cleanly.
+- **Pruned 12-Arm Synthesis Verdict (`V7-E` + `V7-F7`):** Across 12 strictly matched ground-up arms (`V7-R0..V7-F6`), the winning leave-one-out synthesis is **`4×1` Disjoint Waves + `4H-ALiBi` + Cross-Head `self.o` + Softmax QK-`RMSNorm` + Standard Per-Row `INT8 sqrt(v)` AdamW (`2.5653 bpb`) + Gentle `--wave-boost 0.05` (`ARITH` lift at `0` extra params)**, followed by **neurogenesis mitosis (`12 → 24` tiles) and warm-stage contrastive circuit refinement**.
