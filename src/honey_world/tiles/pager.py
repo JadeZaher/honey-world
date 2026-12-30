@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 from pathlib import Path
 
@@ -104,27 +105,51 @@ def clip_grads(gradients: list[torch.Tensor], max_norm: float) -> list[torch.Ten
 @torch.no_grad()
 def adam_step(parameters: list[torch.Tensor], gradients: list[torch.Tensor], state: dict, lr: float, weight_decay: float,
               betas: tuple[float, float] = (0.9, 0.999), eps: float = 1e-8, quantized: bool = False,
-              max_grad_norm: float = 0.0) -> None:
-    """One AdamW step in place, with optional L2 gradient clipping and INT8 sqrt-v moment quantization."""
+              max_grad_norm: float = 0.0, cautious_diff: bool = False, stale_diff: bool = False,
+              global_step: int = 0) -> None:
+    """One AdamW step in place, with optional L2 gradient clipping, INT8 sqrt-v moments, cautious diff, and staleness decay."""
     clip_grads(gradients, max_grad_norm)
     beta1, beta2 = betas
     state["step"] += 1
     step = state["step"]
     bias1, bias2 = 1 - beta1 ** step, 1 - beta2 ** step
+    eff_lr = lr
+    stale_decay = 1.0
+    if stale_diff and global_step > 0:
+        last_gs = int(state.get("last_global_step", 0))
+        if last_gs > 0 and (global_step - last_gs) > 1:
+            dt = global_step - last_gs
+            stale_decay = beta1 ** min(dt - 1, 32)
+            eff_lr = lr * min(1.35, 1.0 + 0.08 * math.log(dt))
     for name, p, g in zip(state["names"], parameters, gradients):
         if name not in state:
-            m = torch.zeros_like(p)
+            m_prev = torch.zeros_like(p)
             v = torch.zeros_like(p)
         else:
             m_raw, v_raw = state[name]
-            m = _unpack_moment(m_raw, p.dtype)
+            m_prev = _unpack_moment(m_raw, p.dtype)
             v = _unpack_moment(v_raw, p.dtype)
-        m.mul_(beta1).add_(g, alpha=1 - beta1)
-        v.mul_(beta2).addcmul_(g, g, value=1 - beta2)
-        denom = (v.sqrt() / bias2 ** 0.5).add_(eps)
-        p.add_(m / denom, alpha=-lr / bias1)
-        p.mul_(1 - lr * weight_decay)
+        if stale_decay != 1.0:
+            m_prev = m_prev * stale_decay
+        if cautious_diff:
+            m = m_prev.mul(beta1).add(g, alpha=1 - beta1)
+            v.mul_(beta2).addcmul_(g, g, value=1 - beta2)
+            u = m if step == 1 else (m + 0.2 * (g - m_prev))
+            u_hat = u / bias1
+            mask = (u_hat * g > 0).to(g.dtype)
+            phi = (mask.numel() / (mask.sum() + 1.0)).clamp(1.0, 4.0)
+            denom = (v.sqrt() / bias2 ** 0.5).add_(eps)
+            p.add_((u_hat * mask * phi) / denom, alpha=-eff_lr)
+        else:
+            m = m_prev
+            m.mul_(beta1).add_(g, alpha=1 - beta1)
+            v.mul_(beta2).addcmul_(g, g, value=1 - beta2)
+            denom = (v.sqrt() / bias2 ** 0.5).add_(eps)
+            p.add_(m / denom, alpha=-eff_lr / bias1)
+        p.mul_(1 - eff_lr * weight_decay)
         state[name] = (_quantize_int8(m), _quantize_v_int8(v)) if quantized else (m, v)
+    if stale_diff and global_step > 0:
+        state["last_global_step"] = int(global_step)
 
 
 def tile_parameters(tile: Tile) -> list[torch.Tensor]:

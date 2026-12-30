@@ -106,7 +106,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0,
           stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100,
           target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None,
-          wave_boost: float = 0.0) -> dict:
+          wave_boost: float = 0.0, cautious_diff_adam: bool = False, stale_diff_adam: bool = False) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -133,6 +133,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     model.grad_clip = grad_clip
     model.target_loss_weight = target_loss_weight
     model.wave_boost = wave_boost
+    model.cautious_diff_adam = cautious_diff_adam
+    model.stale_diff_adam = stale_diff_adam
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -240,6 +242,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                     model.grad_clip = grad_clip
                     model.target_loss_weight = target_loss_weight
                     model.wave_boost = wave_boost
+                    model.cautious_diff_adam = cautious_diff_adam
+                    model.stale_diff_adam = stale_diff_adam
                     model.quantized_adam = quantized_adam
                     model.core_lr_scale = c_cfg.core_lr_scale
                     model.core.to(device)
@@ -332,6 +336,8 @@ def main() -> None:
     p.add_argument("--wave-velocity", action="store_true", help="Enable wave-velocity query conditioning (Arm V7-F2).")
     p.add_argument("--wave-boost", type=float, default=0.0, help="Wave-local residual-boosting & orthogonality activation signal weight (Arm V7-F3).")
     p.add_argument("--diff-route-vel", action="store_true", help="Enable velocity-delta & surprise-gain differential routing (Arm V7-F4).")
+    p.add_argument("--cautious-diff-adam", action="store_true", help="Enable 0-byte cautious Nesterov-difference AdamW (Arm V7-F5).")
+    p.add_argument("--stale-diff-adam", action="store_true", help="Enable paging staleness-differential momentum decay (Arm V7-F6).")
     p.add_argument("--waves", type=int, default=1, help="Number of sequential disjoint tile-streaming waves (Arm P1).")
     p.add_argument("--pre-norm", action="store_true", help="Apply parameter-free pre-attention/router RMSNorm.")
     p.add_argument("--residual-scale", type=float, default=None, help="Per-wave residual multiplier (defaults to 1/waves).")
@@ -415,7 +421,8 @@ def main() -> None:
                    mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base, grad_clip=args.grad_clip,
                    stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every,
                    target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads,
-                   wave_boost=args.wave_boost)
+                   wave_boost=args.wave_boost, cautious_diff_adam=args.cautious_diff_adam,
+                   stale_diff_adam=args.stale_diff_adam)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

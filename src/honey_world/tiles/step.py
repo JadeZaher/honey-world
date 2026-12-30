@@ -21,7 +21,8 @@ class TiledModel:
                  router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0,
                  detach_write: bool = False, delta_pheromone: DeltaPheromoneField | None = None,
                  delta_contrastive: float = 0.0, quantized_adam: bool = False, core_lr_scale: float = 1.0,
-                 grad_clip: float = 0.0, target_loss_weight: float = 1.0, wave_boost: float = 0.0) -> None:
+                 grad_clip: float = 0.0, target_loss_weight: float = 1.0, wave_boost: float = 0.0,
+                 cautious_diff_adam: bool = False, stale_diff_adam: bool = False) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone, self.delta_pheromone = pheromone, delta_pheromone
@@ -31,6 +32,9 @@ class TiledModel:
         self.grad_clip = grad_clip
         self.target_loss_weight = target_loss_weight
         self.wave_boost = wave_boost
+        self.cautious_diff_adam = cautious_diff_adam
+        self.stale_diff_adam = stale_diff_adam
+        self._step_counter: int = 0
         self.frozen_tiles: set[int] = set()
         self.specialist_step_hook = None
         self.core_adam = fresh_state()
@@ -235,7 +239,9 @@ class TiledModel:
                     d_gw_flat.index_add_(0, index, g_sc * (rw == tile).reshape(-1, rw.size(2))[index].to(u_w.dtype))
                 if not is_frozen:
                     adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay,
-                              quantized=self.quantized_adam, max_grad_norm=self.grad_clip)
+                              quantized=self.quantized_adam, max_grad_norm=self.grad_clip,
+                              cautious_diff=self.cautious_diff_adam, stale_diff=self.stale_diff_adam,
+                              global_step=self._step_counter)
                     self.cache.mark_dirty(tile)
                 if self.pheromone is not None:
                     staged_deposits.append((tile, out.detach(), s, pos_sal[index], -pos_sal[index]))
@@ -353,7 +359,9 @@ class TiledModel:
         core_lr = self.lr * self.core_lr_scale
         if core_lr > 0.0:
             adam_step(core_params, [emb_total, *core_grads[1:]], self.core_adam, core_lr, self.weight_decay,
-                      quantized=self.quantized_adam, max_grad_norm=self.grad_clip)
+                      quantized=self.quantized_adam, max_grad_norm=self.grad_clip,
+                      cautious_diff=self.cautious_diff_adam, stale_diff=self.stale_diff_adam,
+                      global_step=self._step_counter)
         if self.cfg.aux_free_balance and self.core.router_bias is not None and self.cfg.bias_lr > 0.0:
             bank = self.cfg.n_tiles // self.cfg.waves
             target_share = min(self.cfg.visits, bank) / float(bank)
@@ -386,6 +394,8 @@ class TiledModel:
         bpb = float(loss.detach()) / 0.6931471805599453
         if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
             return {"loss": float(loss.detach()), "bpb": bpb, "skipped": True, "visited": 0, "peak_resident": self.cache.peak_resident}
+        self._step_counter += 1
+        self.core_adam["global_step"] = self._step_counter
         r_params = [p for _, p in self.core.router_parameters()]
         nr = len(r_params)
         core_params = [self.core.emb.weight, *r_params, self.core.norm.weight]

@@ -1,4 +1,4 @@
-"""Tests for Track B Differential Arms V7-F1 (--diff-attn), V7-F2 (--wave-velocity), V7-F3 (--wave-boost), and V7-F4 (--diff-route-vel)."""
+"""Tests for Track B Differential Arms V7-F1..V7-F6 (--diff-attn, --wave-velocity, --wave-boost, --diff-route-vel, --cautious-diff-adam, --stale-diff-adam)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,7 +12,7 @@ from honey_world.tiles.checkpoint import build, load
 from honey_world.tiles.grow import split_checkpoint
 from honey_world.tiles.infer import _prefill_waves, _step_one_wave_cache, generate_fast, predict, visit_gates
 from honey_world.tiles.model import Tile, TilesConfig, batch_grid
-from honey_world.tiles.pager import tile_parameters
+from honey_world.tiles.pager import _unpack_moment, adam_step, tile_parameters
 from honey_world.tiles.train import parameters, train
 
 
@@ -357,5 +357,115 @@ def test_diff_route_vel_generate_fast_updates_and_persistence(tmp_path: Path) ->
         cfg, str(corpus_path), steps=4, batch=2, resident=3, lr=1e-3, seed=7,
         device=torch.device("cpu"), root=res_pages, eval_every=2, sample_bytes=0,
         packed_slab=True, quantized_adam=True, save_every=2, resume=True, wave_boost=0.2,
+    )
+    assert rep["curve"][-1]["step"] == 4
+
+
+def test_cautious_diff_adam_zero_extra_bytes_and_sign_masking(tmp_path: Path) -> None:
+    # 1. Verify sign-alignment masking and 0 extra tensors in quantized INT8 state
+    p_base = torch.ones((4, 8), dtype=torch.float32)
+    p_caut = torch.ones((4, 8), dtype=torch.float32)
+    state_base: dict = {"step": 0, "names": ["w"]}
+    state_caut: dict = {"step": 0, "names": ["w"]}
+
+    # Step 1: positive gradient establishes positive momentum m_prev > 0
+    g1 = torch.full((4, 8), 2.0)
+    adam_step([p_base], [g1.clone()], state_base, lr=0.1, weight_decay=0.0, quantized=True, cautious_diff=False)
+    adam_step([p_caut], [g1.clone()], state_caut, lr=0.1, weight_decay=0.0, quantized=True, cautious_diff=True)
+
+    # Identical serialized moment structure (0 extra keys/tensors)
+    assert set(state_caut.keys()) == set(state_base.keys())
+    for idx in (0, 1):
+        assert state_caut["w"][idx][0].shape == state_base["w"][idx][0].shape
+        assert state_caut["w"][idx][0].dtype == state_base["w"][idx][0].dtype
+
+    # Step 2: first two rows have small negative grad (anti-aligned with strong positive m_prev),
+    # last two rows have positive grad (aligned with m_prev)
+    p_before = p_caut.clone()
+    g2 = torch.cat([torch.full((2, 8), -0.05), torch.full((2, 8), 1.0)], dim=0)
+    adam_step([p_caut], [g2], state_caut, lr=0.1, weight_decay=0.0, quantized=True, cautious_diff=True)
+
+    # Anti-aligned rows (u_hat * g <= 0) must be masked to exact zero update
+    assert torch.allclose(p_caut[:2], p_before[:2], atol=0.0), "Anti-aligned coordinates must receive 0 update"
+    # Aligned rows (u_hat * g > 0) must move in the negative gradient direction
+    assert (p_caut[2:] < p_before[2:]).all(), "Aligned coordinates must update"
+
+    # 2. Verify TiledModel training + exact --resume equivalence
+    cfg = TilesConfig(
+        d_model=16, n_tiles=4, visits=2, ffn_mult=2, n_heads=2, waves=2, pre_norm=True, residual_scale=0.5,
+    )
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("The quick brown fox jumps over the lazy dog.\n" * 600, encoding="utf-8")
+
+    full_pages = tmp_path / "full_pages"
+    rep_full = train(
+        cfg, str(corpus_path), steps=4, batch=2, resident=2, lr=1e-3, seed=11,
+        device=torch.device("cpu"), root=full_pages, eval_every=2, sample_bytes=0,
+        packed_slab=True, quantized_adam=True, save_every=2, cautious_diff_adam=True,
+    )
+
+    res_pages = tmp_path / "res_pages"
+    train(
+        cfg, str(corpus_path), steps=2, batch=2, resident=2, lr=1e-3, seed=11,
+        device=torch.device("cpu"), root=res_pages, eval_every=2, sample_bytes=0,
+        packed_slab=True, quantized_adam=True, save_every=2, cautious_diff_adam=True,
+    )
+    rep_res = train(
+        cfg, str(corpus_path), steps=4, batch=2, resident=2, lr=1e-3, seed=11,
+        device=torch.device("cpu"), root=res_pages, eval_every=2, sample_bytes=0,
+        packed_slab=True, quantized_adam=True, save_every=2, resume=True, cautious_diff_adam=True,
+    )
+    assert rep_res["curve"][-1]["step"] == 4
+    assert rep_res["curve"][-1]["dev_bpb"] == rep_full["curve"][-1]["dev_bpb"]
+
+
+def test_stale_diff_adam_decays_dormant_tile_momentum(tmp_path: Path) -> None:
+    # 1. Verify dt=10 decays m_prev by 0.9**9 and records last_global_step
+    p = torch.ones((2, 4), dtype=torch.float32)
+    state: dict = {"step": 0, "names": ["w"]}
+    g1 = torch.full((2, 4), 1.0)
+    adam_step([p], [g1], state, lr=0.01, weight_decay=0.0, quantized=False, stale_diff=True, global_step=1)
+    assert state["last_global_step"] == 1
+    m_after_1 = state["w"][0].clone()  # 0.1
+
+    # Skip 9 steps: wake up at global_step=11 (dt=10) with zero gradient so m_new = 0.9 * (m_prev * 0.9**9) = m_prev * 0.9**10
+    g_zero = torch.zeros((2, 4))
+    adam_step([p], [g_zero], state, lr=0.01, weight_decay=0.0, quantized=False, stale_diff=True, global_step=11)
+    assert state["last_global_step"] == 11
+    expected_m = (m_after_1 * (0.9 ** 9)) * 0.9
+    assert torch.allclose(state["w"][0], expected_m, atol=1e-6), f"Expected {expected_m}, got {state['w'][0]}"
+
+    # 2. Train multi-tile TiledModel (max_active_tiles < bank) across save/load + --resume
+    cfg = TilesConfig(
+        d_model=16, n_tiles=8, visits=1, ffn_mult=2, n_heads=2, waves=2,
+        pre_norm=True, residual_scale=0.5, max_active_tiles=2,
+    )
+    pages = tmp_path / "stale_pages"
+    model = build(cfg, pages, capacity=2, seed=17, packed_slab=True, quantized_adam=True, stale_diff_adam=True)
+    tokens = torch.randint(0, 64, (2, 16), generator=torch.Generator().manual_seed(19))
+    for _ in range(3):
+        model.step(tokens)
+    assert model._step_counter == 3
+    assert model.core_adam["global_step"] == 3
+    model.save(pages)
+
+    reloaded = load(pages, capacity=2, packed_slab=True)
+    assert reloaded._step_counter == 3
+    reloaded.stale_diff_adam = True
+    reloaded.step(tokens)
+    assert reloaded._step_counter == 4
+
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("The quick brown fox jumps over the lazy dog.\n" * 600, encoding="utf-8")
+    res_pages = tmp_path / "stale_res_pages"
+    train(
+        cfg, str(corpus_path), steps=2, batch=2, resident=2, lr=1e-3, seed=7,
+        device=torch.device("cpu"), root=res_pages, eval_every=2, sample_bytes=0,
+        packed_slab=True, quantized_adam=True, save_every=2, stale_diff_adam=True,
+    )
+    rep = train(
+        cfg, str(corpus_path), steps=4, batch=2, resident=2, lr=1e-3, seed=7,
+        device=torch.device("cpu"), root=res_pages, eval_every=2, sample_bytes=0,
+        packed_slab=True, quantized_adam=True, save_every=2, resume=True, stale_diff_adam=True,
     )
     assert rep["curve"][-1]["step"] == 4

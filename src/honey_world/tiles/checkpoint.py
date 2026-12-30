@@ -88,7 +88,8 @@ def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
           pheromone_cfg: PheromoneConfig | None = None, jepa_weight: float = 0.0,
           pheromone_streams: int = 1, detach_write: bool = False, l2_tiles: int = 0,
           delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
-          packed_slab: bool = False, quantized_adam: bool = False, core_lr_scale: float = 1.0) -> TiledModel:
+          packed_slab: bool = False, quantized_adam: bool = False, core_lr_scale: float = 1.0,
+          cautious_diff_adam: bool = False, stale_diff_adam: bool = False) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
     from .step import TiledModel
 
@@ -102,7 +103,8 @@ def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
     return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field,
                       jepa_weight=jepa_weight, detach_write=detach_write, delta_pheromone=dfield,
                       delta_contrastive=delta_contrastive, quantized_adam=quantized_adam,
-                      core_lr_scale=core_lr_scale)
+                      core_lr_scale=core_lr_scale, cautious_diff_adam=cautious_diff_adam,
+                      stale_diff_adam=stale_diff_adam)
 
 
 def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bool = False) -> TiledModel:
@@ -138,6 +140,7 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bo
     loaded_adam = dict(record["adam"])
     loaded_adam["names"] = expected_names
     model.core_adam = loaded_adam
+    model._step_counter = int(loaded_adam.get("global_step", 0))
     if "patcher" in record or "deliberation" in record:
         from .deliberate import DeliberationConfig
         from .hierarchy import attach_hierarchy
