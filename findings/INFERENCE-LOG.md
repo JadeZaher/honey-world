@@ -1666,3 +1666,68 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - nucleus (T=0.8, p=0.9): `vet->sole. Q: waw? A: paspe->v5s->cansh->NONE. A`
 - **STORY[1]** (`exp=''`, `pred='U'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
   - greedy (T=0.0): `nse->larss. Q: sole? A: cole->sole->NONE. ANS: U`
+
+---
+
+## `tiles-v7-g2-dense4-pure-hop2-s7` (Arm V7-G2: Dense-4 Induction Control -> **`1.1371 bpb`, `-0.9830 bpb` & Uncovers Critical `quantized_adam` FP16-Scale Underflow Bug!**)
+- **Date:** 2026-12-30
+- **Config:** Dense `4` tiles (`1` tile/wave, `chunk_size=0`, `d_model=128, heads=4, waves=4, visits=1, resident=4, l2_tiles=4`, `--attn-out-proj --qk-norm --wave-boost 0.05 --packed-slab --quantized-adam --grad-clip 1.0`), **`1,082,624` params (`3x` smaller than `V7-G1`!)**, `1,500` steps on `work/corpora/gi-hop2-pure-v1/train.txt`, `lr=1.5e-3`, WSD `(50, 1150, 300)`, `mean_step_seconds=0.638` (`1.85x` faster than `V7-G1`), `rollbacks=0`.
+- **Curve (`dev_bpb`):** `step 300: 2.7211` -> `600: 2.0386` -> `900: 1.7998` -> `1200: 1.3833` -> **`1500: 1.1371 bpb`** (**`-0.9830 bpb` below `V7-G1` `2.1201 bpb`!**).
+- **Diagnostic (Seen vs Unseen + Real vs Fake Facts):**
+  - Seen-symbol full-string exact match: `0/12` (memorized real dictionary spellings `crow`, `hemp`, `mare`, `lily`, `maple`, `sow`, `sole`, `kit`, `m4s`).
+  - Answer-span mean bpb on seen prompt (`Facts: hog->orca. flea->hog. Q: flea? A: flea->hog->orca. ANS: orca`): **REAL `1.253` vs FAKE `1.273` (`-0.020 bpb` delta only)**. On `ARITH` prompt, greedy copied `cow -> cow` (`cow->sow. Q: cow? A: cow->sole->NON`).
+- **CRITICAL ROOT-CAUSE BUG FOUND (`src/honey_world/tiles/pager.py:20,33`):**
+  - Residual activation norm exploded across waves: **`||h||`: Wave 0 `34,766` -> Wave 1 `74,734` -> Wave 2 `586,282` -> Wave 3 `623,390`!**
+  - Weight norm inspection revealed massive explosions across ALL `--quantized-adam` V7 runs:
+    - `V7-G2`: `tile 0 w_gate=65,314.89 (absmax 5,248.29)`, `w_up=73,884.86 (absmax 3,864.31)`, `tile 3 q=209.41`, `w_gate=160,426.64`.
+    - `V7-G1`: `tile 0 w_gate=162,239.83`, `tile 2 q=68,522.16`, `tile 3 w_gate=212,015.45`.
+    - `V7-E4` (`k96` best): `tile 0 w_gate=162,172.03`, `w_up=167,655.59`.
+  - **Exact mechanism:** `_quantize_int8` and `_quantize_v_int8` cast per-row scales to **`torch.float16`**, where values `< 5.96e-8` round to **`-0.0`**. In `V7-G2 tile 0`, **`44/512` (8.6%) of `w_gate` rows and `68/512` (13.3%) of `w_up` rows** had `v_scale == -0.0` while `m_scale > 0` (`2.38e-7`), so Adam divided `m` by `sqrt(0) + 1e-8 = 1e-8` (**~3,000x exploded step sizes**). Additionally, `846` entries in `w_down` rounded `v_q` to `0` while `m_q != 0`.
+  - **Fix applied:** Upgrade per-row INT8 moment scales in `pager.py` from `float16` -> `float32` (`+1.5%` optimizer bytes) and clamp `v_q >= 1` for every nonzero `s > 0` (regression-tested in `tests/test_quantized_adam_stability.py`). Re-running `V7-G2b` cleanly to measure the uncorrupted training trajectory.
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 100.0% | 0.0% | 24/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+### Verbatim Samples (Greedy `T=0.0` + Paired Nucleus `T=0.8, p=0.9`)
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `sow->sow->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `s7r->olive->broom. ANS: peach`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:`
+  - greedy (T=0.0): `lily->sole->NONE. ANS: UNKNOWN`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `lily->sole->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `load->nettle->NONE. ANS: UNKNOWN`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:`
+  - greedy (T=0.0): `lily->sole->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `maple->sole->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `myrrh->ansp->thyme. ANS: peony`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:`
+  - greedy (T=0.0): `sole->sole->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `maple->sole->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `myrrh->woom->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `lily->sole->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `lily->sole->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `load->nettle->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `lily->sole->NONE. ANS: UNKNOWN`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `crod->sole. cow->sow. Q: cow? A: cow->sole->NON`
+  - nucleus (T=0.8, p=0.9): `clam->aspen. tansy->holly. Q: cedar? A: spelt->`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `crow->sole. cow->sole. Q: cow? A: cow->sole->NO`
+- **STORY[0]** (`exp=''`, `pred='U'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `pene->sole. Q: sole? A: lily->sole->NONE. ANS: U`
+  - nucleus (T=0.8, p=0.9): `pe->kud3n. Q: elm? A: sedge->flll->NONE. ANS: UN`
+- **STORY[1]** (`exp=''`, `pred='U'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `pene->sole. Q: sole? A: lily->sole->NONE. ANS: U`

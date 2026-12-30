@@ -13,11 +13,11 @@ from .model import Tile, TilesConfig
 
 
 def _quantize_int8(t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | float]:
-    """Per-row symmetric INT8 absmax quantization (~4x memory reduction without cross-row outlier underflow)."""
+    """Per-row symmetric INT8 absmax quantization with FP32 scales (avoids FP16 subnormal underflow)."""
     if t.ndim >= 2:
         scale = t.abs().amax(dim=-1, keepdim=True) / 127.0
         q = torch.where(scale > 0, torch.clamp(torch.round(t / scale.clamp(min=1e-30)), -127, 127), torch.zeros_like(t)).to(torch.int8)
-        return q, scale.to(torch.float16)
+        return q, scale.to(torch.float32)
     scale = float(t.abs().max().item()) / 127.0
     if scale == 0.0:
         return torch.zeros(t.shape, dtype=torch.int8, device=t.device), 0.0
@@ -25,16 +25,20 @@ def _quantize_int8(t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | float]
 
 
 def _quantize_v_int8(v: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | float]:
-    """Per-row unsigned INT8 quantization of sqrt(v) to preserve dynamic range and guarantee v >= 0."""
+    """Per-row unsigned INT8 quantization of sqrt(v) with FP32 scales and q>=1 floor for nonzero entries."""
     s = v.clamp(min=0.0).sqrt()
     if s.ndim >= 2:
         scale = s.amax(dim=-1, keepdim=True) / 127.0
         q = torch.where(scale > 0, torch.clamp(torch.round(s / scale.clamp(min=1e-30)), 0, 127), torch.zeros_like(s)).to(torch.int8)
-        return q, (-scale).to(torch.float16)  # negative scale tags sqrt-v encoding
+        # Never round a nonzero second moment to 0 (prevents m / eps Adam step explosions).
+        q = torch.where((s > 0) & (q == 0), torch.ones_like(q), q)
+        return q, (-scale).to(torch.float32)  # negative scale tags sqrt-v encoding
     scale = float(s.max().item()) / 127.0
     if scale == 0.0:
         return torch.zeros(v.shape, dtype=torch.int8, device=v.device), 0.0
-    return torch.clamp(torch.round(s / scale), 0, 127).to(torch.int8), -scale
+    q = torch.clamp(torch.round(s / scale), 0, 127).to(torch.int8)
+    q = torch.where((s > 0) & (q == 0), torch.ones_like(q), q)
+    return q, -scale
 
 
 def _dequantize_int8(q: torch.Tensor, scale: torch.Tensor | float, dtype: torch.dtype) -> torch.Tensor:
