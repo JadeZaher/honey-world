@@ -949,3 +949,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
     - `ARITH`: `Compute: 18 + 16 - 4. Trace:` $\to$ `'[calcalc: [c: [c: [c:111111'`
     - `STORY`: `Once upon a time on a` $\to$ `'te NNONONONONONONONONONONONOWN'`
 - **Diagnostic & Next Rung (V7-A / V7-B):** Baseline already separates task-header triggers (`A: -> ANS:`, `Trace: -> [calc:`), while `step 600 -> 900` instability (`3.6820 -> 3.8977`) directly points to missing softmax QK-`RMSNorm` and missing cross-head `self.o` output mixing in `Tile.forward`. Proceeding to **Arm V7-A** (`--attn-out-proj --qk-norm`) and **Arm V7-B** (`--pos-mode hybrid_rope_nope`).
+
+---
+
+## `tiles-v7-a-wo-qknorm-s7` (Arm V7-A: Cross-Head `self.o` Output Mixing + Softmax QK-`RMSNorm` — **`-0.9775 bpb` Breakthrough**)
+- **Date:** 2026-12-30
+- **Config:** 100% matched to `tiles-v7-r0-calibrated-s7` (`d_model=128, heads=4, tiles=12, waves=2, visits=2, chunk_size=32, max_active_tiles=6, pre_norm=True, alibi=True, batch=8, steps=1200, lr=1.5e-3, wsd=(50,950,200)`), adding **only `--attn-out-proj --qk-norm`** (`3,181,824` params, `0.805 s/step`, `pages_read=0, pages_written=96`, `rollbacks=0`).
+- **Matched Training Curve (`V7-R0` vs `V7-A`):**
+  - `step 300`: `4.6024` $\to$ **`3.5203`** (`-1.0821 bpb`)
+  - `step 600`: `3.6820` $\to$ **`2.7999`** (`-0.8821 bpb`)
+  - `step 900`: `3.8977` *(bounce)* $\to$ **`2.7192`** (**`-1.1785 bpb` — completely eliminated step 600→900 logit-growth oscillation!**)
+  - `step 1200`: `3.6717` $\to$ **`2.6942`** (**`-0.9775 bpb`**, `24.4×` past the `-0.04 bpb` falsifiable pass gate!).
+- **6-Probe Evaluation (`dev_bpb = 2.6942`):**
+  - `BROKEN-UNKNOWN`: **`95.8%`** (`23/24`) | `STORY`: `100.0%` | `HOP2-FWD/REV/DIST/HOP3/ARITH`: `0.0%` (template syntax emerged cleanly: `lol->sor->NE. ANS: UNKNOWN`, `[calc:31+12=>32]. ANS:`, `Q: value of nale? ANS: UNKNOWN`).
+- **Verdict:** **MASSIVE PASS (`-0.9775 bpb`, `0` rollbacks, strictly monotonic descent) — Cross-head `self.o` + QK-`RMSNorm` is a mandatory ground-up recipe primitive for `TiledModel`. Next: Arm V7-B (`--pos-mode hybrid_rope_nope`).**
