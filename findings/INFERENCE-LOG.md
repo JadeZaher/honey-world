@@ -971,3 +971,17 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Config:** 100% matched to `tiles-v7-a-wo-qknorm-s7` (`3,181,824` params, `1,200` steps), replacing `--alibi` with `--pos-mode hybrid_rope_nope` (`2` RoPE heads + `2` `0`-slope NoPE heads).
 - **Curve & Probes:** `step 300: 4.0419` $\to$ `step 600: 3.3688` $\to$ `step 900: 3.4737` $\to$ **`step 1200: 3.3365 bpb`** (`+0.6423 bpb` worse than `V7-A`'s `4H-ALiBi` at `2.6942 bpb`; all exact-match probes `0.0%`).
 - **Verdict & Mechanistic Explanation:** **FALSIFIER TRIGGERED (keep `4H-ALiBi` + `self.o` + QK-`RMSNorm`)** — In a raw-byte model (`256`-byte window, 4 heads), removing positional bias from `50%` of heads (`NoPE`) degrades multi-byte token assembly into bag-of-bytes averaging, whereas `4H-ALiBi` already provides a geometric spectrum from local byte-assembly (`slope = 2^{-2} = 0.25`) down to gentle whole-window content lookup (`slope = 2^{-8} = 1/256`, only `-1.0` across 256 bytes). Proceeding to **Arm V7-C** (`waves=4, visits=1` and `waves=6, visits=1` vs `V7-A`'s `waves=2, visits=2`).
+
+---
+
+## `tiles-v7-c1-w4v1-s7` (`4×1`) & `tiles-v7-c2-w6v1-s7` (`6×1`) (Arm V7-C: Serial Wave Depth Law — **`2.5653 bpb` New V7 Best at `4` Waves**)
+- **Date:** 2026-12-30
+- **Config:** 100% parameter-matched (`12` tiles, `3,181,824` params, `1,200` steps, `4H-ALiBi` + `self.o` + QK-`RMSNorm`) testing `waves × visits`:
+  1. `V7-A` (`2 × 2`, `6` tiles/wave, `4` visits/byte): `2.6942 bpb` (`900→1200` slope: `-0.0250 bpb`)
+  2. **`V7-C1` (`4 × 1`, `3` tiles/wave, `4` visits/byte — 100% FLOP-matched!):** `step 300: 4.1766` $\to$ `600: 3.2396` $\to$ `900: 2.8155` $\to$ **`1200: 2.5653 bpb`** (**`-0.1289 bpb` below `V7-A`, `-1.1064 bpb` below `V7-R0`, `10×` steeper `900→1200` slope `-0.2502 bpb`, `0` rollbacks, `0.928 s/step`**)
+  3. `V7-C2` (`6 × 1`, `2` tiles/wave, `6` visits/byte): `step 300: 5.2011` $\to$ `600: 4.9673` $\to$ `900: 4.4961` $\to$ `1200: 4.0853 bpb` (U-curve falsifier: `2`-tile banks with `residual_scale=1/6` over-attenuate early routing diversity).
+- **V7-C1 (`4×1`) Verbatim Probe Progress (`dev_bpb = 2.5653`):**
+  - `BROKEN-UNKNOWN`: `66.7%` (`16/24`, broke V7-A's 95.8% default-`UNKNOWN` prior!) | `STORY`: `100.0%`
+  - `ARITH`: `Compute: 18 + 16 - 4. Trace:` $\to$ `'[calc:11+11=>44] [calc:41+11=>45]. ANS: 41'` *(complete 2-step bracketed tool trace emerged from scratch!)*
+  - `HOP2-FWD`: `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` $\to$ `'pale->cole. ANS: sale->sean->sele...'` *(full `X->Y->Z` structure formed; needs span-weighted & contrastive graph gradients to lock exact prompt-symbol copying).*
+- **Verdict:** **PASS (`4` waves × `1` visit wins by `-0.1289 bpb` at zero extra params/FLOPs). Locking `4×1` (`V7-C1`) as backbone for Arm V7-D (Grouped 4-View Contrastive Graph Batching + Target-Span Loss Weighting).**
