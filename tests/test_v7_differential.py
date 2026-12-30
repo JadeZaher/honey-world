@@ -1,10 +1,11 @@
-"""Tests for Track B Differential Arms V7-F1 (--diff-attn) and V7-F2 (--wave-velocity)."""
+"""Tests for Track B Differential Arms V7-F1 (--diff-attn), V7-F2 (--wave-velocity), V7-F3 (--wave-boost), and V7-F4 (--diff-route-vel)."""
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from honey_world.tiles import step as S
 from honey_world.tiles.checkpoint import build, load
@@ -189,3 +190,172 @@ def test_wave_velocity_exact_vjp_and_generate_fast(tmp_path: Path, monkeypatch: 
 
     gen_fast = generate_fast(model, prompt, max_new=5, width=32, temperature=0.0, reset_memory=False, live_memory=False)
     assert gen_fast == seq_toks[len(prompt):]
+
+
+def test_wave_boost_exact_vjp_and_loss_descent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = TilesConfig(
+        d_model=16,
+        n_tiles=6,
+        visits=2,
+        ffn_mult=2,
+        n_heads=2,
+        waves=3,
+        pre_norm=True,
+        residual_scale=1.0 / 3.0,
+        diff_route=True,
+    )
+    model = build(cfg, tmp_path / "boost_pages", capacity=6, seed=19)
+    model.router_balance = 0.0
+    model.wave_boost = 0.2
+    tiles = [model.cache.get(i) for i in range(cfg.n_tiles)]
+    tokens = torch.randint(0, 48, (2, 12), generator=torch.Generator().manual_seed(23))
+
+    # 1. Exact unrolled PyTorch autograd reference for top_loss + inter_loss_w + ortho_loss_w
+    seq, pos = batch_grid(tokens)
+    scale = cfg.residual_scale
+    d = cfg.d_model
+    norm_w = model.core.norm.weight.detach()
+    emb_w = model.core.emb.weight.detach()
+    u = model.core.emb(tokens)
+    deltas_ref: list[torch.Tensor] = []
+    inter_total = torch.zeros((), device=tokens.device)
+    ortho_total = torch.zeros((), device=tokens.device)
+    for w in range(cfg.waves):
+        rw, gw = model.core.route_gates(u, wave=w)
+        flat_u = u.reshape(-1, d)
+        delta = torch.zeros_like(flat_u)
+        for tid in torch.unique(rw).tolist():
+            index, g_tile = visit_gates(rw, gw, tid)
+            out = tiles[tid](flat_u[index], flat_u, seq[index], pos[index], seq, tokens.size(1))
+            delta = delta.index_add(0, index, out * g_tile if g_tile is not None else out)
+        deltas_ref.append(delta)
+        if w >= 1:
+            cos = F.cosine_similarity(delta, deltas_ref[w - 1].detach(), dim=-1)
+            ortho_total = ortho_total + (0.05 * model.wave_boost) * F.relu(cos).pow(2).mean()
+        u = u + scale * delta.view_as(u)
+        if w < cfg.waves - 1:
+            h_norm = F.rms_norm(u, (d,)) * norm_w
+            inter_logits = (h_norm @ emb_w.T) * (d ** -0.5)
+            inter_loss = F.cross_entropy(
+                inter_logits[:, :-1].reshape(-1, inter_logits.size(-1)),
+                tokens[:, 1:].reshape(-1),
+            )
+            inter_total = inter_total + (model.wave_boost / (cfg.waves - 1)) * inter_loss
+    ref_loss = model.core.loss(model.core.logits(u), tokens) + inter_total + ortho_total
+
+    ref_core_params = [model.core.emb.weight, model.core.router.weight, model.core.norm.weight]
+    ref_tile_params = [p for t in tiles for p in tile_parameters(t)]
+    ref_grads = torch.autograd.grad(ref_loss, (*ref_core_params, *ref_tile_params), allow_unused=True)
+    ref_core_grads = [g.detach().clone() if g is not None else torch.zeros_like(p) for g, p in zip(ref_grads[:3], ref_core_params)]
+    ref_tile_grads = {}
+    offset = 3
+    for tid, t in enumerate(tiles):
+        tp = tile_parameters(t)
+        ref_tile_grads[tid] = [
+            g.detach().clone() if g is not None else torch.zeros_like(p)
+            for g, p in zip(ref_grads[offset : offset + len(tp)], tp)
+        ]
+        offset += len(tp)
+
+    # 2. Capture exact Phase-B reverse-wave gradients from TiledModel.step()
+    captured_core: list[torch.Tensor] = []
+    captured_tiles: dict[int, list[torch.Tensor]] = {}
+    tile_adam_to_id = {id(model.cache.adam[tid]): tid for tid in range(cfg.n_tiles)}
+
+    def _capture_adam(params, grads, state, *_args, **_kwargs) -> None:
+        if state is model.core_adam:
+            captured_core.extend(g.detach().clone() for g in grads)
+        else:
+            tid = tile_adam_to_id[id(state)]
+            captured_tiles[tid] = [g.detach().clone() for g in grads]
+
+    monkeypatch.setattr(S, "adam_step", _capture_adam)
+    model.step(tokens)
+    monkeypatch.undo()
+
+    for name, got, ref in zip(("emb", "router", "norm"), captured_core, ref_core_grads):
+        max_err = float((got - ref).abs().max().item())
+        assert max_err < 1e-5, f"wave_boost Core {name} grad mismatch: max_err={max_err}"
+
+    assert len(captured_tiles) > 0
+    for tid, got_list in captured_tiles.items():
+        for p_idx, (got, ref) in enumerate(zip(got_list, ref_tile_grads[tid])):
+            max_err = float((got - ref).abs().max().item())
+            assert max_err < 1e-5, f"wave_boost Tile {tid} param {p_idx} grad mismatch: max_err={max_err}"
+
+    # 3. Verify loss decreases cleanly over multiple steps
+    model.lr = 5e-3
+    losses = [model.step(tokens)["loss"] for _ in range(8)]
+    assert losses[-1] < losses[0], f"Expected loss descent with wave_boost=0.2, got {losses[0]:.4f} -> {losses[-1]:.4f}"
+
+
+def test_diff_route_vel_generate_fast_updates_and_persistence(tmp_path: Path) -> None:
+    cfg = TilesConfig(
+        d_model=16,
+        n_tiles=6,
+        visits=2,
+        ffn_mult=2,
+        n_heads=2,
+        waves=3,
+        pre_norm=True,
+        residual_scale=1.0 / 3.0,
+        diff_route=True,
+        aux_free_balance=True,
+        bias_lr=1e-2,
+        diff_route_vel=True,
+    )
+    pages = tmp_path / "drv_pages"
+    model = build(cfg, pages, capacity=6, seed=29, packed_slab=True, quantized_adam=True)
+    actual_params = sum(p.numel() for p in model.core.parameters()) + sum(
+        p.numel() for i in range(cfg.n_tiles) for p in tile_parameters(model.cache.get(i))
+    )
+    assert parameters(cfg) == actual_params
+
+    # 1. Verify generate_fast == predict logit equivalence within 1e-5
+    prompt = [4, 15, 22, 9, 31, 2]
+    u_waves, step_logits = _prefill_waves(model, torch.tensor([prompt], dtype=torch.long))
+    full_logits = predict(model, torch.tensor([prompt], dtype=torch.long))[:, -1, :]
+    assert float((step_logits - full_logits).abs().max().item()) < 1e-5
+
+    seq_toks = list(prompt)
+    for _ in range(5):
+        nxt = int(step_logits[0].argmax().item())
+        seq_toks.append(nxt)
+        step_logits, _ = _step_one_wave_cache(model, u_waves, torch.tensor([[nxt]], dtype=torch.long))
+        full_logits = predict(model, torch.tensor([seq_toks], dtype=torch.long))[:, -1, :]
+        max_err = float((step_logits - full_logits).abs().max().item())
+        assert max_err < 1e-5, f"diff_route_vel wave-cache logit mismatch: max_err={max_err}"
+
+    gen_fast = generate_fast(model, prompt, max_new=5, width=32, temperature=0.0, reset_memory=False, live_memory=False)
+    assert gen_fast == seq_toks[len(prompt):]
+
+    # 2. Verify router parameters + router_bias update cleanly
+    router_before = model.core.router.weight.detach().clone()
+    bias_before = model.core.router_bias.detach().clone()
+    tokens = torch.randint(0, 48, (2, 16), generator=torch.Generator().manual_seed(31))
+    metrics = model.step(tokens)
+    assert metrics["loss"] > 0.0
+    assert not torch.allclose(model.core.router.weight.detach(), router_before), "router weight must update"
+    assert not torch.allclose(model.core.router_bias.detach(), bias_before), "router_bias must update"
+
+    # 3. Verify save / load round-trip + --resume via train()
+    model.save(pages)
+    logits_before = predict(model, tokens)
+    reloaded = load(pages, capacity=6, packed_slab=True)
+    assert reloaded.cfg.diff_route_vel is True
+    assert torch.allclose(predict(reloaded, tokens), logits_before, atol=1e-5)
+
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("The quick brown fox jumps over the lazy dog.\n" * 600, encoding="utf-8")
+    res_pages = tmp_path / "drv_resume_pages"
+    train(
+        cfg, str(corpus_path), steps=2, batch=2, resident=3, lr=1e-3, seed=7,
+        device=torch.device("cpu"), root=res_pages, eval_every=2, sample_bytes=0,
+        packed_slab=True, quantized_adam=True, save_every=2, wave_boost=0.2,
+    )
+    rep = train(
+        cfg, str(corpus_path), steps=4, batch=2, resident=3, lr=1e-3, seed=7,
+        device=torch.device("cpu"), root=res_pages, eval_every=2, sample_bytes=0,
+        packed_slab=True, quantized_adam=True, save_every=2, resume=True, wave_boost=0.2,
+    )
+    assert rep["curve"][-1]["step"] == 4

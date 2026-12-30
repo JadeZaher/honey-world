@@ -41,6 +41,7 @@ class TilesConfig:
     pos_mode: str = ""
     diff_attn: bool = False
     wave_velocity: bool = False
+    diff_route_vel: bool = False
 
 
 def _apply_rope(x: torch.Tensor, positions: torch.Tensor, n_rope_heads: int) -> torch.Tensor:
@@ -343,11 +344,13 @@ class Core(nn.Module):
             parts.append(s_log[..., w * s_bank : (w + 1) * s_bank])
         return torch.cat(parts, dim=-1)
 
-    def route_logits(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0) -> torch.Tensor:
+    def route_logits(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
+                     velocity: torch.Tensor | None = None) -> torch.Tensor:
         """Causal router logits [B, T, bank] within disjoint `wave` bank (chunk-pooled from chunk c-1 when chunk_size > 0)."""
         bank = self.cfg.n_tiles // self.cfg.waves
         start, end = wave * bank, (wave + 1) * bank
-        r_in = F.rms_norm(ctx, (ctx.size(-1),)) if self.cfg.pre_norm else ctx
+        ctx_r = (ctx + 0.5 * velocity) if (self.cfg.diff_route_vel and velocity is not None) else ctx
+        r_in = F.rms_norm(ctx_r, (ctx_r.size(-1),)) if self.cfg.pre_norm else ctx_r
         logits = self.raw_router_logits(r_in)[..., start:end]
         if route_bias is not None:
             logits = logits + route_bias[..., start:end]
@@ -363,12 +366,13 @@ class Core(nn.Module):
         return logits
 
     def route_gates(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
-                    cap_active: bool = True, fixed_routes: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor | None]:
+                    cap_active: bool = True, fixed_routes: torch.Tensor | None = None,
+                    velocity: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Select Top-K tiles (with DeepSeek-V3 dynamic bias when enabled) and return (routes, unbiased_gates)."""
         bank = self.cfg.n_tiles // self.cfg.waves
         start, end = wave * bank, (wave + 1) * bank
         k_vis = min(self.cfg.visits, bank)
-        logits = self.route_logits(ctx, route_bias=route_bias, wave=wave)
+        logits = self.route_logits(ctx, route_bias=route_bias, wave=wave, velocity=velocity)
         if fixed_routes is None:
             with torch.no_grad():
                 sel = torch.sigmoid(logits.detach()) if (self.cfg.diff_route or self.cfg.aux_free_balance) else logits.detach()
@@ -393,9 +397,9 @@ class Core(nn.Module):
         return routes, gates
 
     def routes(self, ctx: torch.Tensor, route_bias: torch.Tensor | None = None, wave: int = 0,
-               cap_active: bool = True) -> torch.Tensor:
+               cap_active: bool = True, velocity: torch.Tensor | None = None) -> torch.Tensor:
         """Top-visit tile ids per position [B, T, visits] within disjoint `wave` bank."""
-        return self.route_gates(ctx, route_bias=route_bias, wave=wave, cap_active=cap_active)[0]
+        return self.route_gates(ctx, route_bias=route_bias, wave=wave, cap_active=cap_active, velocity=velocity)[0]
 
     def logits(self, h: torch.Tensor) -> torch.Tensor:
         """Tied output head; 1/sqrt(d) keeps initial logits O(1)."""

@@ -94,10 +94,13 @@ def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes
     """Weighted sum of visited tile outputs per position [B*T, D] within `wave`, one tile resident at a time."""
     if routes is None:
         bias = model.pheromone.route_affinity(ctx.detach()) if model.pheromone is not None else None
-        routes, gates = model.core.route_gates(ctx.detach(), route_bias=bias, wave=wave, cap_active=False)
+        routes, gates = model.core.route_gates(
+            ctx.detach(), route_bias=bias, wave=wave, cap_active=False,
+            velocity=velocity.detach() if (model.cfg.diff_route_vel and velocity is not None) else None,
+        )
     seq, pos = batch_grid(tokens)
     tile_sum = torch.zeros_like(ctx).reshape(-1, ctx.size(-1))
-    vel_flat = velocity.reshape(-1, ctx.size(-1)).detach() if velocity is not None else None
+    vel_flat = velocity.reshape(-1, ctx.size(-1)).detach() if (model.cfg.wave_velocity and velocity is not None) else None
     with torch.no_grad():
         for tile in torch.unique(routes).tolist():
             index, g_tile = visit_gates(routes, gates, tile)
@@ -123,7 +126,7 @@ def predict(model: TiledModel, tokens: torch.Tensor) -> torch.Tensor:
     scale = model.cfg.residual_scale
     u_prev: torch.Tensor | None = None
     for w in range(model.cfg.waves):
-        vel_w = (u - u_prev) if (model.cfg.wave_velocity and u_prev is not None) else None
+        vel_w = (u - u_prev) if ((model.cfg.wave_velocity or model.cfg.diff_route_vel) and u_prev is not None) else None
         delta = sum_tiles(model, u, tokens, wave=w, velocity=vel_w)
         u_prev = u
         u = u + scale * delta.view_as(u)
@@ -148,10 +151,11 @@ def commit_window_fast_state(model: TiledModel, tokens: torch.Tensor, commit_fro
     sal_flat = ((emb_dist - emb_dist.mean(dim=1, keepdim=True)) / (emb_dist.std(dim=1, keepdim=True, unbiased=False) + 1e-6)).reshape(-1)
     u_prev: torch.Tensor | None = None
     for w in range(model.cfg.waves):
+        vel_w = (u - u_prev) if ((model.cfg.wave_velocity or model.cfg.diff_route_vel) and u_prev is not None) else None
         bias = model.pheromone.route_affinity(u) if model.pheromone is not None else None
-        rw, gw = model.core.route_gates(u, route_bias=bias, wave=w, cap_active=False)
+        rw, gw = model.core.route_gates(u, route_bias=bias, wave=w, cap_active=False, velocity=vel_w if model.cfg.diff_route_vel else None)
         tile_sum = torch.zeros_like(u).reshape(-1, u.size(-1))
-        vel_flat = (u - u_prev).reshape(-1, u.size(-1)) if (model.cfg.wave_velocity and u_prev is not None) else None
+        vel_flat = vel_w.reshape(-1, u.size(-1)) if (model.cfg.wave_velocity and vel_w is not None) else None
         for tile in torch.unique(rw).tolist():
             index, g_tile = visit_gates(rw, gw, tile)
             x, flat, s, p, all_seq, width = model._tile_inputs(u, index, seq, pos)
@@ -192,7 +196,7 @@ def _prefill_waves(model: TiledModel, tokens: torch.Tensor) -> tuple[list[torch.
     u_prev: torch.Tensor | None = None
     for w in range(model.cfg.waves):
         u_waves.append(u)
-        vel_w = (u - u_prev) if (model.cfg.wave_velocity and u_prev is not None) else None
+        vel_w = (u - u_prev) if ((model.cfg.wave_velocity or model.cfg.diff_route_vel) and u_prev is not None) else None
         delta = sum_tiles(model, u, tokens, wave=w, velocity=vel_w)
         u_prev = u
         u = u + scale * delta.view_as(u)
@@ -221,7 +225,8 @@ def _step_one_wave_cache(
             rw_last, gw_last = sticky_routes[w]
         else:
             bias = model.pheromone.route_affinity(u_full) if model.pheromone is not None else None
-            rw_all, gw_all = model.core.route_gates(u_full, route_bias=bias, wave=w, cap_active=False)
+            vel_full = (u_full - u_waves[w - 1]) if (model.cfg.diff_route_vel and w >= 1) else None
+            rw_all, gw_all = model.core.route_gates(u_full, route_bias=bias, wave=w, cap_active=False, velocity=vel_full)
             rw_last = rw_all[0, -1]
             gw_last = gw_all[0, -1] if gw_all is not None else None
         used_routes.append((rw_last, gw_last))

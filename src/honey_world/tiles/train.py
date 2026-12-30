@@ -105,7 +105,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None,
           mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0,
           stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100,
-          target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None) -> dict:
+          target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None,
+          wave_boost: float = 0.0) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -131,6 +132,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                         quantized_adam=quantized_adam, core_lr_scale=c_cfg.core_lr_scale)
     model.grad_clip = grad_clip
     model.target_loss_weight = target_loss_weight
+    model.wave_boost = wave_boost
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -237,6 +239,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                     model = S.load(root, capacity=resident, l2_tiles=l2_tiles, packed_slab=packed_slab)
                     model.grad_clip = grad_clip
                     model.target_loss_weight = target_loss_weight
+                    model.wave_boost = wave_boost
                     model.quantized_adam = quantized_adam
                     model.core_lr_scale = c_cfg.core_lr_scale
                     model.core.to(device)
@@ -327,6 +330,8 @@ def main() -> None:
     p.add_argument("--pos-mode", choices=["", "none", "alibi", "rope", "hybrid_rope_nope"], default="", help="Positional encoding mode (Arm V7-B).")
     p.add_argument("--diff-attn", action="store_true", help="Enable Differential Attention per-head subtraction (Arm V7-F1).")
     p.add_argument("--wave-velocity", action="store_true", help="Enable wave-velocity query conditioning (Arm V7-F2).")
+    p.add_argument("--wave-boost", type=float, default=0.0, help="Wave-local residual-boosting & orthogonality activation signal weight (Arm V7-F3).")
+    p.add_argument("--diff-route-vel", action="store_true", help="Enable velocity-delta & surprise-gain differential routing (Arm V7-F4).")
     p.add_argument("--waves", type=int, default=1, help="Number of sequential disjoint tile-streaming waves (Arm P1).")
     p.add_argument("--pre-norm", action="store_true", help="Apply parameter-free pre-attention/router RMSNorm.")
     p.add_argument("--residual-scale", type=float, default=None, help="Per-wave residual multiplier (defaults to 1/waves).")
@@ -387,7 +392,7 @@ def main() -> None:
         product_key_routing=args.product_key_routing, pk_dim=args.pk_dim,
         sliding_window=args.sliding_window, hybrid_linear_ratio=args.hybrid_linear_ratio,
         attn_out_proj=args.attn_out_proj, qk_norm=args.qk_norm, pos_mode=args.pos_mode,
-        diff_attn=args.diff_attn, wave_velocity=args.wave_velocity,
+        diff_attn=args.diff_attn, wave_velocity=args.wave_velocity, diff_route_vel=args.diff_route_vel,
     )
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     d_cfg = (DeltaPheromoneConfig(
@@ -409,7 +414,8 @@ def main() -> None:
                    quantized_adam=args.quantized_adam, continual_cfg=c_cfg,
                    mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base, grad_clip=args.grad_clip,
                    stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every,
-                   target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads)
+                   target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads,
+                   wave_boost=args.wave_boost)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
