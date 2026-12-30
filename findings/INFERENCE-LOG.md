@@ -1006,3 +1006,14 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - Result: **`dev_bpb = 3.1591`** (`+0.5938 bpb` worse than `V7-C1`).
   - Diagnosis (Clean Mechanistic Falsifier): Applying `rms_norm(velocity)` with `vel_gain = 0.5` at step `0` normalizes tiny unlearned Wave-0 deltas up to unit RMS norm (`0.46×` noise injection into Wave 1–3 queries!). Any velocity signal must either start zero-gated or remain unnormalized (`u_w + 0.5 * (u_w - u_{w-1})`) so early-step magnitude stays naturally small.
 - **Verdict:** **`V7-C1` (`2.5653 bpb`) remains champion; proceeding to Track B Arms `V7-F3` (`WaveBoost` — 0-perturbation intermediate wave residual boosting) and `V7-F4` (`DiffRoute-V` — unnormalized velocity + surprise-weighted differential routing).**
+
+---
+
+## `tiles-v7-f3-waveboost-w4v1-s7` & `tiles-v7-f4-diffroutevel-w4v1-s7` (Track B Arms V7-F3 `WaveBoost` & V7-F4 `DiffRoute-V`)
+- **Date:** 2026-12-30
+- **Arm V7-F3 (`--wave-boost 0.15`, `1,200` steps on `4×1` `V7-C1` backbone, `0` extra params):**
+  - Result: **`dev_bpb = 2.6803`** (2nd-best V7 arm overall, beating `2×2` `V7-A` `2.6942 bpb`), **`ARITH = 4.2%` (`1/24` exact match)**, **`BROKEN-UNKNOWN = 50.0%` (`12/24`)**, `STORY = 100.0%` (`'met o turn a orche t an tha te and ted ted a a'`, `[calc:2+116=>46] [calc:45-11=>46]. ANS: 46`).
+  - Diagnosis: Supervising intermediate waves on final byte logits (`0.15` weight) strengthens explicit arithmetic state carry (`ARITH 4.2%`) while costing `+0.1150 bpb` vs unconstrained intermediate latent representations (`V7-C1` `2.5653 bpb`).
+- **Arm V7-F4 (`--diff-route-vel`, `1,200` steps on `4×1` `V7-C1` backbone):**
+  - Result: `dev_bpb = 3.3979` (falsified: feeding `ctx + 0.5 * velocity` into a single shared `Core.router` shifts wave `1..3` query geometry against wave `0`).
+- **Verdict:** **`V7-C1` (`2.5653 bpb`) remains the cleanest forward architecture; proceeding to Track B Optimizer Differential Arms `V7-F5` (`C-DiffAdam`: 0-byte cautious sign-aligned Nesterov-difference INT8 Adam) and `V7-F6` (`StaleDiff-Adam`: paging sleep-interval momentum decay) which preserve `V7-C1`'s unperturbed forward pass.**
