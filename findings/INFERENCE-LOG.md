@@ -985,3 +985,11 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   - `ARITH`: `Compute: 18 + 16 - 4. Trace:` $\to$ `'[calc:11+11=>44] [calc:41+11=>45]. ANS: 41'` *(complete 2-step bracketed tool trace emerged from scratch!)*
   - `HOP2-FWD`: `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` $\to$ `'pale->cole. ANS: sale->sean->sele...'` *(full `X->Y->Z` structure formed; needs span-weighted & contrastive graph gradients to lock exact prompt-symbol copying).*
 - **Verdict:** **PASS (`4` waves × `1` visit wins by `-0.1289 bpb` at zero extra params/FLOPs). Locking `4×1` (`V7-C1`) as backbone for Arm V7-D (Grouped 4-View Contrastive Graph Batching + Target-Span Loss Weighting).**
+
+---
+
+## `tiles-v7-d-contrastive-w4v1-s7` (Arm V7-D: Cold-Start Contrastive Quads + `3×` Span Weighting — Curriculum Falsifier)
+- **Date:** 2026-12-30
+- **Config:** Same `4×1` `V7-C1` architecture (`12` tiles, `3,181,824` params, `1,200` steps) with `--contrastive-quads` (`4` matched graph views + `4` general windows per `batch=8`) and `--target-loss-weight 3.0` cold-started from step `0`.
+- **Result:** `step 300: 5.0545` $\to$ **`step 1200: 3.6173 bpb`** (`+1.0520 bpb` worse than uniform `1×` CE `V7-C1` at `2.5653 bpb`; `STORY` sample polluted with `'cccc cacac cac ca ANS: cla...'`).
+- **Verdict & Ground-Up Recipe Lesson:** **FALSIFIER TRIGGERED (keep uniform `1×` CE on `V7-C1` `2.5653 bpb` for foundational pretraining)** — Concentrating `75%+` of gradient weight onto synthetic `A: ... ANS:` spans from random byte initialization starves Wave 1–2 general byte/word morphology and injects `ANS:` prior noise into prose. Proceeding to **Track B Differential Arms (`V7-F1` `DiffAttn` & `V7-F2` `WaveVel`)** directly on the clean `2.5653 bpb` `4×1` `V7-C1` recipe.
