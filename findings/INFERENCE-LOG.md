@@ -1057,3 +1057,12 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Unbroken V7 Monotonic Ground-Up Ladder (`gi-circuits-v1`, 2-Core CPU):**
   `V7-R0 (3.6717)` $\to$ `V7-A w_o+QK-norm (2.6942)` $\to$ `V7-C1 4×1 waves (2.5653)` $\to$ `V7-E1 k24+wave_boost (2.2816)` $\to$ **`V7-E2 k48 paged (2.2370)`**.
 - **Next Rung Active (`V7-E3` Multi-Epoch `k48` Continuation `1201..2400`):** Continuing `tiles-v7-e2-grow-k48-w4v1-s7` (`lr=4e-4`, cyclical WSD `(40, 960, 200)`) to push `dev_bpb` below `< 2.0 bpb` toward the multi-epoch induction-head phase transition for unseen prompt-symbol copying.
+
+---
+
+## `tiles-v7-e2-grow-k48-w4v1-s7` Continued (`steps 1201..2400`: **`2.1580 bpb` New All-Time V7 Best**)
+- **Date:** 2026-12-30
+- **Config:** Step-exact `--resume` continuation of `48`-tile `12.63M`-param `tiles-v7-e2-grow-k48-w4v1-s7` (`steps 1201..2400`, `lr=4e-4`, cyclical WSD `(40, 960, 200)`, `resident=12` = `15.0 MiB` L1 RAM, `l2_tiles=24`, `--wave-boost 0.05`).
+- **Curve (`1200 → 2400`):** `1200: 2.2370` $\to$ `1500: 2.1965` $\to$ `1800: 2.1982` $\to$ `2100: 2.1902` $\to$ **`2400: 2.1580 bpb`** (**`-0.0790 bpb` further, `-1.5137 bpb` total drop below `V7-R0` `3.6717`**, `0` rollbacks, `pages_read=545 / pages_written=361` — `4.5×` fewer slab reads once L2 warmed!).
+- **Probes:** **`ARITH = 4.2%` (`1/24` exact match)**, `BROKEN-UNKNOWN = 12.5%`, `STORY = 100.0%` (`HOP3-ZEROSHOT`: `cage->sean->spean. ANS: seach` — 3-hop chain template formed!).
+- **Next Rung Active (`V7-E4` `48 → 96` Mitosis — `25.16M` Params Inside `15 MiB` L1 RAM):** Splitting `48 → 96` tiles (`tiles-v7-e4-grow-k96-w4v1-s7`, `resident=12, l2_tiles=32`, `lr=3e-4`, `1,200` steps).
