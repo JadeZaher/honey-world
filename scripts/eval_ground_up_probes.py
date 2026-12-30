@@ -82,10 +82,14 @@ def evaluate(run_dir: Path, probes_path: Path, corpus_path: Path, device: torch.
             correct += int(ok)
             self_loops += int(is_loop)
             if idx < 2:
-                cat_samples.append({
+                entry = {
                     "prompt": item["prompt"], "expected": exp, "pred": pred,
                     "ok": ok, "self_loop": is_loop, "generated": gen.strip(),
-                })
+                }
+                if temperature == 0.0 and idx == 0:
+                    nuc_gen = _generate(model, item["prompt"], max_new, device, temperature=0.8, top_p=0.9)
+                    entry["nucleus_generated"] = nuc_gen.strip()
+                cat_samples.append(entry)
         summary[cat] = {
             "exact_match_pct": round(100.0 * correct / max(total, 1), 1),
             "self_loop_pct": round(100.0 * self_loops / max(total, 1), 1),
@@ -133,7 +137,12 @@ def main() -> None:
     print("\n#### Verbatim Samples")
     for cat, items in res["samples"].items():
         s = items[0]
-        print(f"- **{cat}** (`exp={s['expected']!r}`, `pred={s['pred']!r}`): `{s['prompt']}` -> `{s['generated']}`")
+        if res["temperature"] == 0.0 and "nucleus_generated" in s:
+            print(f"- **{cat}** (`exp={s['expected']!r}`, `pred={s['pred']!r}`): `{s['prompt']}`")
+            print(f"  - greedy (T=0.0): `{s['generated']}`")
+            print(f"  - nucleus (T=0.8, p=0.9): `{s['nucleus_generated']}`")
+        else:
+            print(f"- **{cat}** (`exp={s['expected']!r}`, `pred={s['pred']!r}`): `{s['prompt']}` -> `{s['generated']}`")
 
 
 if __name__ == "__main__":

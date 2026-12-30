@@ -1095,3 +1095,516 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Curve:** `step 300: 4.5811` $\to$ `600: 3.6257` $\to$ `900: 3.1778` $\to$ **`1200: 2.9793 bpb`** (`[calc:11=>41] [calc:41+11=>4]. ANS: 41`).
 - **Compute-Efficiency Verdict:** On CPU, progressive `d_model=128` neurogenesis (`k12→k24→k48→k96`: **`2.0930 bpb`** at `1.1–1.2 s/step`) beats cold-started `d_model=256` (`2.9793 bpb` at `4.04 s/step`) by **`-0.8863 bpb` at `3.4×` faster wall-clock**.
 - **Next Rung Active (`Arm V7-G1`: Pure Ground-Up Unseen-Symbol Hop-2 Phase Transition):** Because `gi-circuits-v1` spends `45%` of bytes on unrepeated raw Python files (leaving only `~3%` of bytes on `A: ... ANS:` spans), launching **`tiles-v7-g1-pure-hop2-w4v1-s7`** (`1,500` steps of our winning `4×1` `d=128` recipe on `100%` prefix-free 4-view graph deduction `gi-hop2-pure-v1`, evaluated strictly on unseen held-out symbols in `probes.json`) to isolate the exact byte-level unseen-symbol 2-hop induction phase transition!
+
+---
+
+## V7 Complete Verbatim Inference Ledger (All 18 Runs, Greedy T=0.0)
+
+Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 completed V7 runs). Each run records `dev_bpb`, per-category exact-match `%`, and exact verbatim `prompt` -> `generated` outputs for all 7 probe categories (`idx 0` and `idx 1` where stored in `probes_eval.json`). Note: historical V7 runs were evaluated at greedy `T=0.0` only; starting after this backfill, `scripts/eval_ground_up_probes.py` also records a paired nucleus sample (`T=0.8, p=0.9`) for `idx 0` of every category.
+
+| Run | `dev_bpb` | HOP2-FWD | HOP2-REV | HOP2-DIST | BROKEN-UNK | HOP3-ZS | ARITH | STORY |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `tiles-v7-r0-base-s7` | 5.0916 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| `tiles-v7-r0-calibrated-s7` | 3.6717 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-a-wo-qknorm-s7` | 2.6942 | 0.0% | 0.0% | 0.0% | 95.8% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-b-hybrid-ropenope-s7` | 3.3365 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| `tiles-v7-c1-w4v1-s7` | 2.5653 | 0.0% | 0.0% | 0.0% | 66.7% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-c2-w6v1-s7` | 4.0853 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-d-contrastive-w4v1-s7` | 3.6173 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-f1-diffattn-w4v1-s7` | 2.8503 | 0.0% | 0.0% | 0.0% | 4.2% | 0.0% | 4.2% | 100.0% |
+| `tiles-v7-f2-wavevel-w4v1-s7` | 3.1591 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-f3-waveboost-w4v1-s7` | 2.6803 | 0.0% | 0.0% | 0.0% | 50.0% | 0.0% | 4.2% | 100.0% |
+| `tiles-v7-f4-diffroutevel-w4v1-s7` | 3.3979 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-f5-cdiffadam-w4v1-s7` | 3.0143 | 0.0% | 0.0% | 0.0% | 25.0% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-f6-stalediff-w4v1-s7` | 3.0246 | 0.0% | 0.0% | 0.0% | 4.2% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-e1-grow-k24-w4v1-s7` | 2.2816 | 0.0% | 0.0% | 0.0% | 62.5% | 0.0% | 4.2% | 100.0% |
+| `tiles-v7-f7-stage2-k24-s7` | 2.5163 | 0.0% | 0.0% | 0.0% | 29.2% | 0.0% | 4.2% | 100.0% |
+| `tiles-v7-e2-grow-k48-w4v1-s7` | 2.1580 | 0.0% | 0.0% | 0.0% | 12.5% | 0.0% | 4.2% | 100.0% |
+| `tiles-v7-e4-grow-k96-w4v1-s7` | 2.0930 | 0.0% | 0.0% | 0.0% | 4.2% | 0.0% | 0.0% | 100.0% |
+| `tiles-v7-w1-d256-k16-w4v1-s7` | 2.9793 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+
+### `tiles-v7-r0-base-s7` (`dev_bpb=5.0916`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 0.0% | 0.0% | 0/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> ``
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> ``
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> ``
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> ``
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> ``
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> ``
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> ``
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> ``
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> ``
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> ``
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> ``
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> ``
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=False`, `self_loop=False`): `Once upon a time on a` -> ``
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=False`, `self_loop=False`): `Once upon a time on a` -> ``
+
+### `tiles-v7-r0-calibrated-s7` (`dev_bpb=3.6717`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: AN`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calcalc: [c: [c: [c: [c: [c: [c: [c: [c:111111`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calcalc: [c: [c: [c: [c: [c: [c: [c: [c:111111`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `te NNONONONONONONONONONONONOWN`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `te NNONONONONONONONONONONONOWN`
+
+### `tiles-v7-a-wo-qknorm-s7` (`dev_bpb=2.6942`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 95.8% | 0.0% | 23/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `lol->sor->NE. ANS: UNKNOWN`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `sore->NE. ANS: UNKNOWN`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='malup-'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `cap->NONE. ANS: malup->vale. ANS: malulus->NOnr`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `sele->seas->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `cap->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `sele->seas->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `cap->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `cace->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `cap->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `las->NE. ANS: UNKNOWN`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc: [calc:31+12=>32]. ANS: [calc: [calc:21+1`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc: [calc:31+12=>32]. ANS: [calc: [calc:21+1`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ma malut monunin vetetetetar. Q: value of male?`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ma malut monunin vetetetetar. Q: value of male?`
+
+### `tiles-v7-b-hybrid-ropenope-s7` (`dev_bpb=3.3365`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 0.0% | 0.0% | 0/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `A: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS:`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `ce->s: A: ANS: ANS: ANS: ANS: ANS: ANS: ANOWNS:`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `A: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS:`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `sora->cash->NONONONONONONONONONONONOn a tupa a`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `sore->NONONONONONONONONOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `sore->NONONONONONONONONOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `A: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS:`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `ce->s: A: ANS: ANS: ANS: ANS: ANS: ANOWNOWNS: A`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ts: ts: ts:`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='ANS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `ANS: ANS: ANS: ANS: ANS: ANS: ANS: ANS: s: s:`
+- **ARITH[0]** (`exp='30'`, `pred='UNSWN'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc: [calc:4] [calc:414]. ANS: UNSWN`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc: [calc:4] [calc:4] +14]. ANS: +12=>value`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=False`, `self_loop=False`): `Once upon a time on a` -> ``
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=False`, `self_loop=False`): `Once upon a time on a` -> ``
+
+### `tiles-v7-c1-w4v1-s7` (`dev_bpb=2.5653`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 66.7% | 0.0% | 16/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='sale-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `pale->cole. ANS: sale->sean->sele. ANS: sanss->`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `pelle->cole->NONE. ANS: UNKNOWN`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='sale-'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `pale->cole. ANS: sale->sean->sele. ANS: sanss->`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `pale->cole->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `pease->sele->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `sele->sele->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='sale-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `pale->cole. ANS: sale->sean->sele. ANS: sanss->`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `pale->cole->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `pease->sele->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='sore-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `pale->cole. ANS: sore->pore->pole. Q: value`
+- **ARITH[0]** (`exp='30'`, `pred='41'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:11+11=>44] [calc:41+11=>45]. ANS: 41`
+- **ARITH[1]** (`exp='53'`, `pred='41'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:11+11=>44] [calc:41+11=>45]. ANS: 41`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `mon le ronon a mon la nin a nin a nin a na nin`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `mon le ronon a mon la nin a nin a nin a na nin`
+
+### `tiles-v7-c2-w6v1-s7` (`dev_bpb=4.0853`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `> > > > > > > > > > > > >>`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `>               > > > > > > > > > > > > > > >`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> ``
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `>`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `> > > > > >  > > > > > >`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `> > > > > > >  > > > > > > > >`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> ``
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> ``
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `> > > > > > > > > > > >`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> ``
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[cacac:[c:1] 1] 1] 1] 11111`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[cacac:[c:1] 1] 1] 1] 11111`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `te ne ne ne ne ne >>>>>> >>> > > >> > > > > > >`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `te ne ne ne ne ne >>>>>> >>> > > >> > > > > > >`
+
+### `tiles-v7-d-contrastive-w4v1-s7` (`dev_bpb=3.6173`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `cale->lalal->NONONONONONONONONONONONONONONONONO`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `calal`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `calal`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `calal`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `cee->lalal->NONONONONONONONS: cas`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `cale`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `cale->lalal->NONONONONONONONONONONONONONONONONO`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `c->s->NS: c->c->lacac: cas: cas->cace: cas->cac`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `lale->lol->lol->NONONONONONONONOWNOWNNS: AN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `cale->lal->NONONONONONOWN`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `ce ce ceeet ce cet ce cet ce cet cet cet cet`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `ce ce ceeet ce cet ce cet ce cet cet cett cet`
+- **STORY[0]** (`exp=''`, `pred='cla'`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `cccc cacac cac ca ANS: cla cececete: cecetee: ce`
+- **STORY[1]** (`exp=''`, `pred='cla'`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `cccc cacac cac ca ANS: cla cececete: cecetee: ce`
+
+### `tiles-v7-f1-diffattn-w4v1-s7` (`dev_bpb=2.8503`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 4.2% | 0.0% | 1/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 4.2% | 0.0% | 1/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `valas->NONS: S: Copopop Tra: Faste->NONONONONON`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `vall->NONS: S:`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `vall->NONS: S: 2NONONONONONONONONONONONONONONON`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `vall->NONS: S:`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `s->NS: 111`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='sas-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `hale->sale->sele. ANS: sas->sale->se. Q: sale-:`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `vall->NONS: S: 2NONONONONONONONONONONONONONONON`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `vall->NS: S:`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='Tra'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `s->NS: 111=>NS: 14]a [calc:11-1=>3+1]. ANS: Tra`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `valas->NS: NKNONONONONONONONONONONONONONONONONO`
+- **ARITH[0]** (`exp='30'`, `pred='45'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:2+11=>46] [calc:44-1+ + 46. ANS: 45`
+- **ARITH[1]** (`exp='53'`, `pred='45'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:2+11=>46] [calc:44-1+ + 46. ANS: 45`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ca cale cale be rore rore rore rore rore rore r`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ca cale cale be rore rore rore rore rore rore r`
+
+### `tiles-v7-f2-wavevel-w4v1-s7` (`dev_bpb=3.1591`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='UNKNKNKNKNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `ANS: UNKNKNKNKNKNOWN`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='UNKNKNKNKNKNKNKNKNKNKNKNKNKNKNS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `ANS: UNKNKNKNKNKNKNKNKNKNKNKNKNKNKNS: +`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='UNKNKNKNKNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `ANS: UNKNKNKNKNKNOWN`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='UNKNKNKNKNKNKNKNKNKNKNKNKNKNKNS'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `ANS: UNKNKNKNKNKNKNKNKNKNKNKNKNKNKNS: +`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='slacace'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `lace. ANS: slacace ANS: UNKNKNKNKNKNKNKNKNKNKNK`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='slacac-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `ANS: slacac->cale: ANS: UNKNKNKNKNKNKNKNKNKNKNK`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='UNKNKNKNKNKNKNKNKNKNKNS'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `ANS: UNKNKNKNKNKNKNKNKNKNKNS`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNKNKNKNKNKNKNKNKNKNKNKNKNS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `ANS: UNKNKNKNKNKNKNKNKNKNKNKNKNKNS`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='slacace'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `ANS: slacace ANS: UNKNKNKNKNKNKNKNKNKNKNKNKNKNK`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='UNKNKNKNKNKNKNKNKNKNKNKNKNKNKNKNKNKNS'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `ANS: UNKNKNKNKNKNKNKNKNKNKNKNKNKNKNKNKNKNS: +`
+- **ARITH[0]** (`exp='30'`, `pred='4'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:4+1+1=>4=>4] [calc:1+1+1=>4=>4]. ANS: 4`
+- **ARITH[1]** (`exp='53'`, `pred='2'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:4+1+1=>4=>4] [calc:1+1+1=>4=>4]. ANS: 2`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `= = = tetetetetetetes: = = = = = = = = = = = =`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `= = = tetetetetetetes: = = = = = = = = = = = =`
+
+### `tiles-v7-f3-waveboost-w4v1-s7` (`dev_bpb=2.6803`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 50.0% | 0.0% | 12/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 4.2% | 0.0% | 1/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='sellas-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `se->pas. ANS: sellas->sellac. ANS: pelle->spell`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='pelle-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `pass.ch->pole. ANS: pelle->speach->NONE. ANS: U`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='hassshasshe-'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `pass->par. ANS: hassshasshe->por->NONONOWN`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `mach->spelach->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `soooooooooooooooor->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `pele->spelach->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='sellas-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `se->pas. ANS: sellas->sellac. ANS: pelle->speac`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='pelle-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `pass->pole. ANS: pelle->speach->NONE. ANS: UNKN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `soooooooooooooooooooor->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='pelle-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `pass.cass->salac. ANS: pelle->spellas->NONE. AN`
+- **ARITH[0]** (`exp='30'`, `pred='46'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:2+116=>46] [calc:45-11=>46]. ANS: 46`
+- **ARITH[1]** (`exp='53'`, `pred='46'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:2+116=>46] [calc:45-11=>46]. ANS: 46`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `met o turn a orche t an tha te and ted ted a a`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `met o turn a orche t an tha te and ted ted a a`
+
+### `tiles-v7-f4-diffroutevel-w4v1-s7` (`dev_bpb=3.3979`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='vacalale'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `vacalale->n. ANS: vacalale: valalale valalas va`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `valalas: valalale ale ale ale ale ale ale ale a`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='vaceee'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `s->nas. ANS: vaceee  Q: neee Q: see`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='vaceee'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `s->nas. ANS: vaceee  Q: nee`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `s->NS: vacace->NONONONONN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `s->NS: valalalas valalasc->ce->cace:>ace:>ace:>`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='vacalale'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `vacalale->n. ANS: vacalale: valalale valalas va`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `valalalale: ANS: + + + + + + + +>cac:[c:+++++++`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `s->NS: vacace->NONONONONONONONONN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `valalas: valalale: UNS: e e e s->nan. Q: valala`
+- **ARITH[0]** (`exp='30'`, `pred='valace'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `ANS: valace : [cac:1+1+1+1=>+ + + 1= 111] [caca`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `Q: vale: vacace s s s->loleee->: [cac:1+>ac:>ac`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ne ve vare tee vate ote ote ote ote ote ote ote`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ne ve vare tee vate ote ote ote ote ote ote ote`
+
+### `tiles-v7-f5-cdiffadam-w4v1-s7` (`dev_bpb=3.0143`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 25.0% | 0.0% | 6/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='le-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `meee->n->n->n. ANS: le->se->se->ce->ce->ce->ce-`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `s->s->s->s->s->tacor. ANS: UNKNOWN`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='h'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `s->te->s->s->s->cororon. ANS: h. ANS: act->s. Q`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `s->s->s->s->s->tacor. ANS: UNKNOWN`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='ve'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `sele->s->s->s->s->s->s->s. ANS: ve. ANS: one->s`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='ve'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `s->te->s->s->s->s->s->s->s. ANS: ve. ANS: one->`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='h'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `s->te->s->s->s->cororon. ANS: h. ANS: act->s. Q`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `s->s->s->s->s->sacor. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='h'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `se->se->se->se->ce->ce->ce->c->acor. ANS: h. Q:`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='h'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `s->s->s->sacor. ANS: h. ANS: one->s. Q: v. Q: v`
+- **ARITH[0]** (`exp='30'`, `pred='44'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:+14+11] [calc:4+111=>41]. ANS: 44`
+- **ARITH[1]** (`exp='53'`, `pred='44'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:+14+11] [calc:4+111=>41]. ANS: 44`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `UN`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `UN`
+
+### `tiles-v7-f6-stalediff-w4v1-s7` (`dev_bpb=3.0246`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 4.2% | 0.0% | 1/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='cace'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `Q: valalalu->s. ANS: cace. Q: ce->calalale h. Q`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `value olue ole ole ole ole->ce v. Q: calale ola`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `olulue olue olale olale olale ole ole ole ole o`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `value olue ole ole ole ole->ce v. Q: calale ola`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='ce-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `vace->t->te->calalale. ANS: ce->calale v. Q: ca`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='vale'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `value ole ole ole ole ole->[solol. ANS: vale. Q`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='cace'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `Q: valalalu->s. ANS: cace. Q: ce->calalale h. Q`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `value olue ole ole ole ole ole ole ole ole->ce`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='14'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `UNS: vace->ce->ce->ce->calale. ANS: 14`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='or'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `value olale ole ole ole ole ole ole->ce ANS: or`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `Q: valae [calc:11+11=>11] [calc:11+11=>2]. Trac`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `Q: valae [calc:11+11=>11] [calc:11+11=>2]. Trac`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `a te a = = = = = teane ane a = = = = = = = = =`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `a te a = = = = = teane ane a = = = = = = = = =`
+
+### `tiles-v7-e1-grow-k24-w4v1-s7` (`dev_bpb=2.2816`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 62.5% | 0.0% | 15/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 4.2% | 0.0% | 1/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='carch'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `cole->sorch->morce. ANS: carch`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='cant'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `cole->sene->mor. ANS: cant`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='carch'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `cole->sorch->morce. ANS: carch`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='pona'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `cole->sene->moce. ANS: pona`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `carss->mare->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `cans->lars->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='carch'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `cole->sorch->morce. ANS: carch`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `cole->sone->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `carss->larch->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `cole->sole->NONE. ANS: UNKNOWN`
+- **ARITH[0]** (`exp='30'`, `pred='35'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:13+12=>30] [calc:45+1=>35]. ANS: 35`
+- **ARITH[1]** (`exp='53'`, `pred='35'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:13+12=>30] [calc:45-1=>35]. ANS: 35`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `morninonng, ine ma ma morning, Seto ma veale ca`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `morninonng, ine ma ma morning, Seto ma veale ca`
+
+### `tiles-v7-f7-stage2-k24-s7` (`dev_bpb=2.5163`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 29.2% | 0.0% | 7/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 4.2% | 0.0% | 1/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='pen'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `sean->cass->care. ANS: pen`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `selas->slas->slas->slas->slas->slas->slas->slas`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='pena'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `sean->cass->cam. ANS: pena`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `sene->slas->slas->slas->slas->slas->slas->slas-`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='pen'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `pean->pear->sen. ANS: pen`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='com-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `cop->sele->slop. ANS: com->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='pen'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `sean->cass->care. ANS: pen`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `sene->slas->slas->slas->slas->slas->slas->slas-`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='pen'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `peat->pene->pen. ANS: pen`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `sene->slas->slas->slas->slas->slas->slas. ANS:`
+- **ARITH[0]** (`exp='30'`, `pred='46'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:17+1=>42] [calc:45+1=>42]. ANS: 46`
+- **ARITH[1]** (`exp='53'`, `pred='46'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:17+12=>42]. ANS: 46 [calc:45+1] [calc:51+`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `mon a mornon a Sela morche pa morche pa morche`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `mon a mornon a Sela morche pa morche pa morche`
+
+### `tiles-v7-e2-grow-k48-w4v1-s7` (`dev_bpb=2.1580`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 12.5% | 0.0% | 3/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 4.2% | 0.0% | 1/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `senna`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `senna`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `senna`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='seach'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `senn->selg->sel. ANS: seach`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `croon->sole->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='sean-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `coll? ANS: sean->crove->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `senna`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `sennn`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='seach'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `cage->sean->spean. ANS: seach`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `senna`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calcal heens value v`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calcal heent [calc:3+11=>43] [calc:46+10=>50].`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ma mecarn a ma met ora brefore returning a con`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ma mecarn a ma met ora brefore returning a con`
+
+### `tiles-v7-e4-grow-k96-w4v1-s7` (`dev_bpb=2.0930`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 4.2% | 0.0% | 1/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='seach'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `pin->senan->semer. ANS: seach`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `senna`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='seach'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `pin->senac->sem. ANS: seach`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `senna`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `sean->larch->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='pinim-'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `pin->cow->mole. ANS: pinim->pena morn->pear. Q:`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='seach'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `slam->senar->selk. ANS: seach`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='pint'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `pin? ANS: pint`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='seach'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `sean->larch->larch. ANS: seach`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `senna`
+- **ARITH[0]** (`exp='30'`, `pred='50'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:15+17=>56] [calc:50-10=>50]. ANS: 50`
+- **ARITH[1]** (`exp='53'`, `pred='5'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:15+11=>40] [calc:35+1=>43]. ANS: 5`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ma meca mecarched carng, Omet by deten mot more`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `ma meca mecarched carng, Omet by deten mot more`
+
+### `tiles-v7-w1-d256-k16-w4v1-s7` (`dev_bpb=2.9793`, `T=0.0`)
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 0.0% | 0.0% | 0/24 |
+| `HOP2-REV` | 0.0% | 0.0% | 0/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 0.0% | 0.0% | 0/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` -> `s->ole->NS:>h->NONE. ANS: UNKNOWN`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='s'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:` -> `s->ole->s. ANS: s`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:` -> `s->ole->NS:>h->NONE. ANS: UNKNOWN`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='s'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:` -> `s->ole->s. ANS: s`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='cacte-'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:` -> `s->as. ANS: cacte->s. s->se. Q: s- se- s. s->se`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:` -> `s->pale->NSe. UNS: UNKNOWN`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:` -> `s->ole->NS:>h->NS:>s. sas-Fas. s->s. s->se. Q:`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='s'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:` -> `s->ole->s. ANS: s`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred=''`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` -> `s->ale->NS:>s. UNS: UNON`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:` -> `s->ole->NONE. ANS: UNKNOWN`
+- **ARITH[0]** (`exp='30'`, `pred='41'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:` -> `[calc:11=>41] [calc:41+11=>4]. ANS: 41`
+- **ARITH[1]** (`exp='53'`, `pred='41'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:` -> `[calc:11=>41] [calc:41+11=>4]. ANS: 41`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `conlrrre one alrrre orrrree rrreee rrree orrre`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a` -> `conlrrre one alrrre orrrree rrreee rrree orrre`
