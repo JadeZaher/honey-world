@@ -1086,3 +1086,12 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Config:** Step-exact `--resume` continuation of `96`-tile `25.22M`-param `tiles-v7-e4-grow-k96-w4v1-s7` (`steps 1201..2400`, `lr=1.5e-4`, WSD `(30, 870, 300)`, `resident=12` = `15.0 MiB` L1 RAM, `l2_tiles=32`).
 - **Result:** **`dev_bpb = 2.0930`** (`2.0999 → 2.0930`, **`-1.5787 bpb` total drop below `V7-R0` `3.6717`**; `[calc:15+17=>56] [calc:50-10=>50]. ANS: 50`).
 - **Basin Diagnosis & Next Rung (`Arm V7-W1`: Width Expansion `d_model: 128 → 256`):** At `-0.0028 bpb` over 1,200 steps (`2.0958 → 2.0930`), `96` tiles (`25.22M` params) have saturated the narrow `d_model = 128` residual stream bottleneck. Launching **`tiles-v7-w1-d256-k16-w4v1-s7`** (`d_model=256, heads=4` [`dh=64`], `tiles=16, waves=4, visits=1`, `12.69M` params, `--attn-out-proj --qk-norm --wave-boost 0.05`) to break the `d_model=128` residual ceiling.
+
+---
+
+## `tiles-v7-w1-d256-k16-w4v1-s7` (Arm V7-W1: Cold `d_model=256` Width Comparison vs `d_model=128` Neurogenesis Ladder)
+- **Date:** 2026-12-30
+- **Config:** Cold-started `d_model=256, heads=4 (dh=64), tiles=16, waves=4, visits=1` (`16,851,456` params, `resident=16`, `--attn-out-proj --qk-norm --wave-boost 0.05`), `1,200` steps across two resumed phases (`1..600` + `--resume 601..1200`, `lr=1e-3`, `rb=0`, `4.039 s/step` on 2-core CPU).
+- **Curve:** `step 300: 4.5811` $\to$ `600: 3.6257` $\to$ `900: 3.1778` $\to$ **`1200: 2.9793 bpb`** (`[calc:11=>41] [calc:41+11=>4]. ANS: 41`).
+- **Compute-Efficiency Verdict:** On CPU, progressive `d_model=128` neurogenesis (`k12→k24→k48→k96`: **`2.0930 bpb`** at `1.1–1.2 s/step`) beats cold-started `d_model=256` (`2.9793 bpb` at `4.04 s/step`) by **`-0.8863 bpb` at `3.4×` faster wall-clock**.
+- **Next Rung Active (`Arm V7-G1`: Pure Ground-Up Unseen-Symbol Hop-2 Phase Transition):** Because `gi-circuits-v1` spends `45%` of bytes on unrepeated raw Python files (leaving only `~3%` of bytes on `A: ... ANS:` spans), launching **`tiles-v7-g1-pure-hop2-w4v1-s7`** (`1,500` steps of our winning `4×1` `d=128` recipe on `100%` prefix-free 4-view graph deduction `gi-hop2-pure-v1`, evaluated strictly on unseen held-out symbols in `probes.json`) to isolate the exact byte-level unseen-symbol 2-hop induction phase transition!
