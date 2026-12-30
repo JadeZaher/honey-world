@@ -1793,3 +1793,70 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - nucleus (T=0.8, p=0.9): `sh->tansy. Q: wansy? A: wasp->onion->NONE. ANS:`
 - **STORY[1]** (`exp=''`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
   - greedy (T=0.0): `sh->NONE. ANS: UNKNOWN`
+
+---
+
+## `tiles-v7-g3-dense4-openvocab-hop2-s7` (Arm V7-G3: Open-Vocabulary Hop-2 -> **HISTORIC FIRST Unseen-Symbol `HOP2-FWD 12.5%` + `HOP2-REV 12.5%` + `BROKEN-UNKNOWN 87.5%`!**)
+- **Date:** 2026-12-30
+- **Config:** `1,082,624` params, dense `4` tiles (`1` tile/wave, `chunk_size=0`, `d_model=128, heads=4, waves=4, visits=1, resident=4, l2_tiles=4`, `--attn-out-proj --qk-norm --wave-boost 0.05 --packed-slab --quantized-adam --grad-clip 1.0`, fixed `pager.py` FP32 scales + `v_q >= 1`), `3,000` steps on `work/corpora/gi-hop2-openvocab-v1/train.txt` (`32,780` lines, `2,753,237` bytes, **`106,736` unique symbols, `0` overlap with `probes.json`**), `lr=1.5e-3`, WSD `(50, 2450, 500)`, `mean_step_seconds=0.599`, `rollbacks=0`, `skipped_steps=0`.
+- **Curve (`dev_bpb` — sharp induction-head phase-transition elbow at step 2100->2400):** `300: 2.9990` -> `600: 2.5144` -> `900: 2.3825` -> `1200: 2.3285` -> `1500: 2.2585` -> `1800: 2.1820` -> `2100: 2.1631` -> **`2400: 2.0008`** -> **`2700: 1.8467`** -> **`3000: 1.7637 bpb`** (still plunging when step 3000 stopped!).
+- **Exact Order-Invariant Unseen-Symbol 2-Hop Hits (`0` overlap with training corpus):**
+  - **`HOP2-FWD (3/24 = 12.5%)`:**
+    - `Facts: chrome->talc. talc->clay. Q: chrome? A:` => `chnodet->talc->clay. ANS: clay` (`exp='clay'`)
+    - `Facts: cobalt->s8b. s8b->c4e. Q: cobalt? A:` => `cobalt->s5b->c4e. ANS: c4e` (`exp='c4e'`)
+    - `Facts: w7s->s4j. s4j->cobalt. Q: w7s? A:` => `w4s->s4x->cobalt. ANS: cobalt` (`exp='cobalt'`)
+  - **`HOP2-REV (3/24 = 12.5%)` — identical 3 unseen chains solved in reversed fact order!**
+    - `Facts: talc->clay. chrome->talc. Q: chrome? A:` => `chnotat->talc->clay. ANS: clay` (`exp='clay'`)
+    - `Facts: s8b->c4e. cobalt->s8b. Q: cobalt? A:` => `cobalt->s5b->c4e. ANS: c4e` (`exp='c4e'`)
+    - `Facts: s4j->cobalt. w7s->s4j. Q: w7s? A:` => `w4s->s4l->cobalt. ANS: cobalt` (`exp='cobalt'`)
+- **Unseen In-Distribution CVC Diagnostic (`24` fresh random prompts):**
+  - `ID-FWD: 2/12 (16.7%)`, `ID-REV: 2/12 (16.7%)`, `ID-DIST: 0/12 (0.0%)`, `ID-BRK: 9/12 (75.0%)` (e.g. `Facts: ned->xal. xal->zopet. Q: ned? A:` => `ned->jal->zopet. ANS: zohet` — only 1 char off!).
+  - **Answer-span mean bpb on strictly unseen CVC (`dor->mak. mak->vup. Q: dor?`):** **REAL facts `0.706 bpb` vs FAKE facts (`zat->bol. qin->pes.`) `2.203 bpb` (`-1.497 bpb` / `3.12x` lower loss on real facts!)**.
+- **Next Step (`Arm V7-G3b`):** Copy step-3000 checkpoint intact and resume `3001..6000` (`lr=1.0e-3`, WSD `(50, 5350, 600)`) to sharpen byte-copying from 1-char-off toward high unseen `HOP2-FWD/REV/DIST` accuracy before growing sparse tiles (`4 -> 12 -> 24`).
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 12.5% | 0.0% | 3/24 |
+| `HOP2-REV` | 12.5% | 0.0% | 3/24 |
+| `HOP2-DIST` | 0.0% | 0.0% | 0/24 |
+| `BROKEN-UNKNOWN` | 87.5% | 0.0% | 21/24 |
+| `HOP3-ZEROSHOT` | 0.0% | 0.0% | 0/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+### Verbatim Samples (Greedy `T=0.0` + Paired Nucleus `T=0.8, p=0.9`)
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='gicd'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `juandk->chalm->gicm. ANS: gicd`
+  - nucleus (T=0.8, p=0.9): `jiantm->cpark->nucd. ANS: nucd`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='coban'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:`
+  - greedy (T=0.0): `sulwog->lahus->cobar. ANS: coban`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `juantm->chalm->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `jianmz->spanz->NONE. ANS: UNKNOWN`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='coban'`, `ok=False`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:`
+  - greedy (T=0.0): `silwin->lapus->cobar. ANS: coban`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='sjatc'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `juan->leds->sjatc. ANS: sjatc`
+  - nucleus (T=0.8, p=0.9): `jiandm->svatt->NONE. ANS: UNKNOWN`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='coz'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:`
+  - greedy (T=0.0): `silwon->rebis->coz. ANS: coz`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `juandm->chald->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `jiankm->cpart->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sulwon->lapus->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `juandm->shald->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `jiankm->spank->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='coban'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `silwog->lahus->cobar. ANS: coban`
+- **ARITH[0]** (`exp='30'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `ces->lubas. coc->cec. Q: cec? A: cec->cec->cec.`
+  - nucleus (T=0.8, p=0.9): `par->kajiwak. jul->lazafim. Q: bug? A: fig->qab`
+- **ARITH[1]** (`exp='53'`, `pred=''`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `ces->lubas. coc->cec. Q: cec? A: cec->cec->cec.`
+- **STORY[0]** (`exp=''`, `pred='tuc'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `ta->tas->tuc. Q: cas? A: cas->tuc->tuc. ANS: tuc`
+  - nucleus (T=0.8, p=0.9): `weq->madus->qokup. Q: kazis? A: babus->xokiw->vo`
+- **STORY[1]** (`exp=''`, `pred='tuc'`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `ta->tas->tuc. Q: cas? A: cas->tuc->tuc. ANS: tuc`
