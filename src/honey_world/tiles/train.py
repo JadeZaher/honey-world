@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import signal
 import time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import torch.nn.functional as F
 from ..hardware import detect_hardware
 from ..text_data import ByteCorpus, decode
 from . import step as S
+from .checkpoint import copy_best_core, load_train_state, restore_best_core, save_train_state
 from .continual import ContinualConfig, MicroReplayBuffer, wsd_lr
 from .delta_pheromone import DeltaPheromoneConfig
 from .model import TilesConfig
@@ -99,7 +101,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
           packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None,
           mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0,
-          stage2_patches: int = 0, stage3_delib: int = 0) -> dict:
+          stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -115,8 +117,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
             if name in model.core_adam:
                 m_t, v_t = model.core_adam[name]
                 model.core_adam[name] = (
-                    (m_t[0].to(device), m_t[1]) if isinstance(m_t, tuple) else m_t.to(device),
-                    (v_t[0].to(device), v_t[1]) if isinstance(v_t, tuple) else v_t.to(device),
+                    (m_t[0].to(device), m_t[1].to(device) if isinstance(m_t[1], torch.Tensor) else m_t[1]) if isinstance(m_t, tuple) else m_t.to(device),
+                    (v_t[0].to(device), v_t[1].to(device) if isinstance(v_t[1], torch.Tensor) else v_t[1]) if isinstance(v_t, tuple) else v_t.to(device),
                 )
     else:
         model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
@@ -145,78 +147,135 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     replay = MicroReplayBuffer(c_cfg.replay_capacity, seed=seed) if c_cfg.replay_capacity > 0 else None
     stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
     offsets = np.arange(batch, dtype=np.int64) * stride
-    curve, started = [], time.monotonic()
-    step_seconds, skipped_steps, rollbacks = [], 0, 0
-    best_bpb: float | None = dev_bits(model, corpus, device) if (resume and (root / "core.pt").exists()) else None
-    lr_damp = 1.0
-    for index in range(1, steps + 1):
-        tick = time.monotonic()
-        model.lr = wsd_lr(lr * lr_damp, index, c_cfg)
-        if sequential:
-            rows = [corpus.data[o : o + WINDOW] for o in offsets]
-            batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
-            offsets = (offsets + WINDOW) % (corpus.dev_start - WINDOW)
-        else:
-            batch_tokens = torch.from_numpy(np.asarray(corpus.sample_batch(rng, batch))).to(device)
-        if replay is not None:
-            batch_tokens = replay.mix(batch_tokens, c_cfg.replay_ratio)
-        metrics = model.step(batch_tokens, surprise_threshold_bpb=c_cfg.surprise_threshold_bpb)
-        if metrics.get("skipped"):
-            skipped_steps += 1
-        elif replay is not None:
-            replay.add(batch_tokens)
-        step_seconds.append(time.monotonic() - tick)
-        if index % eval_every == 0 or index == steps:
-            cur_bpb = dev_bits(model, corpus, device)
-            is_spike = math.isnan(cur_bpb) or (best_bpb is not None and cur_bpb > best_bpb * 1.25)
-            if is_spike and mount_pack is None and (root / "core.pt").exists():
-                rollbacks += 1
-                lr_damp *= 0.5
-                print(f"[spike-guard] step {index}: dev_bpb={cur_bpb:.4f} > 1.25 * best ({best_bpb:.4f}); rolling back & halving lr", flush=True)
-                model = S.load(root, capacity=resident, l2_tiles=l2_tiles, packed_slab=packed_slab)
-                model.grad_clip = grad_clip
-                model.quantized_adam = quantized_adam
-                model.core_lr_scale = c_cfg.core_lr_scale
-                model.core.to(device)
-                model.cache.device = device
-                if getattr(model, "patcher", None) is not None:
-                    model.patcher.to(device)
-                if getattr(model, "deliberation", None) is not None:
-                    model.deliberation.to(device)
-                if model.pheromone is not None:
-                    model.pheromone.to(device)
-                if model.delta_pheromone is not None:
-                    model.delta_pheromone.to(device)
-                cur_bpb = dev_bits(model, corpus, device)
+    train_state = load_train_state(root) if (resume and (root / "train_state.pt").exists()) else None
+    started, step_seconds = time.monotonic(), []
+    if train_state is not None:
+        start_step = int(train_state["global_step"]) + 1
+        best_bpb: float | None = train_state["best_bpb"]
+        lr_damp = float(train_state["lr_damp"])
+        skipped_steps = int(train_state["skipped_steps"])
+        rollbacks = int(train_state["rollbacks"])
+        curve = list(train_state["curve"])
+        offsets = np.asarray(train_state["offsets"], dtype=np.int64)
+        rng.bit_generator.state = train_state["np_rng_state"]
+        torch.set_rng_state(train_state["torch_rng_state"])
+        if replay is not None and train_state.get("replay_state") is not None:
+            replay.load_state_dict(train_state["replay_state"])
+    else:
+        start_step = 1
+        torch.manual_seed(seed)
+        curve, skipped_steps, rollbacks = [], 0, 0
+        best_bpb = dev_bits(model, corpus, device) if (resume and (root / "core.pt").exists()) else None
+        lr_damp = 1.0
+
+    def _flush_state(step_idx: int, save_model_now: bool = True, mark_best: bool = False) -> None:
+        if save_model_now and mount_pack is None:
+            model.save(root)
+            if mark_best:
+                copy_best_core(root)
+        save_train_state(root, {
+            "global_step": step_idx, "best_bpb": best_bpb, "lr_damp": lr_damp,
+            "skipped_steps": skipped_steps, "rollbacks": rollbacks, "curve": curve,
+            "offsets": offsets, "np_rng_state": rng.bit_generator.state,
+            "torch_rng_state": torch.get_rng_state(),
+            "replay_state": replay.state_dict() if replay is not None else None,
+        })
+
+    stop_requested = False
+    def _handle_stop(_signum: int, _frame: object) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+
+    prev_sigterm = prev_sigint = None
+    try:
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_stop)
+        prev_sigint = signal.signal(signal.SIGINT, _handle_stop)
+    except ValueError:
+        prev_sigterm = prev_sigint = None
+
+    try:
+        for index in range(start_step, steps + 1):
+            tick = time.monotonic()
+            model.lr = wsd_lr(lr * lr_damp, index, c_cfg)
+            if sequential:
+                rows = [corpus.data[o : o + WINDOW] for o in offsets]
+                batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
+                offsets = (offsets + WINDOW) % (corpus.dev_start - WINDOW)
             else:
-                improved = best_bpb is None or cur_bpb <= best_bpb
-                if improved:
-                    best_bpb = cur_bpb
-                if mount_pack is not None:
-                    save_specialist_pack(model, mount_pack)
-                    if not freeze_base:
-                        unmount_specialist_pack(model, save=False)
+                batch_tokens = torch.from_numpy(np.asarray(corpus.sample_batch(rng, batch))).to(device)
+            if replay is not None:
+                batch_tokens = replay.mix(batch_tokens, c_cfg.replay_ratio)
+            metrics = model.step(batch_tokens, surprise_threshold_bpb=c_cfg.surprise_threshold_bpb)
+            if metrics.get("skipped"):
+                skipped_steps += 1
+            elif replay is not None:
+                replay.add(batch_tokens)
+            step_seconds.append(time.monotonic() - tick)
+            saved_this_step = False
+            if index % eval_every == 0 or index == steps:
+                cur_bpb = dev_bits(model, corpus, device)
+                is_spike = math.isnan(cur_bpb) or (best_bpb is not None and cur_bpb > best_bpb * 1.25)
+                if is_spike and mount_pack is None and ((root / "best_core.pt").exists() or (root / "core.pt").exists()):
+                    rollbacks += 1
+                    lr_damp *= 0.5
+                    print(f"[spike-guard] step {index}: dev_bpb={cur_bpb:.4f} > 1.25 * best ({best_bpb:.4f}); rolling back & halving lr", flush=True)
+                    restore_best_core(root)
+                    model = S.load(root, capacity=resident, l2_tiles=l2_tiles, packed_slab=packed_slab)
+                    model.grad_clip = grad_clip
+                    model.quantized_adam = quantized_adam
+                    model.core_lr_scale = c_cfg.core_lr_scale
+                    model.core.to(device)
+                    model.cache.device = device
+                    if getattr(model, "patcher", None) is not None:
+                        model.patcher.to(device)
+                    if getattr(model, "deliberation", None) is not None:
+                        model.deliberation.to(device)
+                    if model.pheromone is not None:
+                        model.pheromone.to(device)
+                    if model.delta_pheromone is not None:
+                        model.delta_pheromone.to(device)
+                    cur_bpb = dev_bits(model, corpus, device)
+                else:
+                    improved = best_bpb is None or cur_bpb <= best_bpb
+                    if improved:
+                        best_bpb = cur_bpb
+                    if mount_pack is not None:
+                        save_specialist_pack(model, mount_pack)
+                        if not freeze_base:
+                            unmount_specialist_pack(model, save=False)
+                            model.save(root)
+                            mount_specialist_pack(model, mount_pack, freeze_base=False)
+                    elif improved:
                         model.save(root)
-                        mount_specialist_pack(model, mount_pack, freeze_base=False)
-                elif improved:
-                    model.save(root)
-            ckpt_sample = sample_text(model, b"Once upon a time", min(sample_bytes, 80)) if sample_bytes > 0 else None
-            curve.append({"step": index, "dev_bpb": round(cur_bpb, 4), "seconds": round(time.monotonic() - started, 1),
-                        "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2), "lr": round(model.lr, 7),
-                        "skipped_steps": skipped_steps, "rollbacks": rollbacks, "sample": ckpt_sample})
-            print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} lr={model.lr:.2e} skipped={skipped_steps} rb={rollbacks} elapsed={curve[-1]['seconds']}s", flush=True)
-            if ckpt_sample is not None:
-                print(f"  [sample@{index}] {ckpt_sample!r}", flush=True)
+                        copy_best_core(root)
+                        saved_this_step = True
+                ckpt_sample = sample_text(model, b"Once upon a time", min(sample_bytes, 80)) if sample_bytes > 0 else None
+                curve.append({"step": index, "dev_bpb": round(cur_bpb, 4), "seconds": round(time.monotonic() - started, 1),
+                            "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2), "lr": round(model.lr, 7),
+                            "skipped_steps": skipped_steps, "rollbacks": rollbacks, "sample": ckpt_sample})
+                print(f"step {index}/{steps} dev_bpb={curve[-1]['dev_bpb']:.4f} lr={model.lr:.2e} skipped={skipped_steps} rb={rollbacks} elapsed={curve[-1]['seconds']}s", flush=True)
+                if ckpt_sample is not None:
+                    print(f"  [sample@{index}] {ckpt_sample!r}", flush=True)
+            if stop_requested or (save_every > 0 and index % save_every == 0) or index == steps:
+                _flush_state(index, save_model_now=not saved_this_step)
+                if stop_requested:
+                    print(f"[signal] graceful flush at step {index}/{steps}; exiting cleanly", flush=True)
+                    break
+    finally:
+        if prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
+        if prev_sigint is not None:
+            signal.signal(signal.SIGINT, prev_sigint)
     if mount_pack is not None:
         save_specialist_pack(model, mount_pack)
-    elif best_bpb is None:
+    elif best_bpb is None and not (root / "core.pt").exists():
         model.save(root)
     return {"curve": curve, "best_dev_bpb": round(best_bpb, 4) if best_bpb is not None else None,
             "rollbacks": rollbacks, "parameters": parameters(model.cfg), "peak_resident_tiles": model.cache.peak_resident,
             "resident_bytes_before_save": model.cache.resident_bytes(), "pages_read": model.cache.store.reads if model.cache.store else 0,
             "pages_written": model.cache.store.writes if model.cache.store else 0,
             "skipped_steps": skipped_steps,
-            "mean_step_seconds": round(float(np.mean(step_seconds)), 3),
+            "mean_step_seconds": round(float(np.mean(step_seconds)), 3) if step_seconds else 0.0,
             "sample": sample_text(model, b"Once upon a time", sample_bytes) if sample_bytes > 0 else None}
 
 
@@ -238,6 +297,7 @@ def main() -> None:
     p.add_argument("--device", default="auto", help="Compute device: auto, cuda, mps, or cpu.")
     p.add_argument("--auto-hw", action="store_true", help="Auto-scale batch, resident, and l2-tiles to local RAM/VRAM.")
     p.add_argument("--eval-every", type=int, default=250)
+    p.add_argument("--save-every", type=int, default=100, help="Flush atomic model + train_state.pt every N steps.")
     p.add_argument("--sample-bytes", type=int, default=160)  # 0 skips the sample; each generated byte pages every tile
     p.add_argument("--pheromone", action="store_true", help="Enable ant-colony stigmergic pheromone context.")
     p.add_argument("--pheromone-decay", type=float, default=0.10)
@@ -324,7 +384,7 @@ def main() -> None:
                    delta_contrastive=args.delta_contrastive, packed_slab=args.packed_slab,
                    quantized_adam=args.quantized_adam, continual_cfg=c_cfg,
                    mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base, grad_clip=args.grad_clip,
-                   stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib)
+                   stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

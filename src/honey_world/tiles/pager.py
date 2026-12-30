@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 
 import torch
@@ -298,7 +299,9 @@ class PackedSlabStore(PageStore):
     def flush(self) -> None:
         if self.index:
             self.root.mkdir(parents=True, exist_ok=True)
-            self.idx_path.write_text(json.dumps(self.index), encoding="utf-8")
+            tmp = self.root / "tiles.idx.json.tmp"
+            tmp.write_text(json.dumps(self.index), encoding="utf-8")
+            os.replace(tmp, self.idx_path)
 
 
 class ResidentCache:

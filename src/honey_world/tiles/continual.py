@@ -75,3 +75,13 @@ class MicroReplayBuffer:
         out = batch.clone()
         out[-n_replay:] = replayed
         return out
+
+    def state_dict(self) -> dict:
+        buf = np.stack(self.windows) if self.windows else np.empty((0,), dtype=np.int64)
+        return {"capacity": self.capacity, "seen": self.seen, "windows": buf, "rng_state": self.rng.bit_generator.state}
+
+    def load_state_dict(self, state: dict) -> None:
+        self.seen = int(state["seen"])
+        buf = state["windows"]
+        self.windows = [row.copy() for row in buf] if len(buf) > 0 else []
+        self.rng.bit_generator.state = state["rng_state"]

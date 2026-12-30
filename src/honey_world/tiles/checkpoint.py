@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
+import shutil
 from typing import TYPE_CHECKING
 
 import torch
@@ -41,7 +43,45 @@ def save_model(model: TiledModel, root: Path) -> None:
         payload["deliberation"] = {"cfg": vars(model.deliberation.cfg), "state": {k: v.detach().cpu() for k, v in model.deliberation.state_dict().items()}}
     if getattr(model, "hierarchy_opt", None) is not None:
         payload["hierarchy_opt"] = model.hierarchy_opt.state_dict()
-    torch.save(payload, root / "core.pt")
+    tmp = root / "core.pt.tmp"
+    torch.save(payload, tmp)
+    os.replace(tmp, root / "core.pt")
+
+
+def copy_best_core(root: Path) -> None:
+    """Atomically snapshots `core.pt` to `best_core.pt` for spike-guard rollback."""
+    src = root / "core.pt"
+    if src.exists():
+        tmp = root / "best_core.pt.tmp"
+        shutil.copy2(src, tmp)
+        os.replace(tmp, root / "best_core.pt")
+
+
+def restore_best_core(root: Path) -> bool:
+    """Atomically restores `best_core.pt` over `core.pt` if available."""
+    best = root / "best_core.pt"
+    if best.exists():
+        tmp = root / "core.pt.tmp"
+        shutil.copy2(best, tmp)
+        os.replace(tmp, root / "core.pt")
+        return True
+    return False
+
+
+def save_train_state(root: Path, state: dict) -> None:
+    """Atomically persists trainer RNG, step counter, curve, offsets, and replay state."""
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = root / "train_state.pt.tmp"
+    torch.save(state, tmp)
+    os.replace(tmp, root / "train_state.pt")
+
+
+def load_train_state(root: Path) -> dict | None:
+    """Loads persisted trainer state if present."""
+    path = root / "train_state.pt"
+    if not path.exists():
+        return None
+    return torch.load(path, map_location="cpu", weights_only=False)
 
 
 def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
