@@ -1078,3 +1078,11 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
     - `ARITH`: `Compute: 18 + 16 - 4. Trace:` $\to$ `'[calc:45+11=>55] [calc:49-10=>50]. ANS: 50'` (`=>50]. ANS: 50` exact register copy, `45+11≈56`!)
     - `HOP3-ZEROSHOT`: `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:` $\to$ `'peach->larch->larch. ANS: larch'` (`->larch. ANS: larch` exact register copy!)
 - **Verdict:** **PASS — Complete 4-rung ground-up neurogenesis & recipe ladder (`12 → 24 → 48 → 96` tiles: `3.6717 → 2.6942 → 2.5653 → 2.2816 → 2.1580 → 2.0958 bpb`) verified on a 2-core CPU inside a fixed `12`-tile (`15 MiB`) L1 RAM budget. Continuing `k96` (`steps 1201..2400`, `lr=1.5e-4`) to push below `< 2.00 bpb`.**
+
+---
+
+## `tiles-v7-e4-grow-k96-w4v1-s7` Annealed (`steps 1201..2400`: **`2.0930 bpb` New All-Time V7 Best & `d_model=128` Residual Floor**)
+- **Date:** 2026-12-30
+- **Config:** Step-exact `--resume` continuation of `96`-tile `25.22M`-param `tiles-v7-e4-grow-k96-w4v1-s7` (`steps 1201..2400`, `lr=1.5e-4`, WSD `(30, 870, 300)`, `resident=12` = `15.0 MiB` L1 RAM, `l2_tiles=32`).
+- **Result:** **`dev_bpb = 2.0930`** (`2.0999 → 2.0930`, **`-1.5787 bpb` total drop below `V7-R0` `3.6717`**; `[calc:15+17=>56] [calc:50-10=>50]. ANS: 50`).
+- **Basin Diagnosis & Next Rung (`Arm V7-W1`: Width Expansion `d_model: 128 → 256`):** At `-0.0028 bpb` over 1,200 steps (`2.0958 → 2.0930`), `96` tiles (`25.22M` params) have saturated the narrow `d_model = 128` residual stream bottleneck. Launching **`tiles-v7-w1-d256-k16-w4v1-s7`** (`d_model=256, heads=4` [`dh=64`], `tiles=16, waves=4, visits=1`, `12.69M` params, `--attn-out-proj --qk-norm --wave-boost 0.05`) to break the `d_model=128` residual ceiling.
