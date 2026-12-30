@@ -934,3 +934,18 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
   1. **Live Production `SIGTERM` + Step-Exact Resume:** Phase 1 hit `--wall-seconds 1200` inside `653 MiB` peak commit, flushed `train_state.pt` cleanly (`0` errors), and resumed seamlessly into Phase 2 (`global_step = 300`, `0` rollbacks).
   2. **Eval Speedup (`scripts/eval_ground_up_probes.py`):** Switching from byte-loop `predict()` (`resident=8`) to wave-cached `generate_fast(..., sticky_decode_span=8)` (`resident=64`) cut 168-prompt 7-category probe eval to **`1m 16s`**.
   3. **Ground-Up Recipe Lesson:** Without `--chunk-size 32` (`5.19 s/step` vs `0.55 s/step`) and without `--pre-norm` + `--wsd-warmup 50`, step 300 stalls at the byte-unigram floor (`dev_bpb = 5.0916`, all probes `0.0%`, whitespace samples) — whereas `--pre-norm --chunk-size 32 --wsd-warmup 50 --lr 1.5e-3` reaches `2.17 bpb` by step 300 and `1.47 bpb` by step 1,200. Launching calibrated 12-tile (`2/4/6`-wave divisible) `tiles-v7-r0-calibrated-s7` (`600 + --resume 1200`) next.
+
+---
+
+## `tiles-v7-r0-calibrated-s7` (Arm V7-R0 Ground-Up Baseline: 12 Tiles, `2×2` Waves×Visits, `4H-ALiBi`, `600 + --resume 1200` Steps on `gi-circuits-v1`)
+- **Date:** 2026-12-30
+- **Config:** `d_model=128, heads=4, ffn_mult=4, tiles=12, waves=2, visits=2, resident=12, l2_tiles=12, chunk_size=32, max_active_tiles=6, pre_norm=True, alibi=True, diff_route=True, aux_free_balance=True, packed_slab=True, quantized_adam=True, grad_clip=1.0, batch=8, lr=1.5e-3, wsd=(50,950,200)`, `2,985,216` params (`0.856 s/step` on 2-core CPU). Executed `1..600` + `--resume 601..1200` seamlessly (`0` rollbacks, `pages_read=12, pages_written=36`).
+- **Training Curve (`dev_bpb` on `gi-circuits-v1`):**
+  - `step 300`: `4.6024` | `step 600`: `3.6820` | `step 900`: `3.8977` *(logit-growth oscillation at `lr=1.5e-3` without QK-norm / `w_o`)* | **`step 1200`: `3.6717`** (`best_dev_bpb = 3.6717`).
+- **6-Probe Evaluation (`dev_bpb = 3.6717`, `168` unseen-symbol prompts):**
+  - `HOP2-FWD / REV / DIST / BROKEN-UNKNOWN / HOP3-ZEROSHOT / ARITH`: `0.0%` (`STORY`: `100.0%` non-empty).
+  - **Verbatim Samples (early structural header crystallization):**
+    - `HOP2-FWD`: `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:` $\to$ `'ANS: ANS: ANS: ANS: ANS: ...'`
+    - `ARITH`: `Compute: 18 + 16 - 4. Trace:` $\to$ `'[calcalc: [c: [c: [c:111111'`
+    - `STORY`: `Once upon a time on a` $\to$ `'te NNONONONONONONONONONONONOWN'`
+- **Diagnostic & Next Rung (V7-A / V7-B):** Baseline already separates task-header triggers (`A: -> ANS:`, `Trace: -> [calc:`), while `step 600 -> 900` instability (`3.6820 -> 3.8977`) directly points to missing softmax QK-`RMSNorm` and missing cross-head `self.o` output mixing in `Tile.forward`. Proceeding to **Arm V7-A** (`--attn-out-proj --qk-norm`) and **Arm V7-B** (`--pos-mode hybrid_rope_nope`).
