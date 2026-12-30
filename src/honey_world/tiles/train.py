@@ -102,7 +102,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           resume: bool = False, delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
           packed_slab: bool = False, quantized_adam: bool = False, continual_cfg: ContinualConfig | None = None,
           mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0,
-          stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100) -> dict:
+          stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100,
+          target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -127,6 +128,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                         delta_cfg=delta_cfg, delta_contrastive=delta_contrastive, packed_slab=packed_slab,
                         quantized_adam=quantized_adam, core_lr_scale=c_cfg.core_lr_scale)
     model.grad_clip = grad_clip
+    model.target_loss_weight = target_loss_weight
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -144,6 +146,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     if mount_pack is not None:
         mount_specialist_pack(model, mount_pack, freeze_base=freeze_base)
     corpus = ByteCorpus.from_path(corpus_path, WINDOW, 0.02)
+    quads = np.load(contrastive_quads_path, mmap_mode="r") if (contrastive_quads_path and batch >= 4) else None
     rng = np.random.default_rng(seed)
     replay = MicroReplayBuffer(c_cfg.replay_capacity, seed=seed) if c_cfg.replay_capacity > 0 else None
     stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
@@ -198,7 +201,15 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         for index in range(start_step, steps + 1):
             tick = time.monotonic()
             model.lr = wsd_lr(lr * lr_damp, index, c_cfg)
-            if sequential:
+            if quads is not None and batch >= 4:
+                q_idx = int(rng.integers(0, quads.shape[0]))
+                q_rows = np.asarray(quads[q_idx], dtype=np.int64)
+                if batch > 4:
+                    bg_rows = np.asarray(corpus.sample_batch(rng, batch - 4), dtype=np.int64)
+                    batch_tokens = torch.from_numpy(np.concatenate([q_rows, bg_rows], axis=0)).to(device)
+                else:
+                    batch_tokens = torch.from_numpy(q_rows).to(device)
+            elif sequential:
                 rows = [corpus.data[o : o + WINDOW] for o in offsets]
                 batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
                 offsets = (offsets + WINDOW) % (corpus.dev_start - WINDOW)
@@ -223,6 +234,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                     restore_best_core(root)
                     model = S.load(root, capacity=resident, l2_tiles=l2_tiles, packed_slab=packed_slab)
                     model.grad_clip = grad_clip
+                    model.target_loss_weight = target_loss_weight
                     model.quantized_adam = quantized_adam
                     model.core_lr_scale = c_cfg.core_lr_scale
                     model.core.to(device)
@@ -349,6 +361,8 @@ def main() -> None:
     p.add_argument("--no-freeze-base", action="store_true", help="Allow base tiles & Core to update while a specialist pack is mounted.")
     p.add_argument("--stage2-patches", type=int, default=0, help="Attach Stage-2 EntropyBytePatcher with P fixed patches (e.g. 64).")
     p.add_argument("--stage3-delib", type=int, default=0, help="Attach Stage-3 Huginn DeliberationController with max_steps (e.g. 3).")
+    p.add_argument("--target-loss-weight", type=float, default=1.0, help="Loss weight multiplier on answer/trace target spans (Arm V7-D).")
+    p.add_argument("--contrastive-quads", type=str, default=None, help="Path to contrastive_quads.npy [N, 4, 256] for 4-view micro-batching (Arm V7-D).")
     args = p.parse_args()
     hw = detect_hardware(preferred_device=args.device, n_tiles=args.tiles)
     resolved_device = hw.device
@@ -389,7 +403,8 @@ def main() -> None:
                    delta_contrastive=args.delta_contrastive, packed_slab=args.packed_slab,
                    quantized_adam=args.quantized_adam, continual_cfg=c_cfg,
                    mount_pack=args.mount_pack, freeze_base=not args.no_freeze_base, grad_clip=args.grad_clip,
-                   stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every)
+                   stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every,
+                   target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

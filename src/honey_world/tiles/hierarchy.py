@@ -178,7 +178,7 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
 
     z_fin = records[-1][-1].detach().requires_grad_(True)
     logits = patcher.decode_bytes(tokens, z_fin, boundaries) if (patcher is not None and boundaries is not None) else model.core.logits(z_fin)
-    ce_loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1))
+    ce_loss = model.core.loss(logits, tokens, getattr(model, "target_loss_weight", 1.0))
     bpb = float(ce_loss.detach()) / 0.6931471805599453
     if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
         return {"loss": float(ce_loss.detach()), "bpb": bpb, "skipped": True, "visited": 0,

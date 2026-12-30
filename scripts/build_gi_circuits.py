@@ -6,6 +6,8 @@ import json
 import random
 from pathlib import Path
 
+import numpy as np
+
 TARGET_BYTES = 4 * 1024 * 1024  # ~4 MiB
 
 TRAIN_WORDS = [
@@ -142,6 +144,32 @@ def _build_probes(rng: random.Random, eval_pool: list[str], n_per_cat: int = 24)
     return {"seed": 7, "eval_pool_size": len(eval_pool), "n_per_category": n_per_cat, "categories": probes}
 
 
+def _build_contrastive_quads(rng: random.Random, train_pool: list[str], n_quads: int = 2000, window: int = 256) -> np.ndarray:
+    """Build [n_quads, 4, window] uint8 matched 4-view graph windows (fwd, rev, dist, broken) from train_pool only."""
+    quads = np.full((n_quads, 4, window), 10, dtype=np.uint8)  # '\n' padded so every window ends cleanly on '\n'
+    for qi in range(n_quads):
+        # Sample up to 4 matched symbol tuples so all 4 views share the exact same sampled symbols
+        tuples = [rng.sample(train_pool, 8) for _ in range(4)]
+        for vi in range(4):
+            buf = bytearray()
+            for a, b, c, d, x, y, z, w in tuples:
+                if vi == 0:
+                    line = f"Facts: {a}->{b}. {b}->{c}. Q: {a}? A: {a}->{b}->{c}. ANS: {c}\n"
+                elif vi == 1:
+                    line = f"Facts: {b}->{c}. {a}->{b}. Q: {a}? A: {a}->{b}->{c}. ANS: {c}\n"
+                elif vi == 2:
+                    line = f"Facts: {a}->{b}. {x}->{y}. {b}->{c}. {z}->{w}. Q: {a}? A: {a}->{b}->{c}. ANS: {c}\n"
+                else:
+                    line = f"Facts: {a}->{b}. {c}->{d}. Q: {a}? A: {a}->{b}->NONE. ANS: UNKNOWN\n"
+                enc = line.encode("utf-8")
+                if len(buf) + len(enc) <= window:
+                    buf.extend(enc)
+                else:
+                    break
+            quads[qi, vi, : len(buf)] = np.frombuffer(buf, dtype=np.uint8)
+    return quads
+
+
 def build_corpus(out_dir: Path, repo_root: Path, target_bytes: int = TARGET_BYTES, seed: int = 7) -> dict:
     rng = random.Random(seed)
     train_pool, eval_pool = _make_disjoint_pools(seed)
@@ -174,9 +202,14 @@ def build_corpus(out_dir: Path, repo_root: Path, target_bytes: int = TARGET_BYTE
     probes_data = _build_probes(random.Random(seed + 101), eval_pool, n_per_cat=24)
     probes_path = out_dir / "probes.json"
     probes_path.write_text(json.dumps(probes_data, indent=2), encoding="utf-8")
+    quads = _build_contrastive_quads(random.Random(seed + 202), train_pool, n_quads=2000, window=256)
+    quads_path = out_dir / "contrastive_quads.npy"
+    np.save(quads_path, quads)
     return {
         "train_path": str(train_path),
         "probes_path": str(probes_path),
+        "quads_path": str(quads_path),
+        "quads_shape": list(quads.shape),
         "total_bytes": total,
         "shares": {k: round(v / max(total, 1), 4) for k, v in byte_counts.items()},
         "train_pool": len(train_pool),

@@ -354,9 +354,31 @@ class Core(nn.Module):
         """Tied output head; 1/sqrt(d) keeps initial logits O(1)."""
         return self.norm(h) @ self.emb.weight.T * self.cfg.d_model ** -0.5
 
-    def loss(self, logits: torch.Tensor, tokens: torch.Tensor) -> torch.Tensor:
-        """Next-byte cross entropy."""
-        return F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1))
+    def loss(self, logits: torch.Tensor, tokens: torch.Tensor, target_loss_weight: float = 1.0) -> torch.Tensor:
+        """Next-byte cross entropy, with optional up-weighting of answer/trace target spans."""
+        if target_loss_weight == 1.0:
+            return F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1))
+        b, t = tokens.shape
+        targets = tokens[:, 1:]
+        ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), targets.reshape(-1), reduction="none").view(b, t - 1)
+        span_mask = torch.zeros((b, t - 1), dtype=torch.bool)
+        tok_rows = tokens.detach().cpu().tolist()
+        for bi, row in enumerate(tok_rows):
+            in_ans = False
+            for j in range(t - 1):
+                if not in_ans and row[j] == 32 and j >= 2 and row[j - 1] == 58:
+                    if row[j - 2] == 65:  # "A: "
+                        in_ans = True
+                    elif j >= 4 and row[j - 4] == 65 and row[j - 3] == 78 and row[j - 2] == 83:  # "ANS: "
+                        in_ans = True
+                    elif j >= 6 and row[j - 6 : j - 1] == [84, 114, 97, 99, 101]:  # "Trace: "
+                        in_ans = True
+                if in_ans:
+                    span_mask[bi, j] = True
+                    if row[j + 1] == 10:  # '\n'
+                        in_ans = False
+        w = torch.where(span_mask.to(logits.device), ce.new_tensor(float(target_loss_weight)), ce.new_tensor(1.0))
+        return (ce * w).sum() / w.sum().clamp(min=1.0)
 
 
 def batch_grid(tokens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:

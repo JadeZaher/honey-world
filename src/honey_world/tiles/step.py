@@ -21,7 +21,7 @@ class TiledModel:
                  router_balance: float = 0.02, pheromone: PheromoneField | None = None, jepa_weight: float = 0.0,
                  detach_write: bool = False, delta_pheromone: DeltaPheromoneField | None = None,
                  delta_contrastive: float = 0.0, quantized_adam: bool = False, core_lr_scale: float = 1.0,
-                 grad_clip: float = 0.0) -> None:
+                 grad_clip: float = 0.0, target_loss_weight: float = 1.0) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone, self.delta_pheromone = pheromone, delta_pheromone
@@ -29,6 +29,7 @@ class TiledModel:
         self.quantized_adam = quantized_adam
         self.core_lr_scale = core_lr_scale
         self.grad_clip = grad_clip
+        self.target_loss_weight = target_loss_weight
         self.frozen_tiles: set[int] = set()
         self.specialist_step_hook = None
         self.core_adam = fresh_state()
@@ -70,7 +71,7 @@ class TiledModel:
                 u = u + scale * dw.view_as(u)
         total_delta = (scale * sum(deltas)).detach().requires_grad_(True)
         logits = self.core.logits((ctx.reshape(-1, ctx.size(-1)) + total_delta).reshape(*tokens.shape, -1))
-        loss = self.core.loss(logits, tokens)
+        loss = self.core.loss(logits, tokens, self.target_loss_weight)
         with torch.no_grad():
             tok_ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none")
             surprisal = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
