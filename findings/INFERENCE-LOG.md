@@ -993,3 +993,16 @@ Raw: `honey-world/work/runs/tiles-p1-4wave-k16v2-s7/report.json`.
 - **Config:** Same `4×1` `V7-C1` architecture (`12` tiles, `3,181,824` params, `1,200` steps) with `--contrastive-quads` (`4` matched graph views + `4` general windows per `batch=8`) and `--target-loss-weight 3.0` cold-started from step `0`.
 - **Result:** `step 300: 5.0545` $\to$ **`step 1200: 3.6173 bpb`** (`+1.0520 bpb` worse than uniform `1×` CE `V7-C1` at `2.5653 bpb`; `STORY` sample polluted with `'cccc cacac cac ca ANS: cla...'`).
 - **Verdict & Ground-Up Recipe Lesson:** **FALSIFIER TRIGGERED (keep uniform `1×` CE on `V7-C1` `2.5653 bpb` for foundational pretraining)** — Concentrating `75%+` of gradient weight onto synthetic `A: ... ANS:` spans from random byte initialization starves Wave 1–2 general byte/word morphology and injects `ANS:` prior noise into prose. Proceeding to **Track B Differential Arms (`V7-F1` `DiffAttn` & `V7-F2` `WaveVel`)** directly on the clean `2.5653 bpb` `4×1` `V7-C1` recipe.
+
+---
+
+## `tiles-v7-f1-diffattn-w4v1-s7` & `tiles-v7-f2-wavevel-w4v1-s7` (Track B Arms V7-F1 `DiffAttn` & V7-F2 `WaveVel`)
+- **Date:** 2026-12-30
+- **Arm V7-F1 (`--diff-attn`, `1,200` steps on `4×1` `V7-C1` backbone, `1.593 s/step`, `rb=0`):**
+  - Curve: `step 300: 5.0995` $\to$ `600: 3.7351` $\to$ `900: 3.1274` $\to$ **`1200: 2.8503 bpb`**.
+  - Probes: **`ARITH = 4.2%` (`1/24` — first non-zero held-out multi-step arithmetic exact match from random bytes!)**, `BROKEN-UNKNOWN = 4.2%`, `STORY = 100.0%`.
+  - Diagnosis: Splitting `dh=32` (`d_model=128, heads=4`) into narrow `16`-dim half-heads cost `+0.2850 bpb` and `1.7×` step time vs full-width `32`-dim heads (`V7-C1` `2.5653 bpb`), though `DiffAttn` warrants re-testing at `d_model >= 256` (`dh/2 >= 32`).
+- **Arm V7-F2 (`--wave-velocity`, `1,200` steps on `4×1` `V7-C1` backbone, `0.92 s/step`, `rb=0`):**
+  - Result: **`dev_bpb = 3.1591`** (`+0.5938 bpb` worse than `V7-C1`).
+  - Diagnosis (Clean Mechanistic Falsifier): Applying `rms_norm(velocity)` with `vel_gain = 0.5` at step `0` normalizes tiny unlearned Wave-0 deltas up to unit RMS norm (`0.46×` noise injection into Wave 1–3 queries!). Any velocity signal must either start zero-gated or remain unnormalized (`u_w + 0.5 * (u_w - u_{w-1})`) so early-step magnitude stays naturally small.
+- **Verdict:** **`V7-C1` (`2.5653 bpb`) remains champion; proceeding to Track B Arms `V7-F3` (`WaveBoost` — 0-perturbation intermediate wave residual boosting) and `V7-F4` (`DiffRoute-V` — unnormalized velocity + surprise-weighted differential routing).**
