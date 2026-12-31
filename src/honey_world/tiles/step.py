@@ -11,7 +11,7 @@ from .delta_pheromone import DeltaPheromoneConfig, DeltaPheromoneField
 from .episodic import EpisodicConfig, EpisodicMemoryBank
 from .infer import DOC_END, extract_flower_ids, generate_fast, greedy, post_doc_end_mask_flat, predict, sum_tiles, visit_gates, visit_positions
 from .model import Core, TilesConfig, batch_grid
-from .pager import ResidentCache, adam_step, fresh_state, tile_parameters
+from .pager import ResidentCache, adam_step, fresh_state, muon_step, tile_parameters
 from .pheromone import PheromoneConfig, PheromoneField
 
 
@@ -24,7 +24,7 @@ class TiledModel:
                  delta_contrastive: float = 0.0, quantized_adam: bool = False, core_lr_scale: float = 1.0,
                  grad_clip: float = 0.0, target_loss_weight: float = 1.0, wave_boost: float = 0.0,
                  cautious_diff_adam: bool = False, stale_diff_adam: bool = False,
-                 episodic_mem: EpisodicMemoryBank | None = None) -> None:
+                 episodic_mem: EpisodicMemoryBank | None = None, tile_opt: str = "adam") -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone, self.delta_pheromone = pheromone, delta_pheromone
@@ -37,6 +37,7 @@ class TiledModel:
         self.wave_boost = wave_boost
         self.cautious_diff_adam = cautious_diff_adam
         self.stale_diff_adam = stale_diff_adam
+        self.tile_opt = tile_opt
         self._step_counter: int = 0
         self.frozen_tiles: set[int] = set()
         self.specialist_step_hook = None
@@ -244,10 +245,15 @@ class TiledModel:
                     g_sc = (scale * g_delta_w[index] * out.detach()).sum(dim=-1, keepdim=True)
                     d_gw_flat.index_add_(0, index, g_sc * (rw == tile).reshape(-1, rw.size(2))[index].to(u_w.dtype))
                 if not is_frozen:
-                    adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay,
-                              quantized=self.quantized_adam, max_grad_norm=self.grad_clip,
-                              cautious_diff=self.cautious_diff_adam, stale_diff=self.stale_diff_adam,
-                              global_step=self._step_counter)
+                    if self.tile_opt in ("muon", "muon8"):
+                        muon_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay,
+                                  quantized=(self.quantized_adam or self.tile_opt == "muon8"),
+                                  max_grad_norm=self.grad_clip)
+                    else:
+                        adam_step(t_params, gradients, self.cache.adam[tile], self.lr, self.weight_decay,
+                                  quantized=self.quantized_adam, max_grad_norm=self.grad_clip,
+                                  cautious_diff=self.cautious_diff_adam, stale_diff=self.stale_diff_adam,
+                                  global_step=self._step_counter)
                     self.cache.mark_dirty(tile)
                 if self.pheromone is not None:
                     staged_deposits.append((tile, out.detach(), s, pos_sal[index], -pos_sal[index]))

@@ -139,7 +139,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100,
           target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None,
           wave_boost: float = 0.0, cautious_diff_adam: bool = False, stale_diff_adam: bool = False,
-          episodic_cfg: EpisodicConfig | None = None) -> dict:
+          episodic_cfg: EpisodicConfig | None = None, tile_opt: str = "adam") -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -169,6 +169,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     model.wave_boost = wave_boost
     model.cautious_diff_adam = cautious_diff_adam
     model.stale_diff_adam = stale_diff_adam
+    model.tile_opt = tile_opt
     model.core.to(device)
     model.cache.device = device
     if model.pheromone is not None:
@@ -284,6 +285,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                     model.wave_boost = wave_boost
                     model.cautious_diff_adam = cautious_diff_adam
                     model.stale_diff_adam = stale_diff_adam
+                    model.tile_opt = tile_opt
                     model.quantized_adam = quantized_adam
                     model.core_lr_scale = c_cfg.core_lr_scale
                     model.core.to(device)
@@ -404,6 +406,7 @@ def main() -> None:
     p.add_argument("--sliding-window", type=int, default=0, help="Sliding-window attention span (0=full causal).")
     p.add_argument("--hybrid-linear-ratio", type=int, default=0, help="Hybrid N:1 linear-to-full attention ratio (e.g., 3 for 3:1).")
     p.add_argument("--quantized-adam", action="store_true", help="Quantize per-tile Adam moments to INT8 (~4x smaller optimizer state).")
+    p.add_argument("--tile-opt", choices=["adam", "muon", "muon8"], default="adam", help="Per-tile optimizer (adam, muon, or 8-bit paged muon8, Arm V8-O1).")
     p.add_argument("--packed-slab", action="store_true", help="Use contiguous PackedSlabStore (tiles.slab) for sequential NVMe I/O.")
     p.add_argument("--wsd-warmup", type=int, default=0, help="WSD continual LR warmup steps.")
     p.add_argument("--wsd-stable", type=int, default=0, help="WSD continual LR stable steps.")
@@ -468,10 +471,11 @@ def main() -> None:
                    stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every,
                    target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads,
                    wave_boost=args.wave_boost, cautious_diff_adam=args.cautious_diff_adam,
-                   stale_diff_adam=args.stale_diff_adam, episodic_cfg=ep_cfg)
+                   stale_diff_adam=args.stale_diff_adam, episodic_cfg=ep_cfg, tile_opt=args.tile_opt)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
+                                                  "tile_opt": args.tile_opt,
                                                   "pheromone": vars(p_cfg) if p_cfg else None,
                                                   "delta_pheromone": vars(d_cfg) if d_cfg else None,
                                                   "continual": vars(c_cfg), **report}, indent=2), encoding="utf-8")

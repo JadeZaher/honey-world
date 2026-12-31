@@ -63,7 +63,9 @@ def _unpack_moment(entry: torch.Tensor | tuple, dtype: torch.dtype) -> torch.Ten
     return entry
 
 
-def _move_moment(entry: torch.Tensor | tuple, device: torch.device | str) -> torch.Tensor | tuple:
+def _move_moment(entry: torch.Tensor | tuple | None, device: torch.device | str) -> torch.Tensor | tuple | None:
+    if entry is None:
+        return None
     if isinstance(entry, tuple) and len(entry) == 2:
         sc = entry[1].to(device) if isinstance(entry[1], torch.Tensor) else entry[1]
         return (entry[0].to(device), sc)
@@ -154,6 +156,64 @@ def adam_step(parameters: list[torch.Tensor], gradients: list[torch.Tensor], sta
         state[name] = (_quantize_int8(m), _quantize_v_int8(v)) if quantized else (m, v)
     if stale_diff and global_step > 0:
         state["last_global_step"] = int(global_step)
+
+
+@torch.no_grad()
+def newton_schulz_5(g: torch.Tensor, steps: int = 5, eps: float = 1e-7) -> torch.Tensor:
+    """5-step quintic Newton-Schulz orthogonalization (Jordan / Moonlight) computed on the smaller Gram matrix."""
+    a, b, c = 3.4445, -4.7750, 2.0315
+    x = g.float()
+    transposed = x.size(0) > x.size(1)
+    if transposed:
+        x = x.t()
+    x = x / (x.norm() + eps)
+    for _ in range(steps):
+        gram = x @ x.t()
+        x = a * x + (b * gram + c * (gram @ gram)) @ x
+    if transposed:
+        x = x.t()
+    return x.to(g.dtype)
+
+
+@torch.no_grad()
+def muon_step(parameters: list[torch.Tensor], gradients: list[torch.Tensor], state: dict, lr: float, weight_decay: float,
+              momentum: float = 0.95, nesterov: bool = True, ns_steps: int = 5, betas: tuple[float, float] = (0.9, 0.999),
+              eps: float = 1e-8, quantized: bool = False, max_grad_norm: float = 0.0,
+              muon_lr_scale: float = 1.0) -> None:
+    """Hybrid 8-bit paged Muon step: single INT8 momentum buffer + Newton-Schulz + Moonlight RMS scaling on 2D matrices,
+    and FP32-scale INT8 AdamW on 1D norms/scalars (no `v` buffer stored for 2D tile matrices)."""
+    clip_grads(gradients, max_grad_norm)
+    beta1, beta2 = betas
+    state["step"] += 1
+    step = state["step"]
+    bias1, bias2 = 1 - beta1 ** step, 1 - beta2 ** step
+    for name, p, g in zip(state["names"], parameters, gradients):
+        if p.ndim == 2 and min(p.shape) >= 2:
+            if name not in state:
+                buf = g.clone()
+            else:
+                m_raw, _ = state[name]
+                buf = _unpack_moment(m_raw, p.dtype).mul(momentum).add_(g, alpha=1.0 - momentum)
+            u = g.mul(1.0 - momentum).add(buf, alpha=momentum) if (nesterov and step > 1) else buf
+            orth = newton_schulz_5(u, steps=ns_steps, eps=eps)
+            rms_scale = 0.2 * math.sqrt(max(p.size(0), p.size(1))) * muon_lr_scale
+            p.mul_(1.0 - lr * weight_decay)
+            p.add_(orth, alpha=-lr * rms_scale)
+            state[name] = (_quantize_int8(buf) if quantized else buf, None)
+        else:
+            if name not in state or state[name][1] is None:
+                m = torch.zeros_like(p)
+                v = torch.zeros_like(p)
+            else:
+                m_raw, v_raw = state[name]
+                m = _unpack_moment(m_raw, p.dtype)
+                v = _unpack_moment(v_raw, p.dtype)
+            m.mul_(beta1).add_(g, alpha=1 - beta1)
+            v.mul_(beta2).addcmul_(g, g, value=1 - beta2)
+            denom = (v.sqrt() / bias2 ** 0.5).add_(eps)
+            p.add_(m / denom, alpha=-lr / bias1)
+            p.mul_(1.0 - lr * weight_decay)
+            state[name] = (_quantize_int8(m), _quantize_v_int8(v)) if quantized else (m, v)
 
 
 def tile_parameters(tile: Tile) -> list[torch.Tensor]:
@@ -362,11 +422,13 @@ class ResidentCache:
         self.device = torch.device("cpu")
 
     def resident_bytes(self) -> int:
-        """Bytes of tile tensors in memory (handles FP32 and INT8 quantized moments)."""
+        """Bytes of tile tensors in memory (handles FP32, INT8 quantized moments, and Muon single-buffer state)."""
         moments = 0
         for state in self.adam.values():
             for name in state_names(state):
                 for entry in state[name]:
+                    if entry is None:
+                        continue
                     t = entry[0] if isinstance(entry, tuple) else entry
                     moments += t.numel() * t.element_size()
         return sum(p.numel() * p.element_size() for tile in self.tiles.values() for p in tile_parameters(tile)) + moments
