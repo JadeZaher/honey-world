@@ -2650,6 +2650,42 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - greedy (T=0.0): ` dodinad->pagipod->t5ay->dal. ANS: dal`
   - nucleus (T=0.8, p=0.9, d=2.26): ` dodinad->pagipod->t5ay->dal. ANS: dal`
 
+---
+
+## `tiles-v8-c1-hnet-longctx-d4-s7` (Arm V8-C1: **H-Net Causal Conv1d Dynamic Chunking (`1,024B → 256` patches) — `dev_bpb=2.8574` (`-0.7726` vs flat 256B), `ratio=3.16–3.40`, FALSIFIED for byte-exact random-symbol copying under mean-pooling!**)
+- **Date:** 2026-12-31
+- **Config:** `1,082,624` core+tile params (`dense-4`, `--window 1024 --stage2-patches 256 --hnet-patcher --hnet-ratio 4.0 --hnet-ratio-weight 0.03 --max-patch-bytes 8 --tile-opt muon8 --packed-slab --quantized-adam --grad-clip 1.0`, bias-free causal 2-layer depthwise-separable `Conv1d(k=4)` + batched EMA decoder), `3,000` steps on `gi-longctx-hop2-v1` (`12,000` lines, `4.64 MB`, `368,452` unique symbols, `overlap=0`), `lr=1.5e-3`, WSD `(50, 2450, 500)`, `batch=8`, `seed=7`, `mean_step_seconds=0.810` (`2,458.4s` = `40m58s`), `tiles.slab=5.7M`, `pages_read=40, pages_written=40`, `skipped_steps=0`, `rollbacks=0`.
+- **Curve (`window=1024` `dev_bpb`):** `300: 3.3461` -> `600: 2.9665` -> `900: 2.9046` -> `1200: 2.8893` -> `1500: 2.8759` -> `1800: 2.8704` -> `2100: 2.8674` -> `2400: 2.8657` -> `2700: 2.8608` -> **`3000: 2.8574`** (`-0.7726 bpb` below flat-256B `V8-O1` `3.6300`).
+- **Dynamic Compression vs Flat-256B Baseline (`V8-O1`):**
+  - `V8-O1` (`window=256`, byte-exact): `SHORT-HOP2-FWD 100.0%`, `LONG-HOP2-DIST16 0.0%`, `LONG-HOP2-DIST24 0.0%`, `LONG-HOP2-BRK16 33.3%`, `dev_bpb=3.6300`.
+  - `V8-C1` (`window=1024`, H-Net `mean-pool` patches): **`ratio = 3.16–3.40 bytes/patch`** (on target vs `4.0`!), **`dev_bpb = 2.8574`**, `SHORT-HOP2-FWD 0.0%`, `LONG-HOP2-DIST16 0.0%`, `LONG-HOP2-DIST24 0.0%`, `LONG-HOP2-BRK16 100.0%` (abstention prior — sample emitted `kevekek5->vevivuc->NONE. ANS: UNKNOWN`).
+- **Root-Cause Insight (Clean Scientific Falsification):**
+  - `mean`-pooling `~3.3` high-entropy random CVC bytes inside each patch collapses letter identity & ordering (`vavequm` -> unordered bag-of-3-bytes average), AND decoding strictly from the *previous completed* patch `Z_{p-1}` blurs byte-level copying.
+  - **Architectural takeaway:** Standalone mean-pooled dynamic chunking **excels at sequence compression** (`-0.7726 bpb`, `ratio=3.16–3.40`), while **byte-exact identifier/symbol copying requires a byte-exact bypass or episodic K/V bank** (like `V8-M1d`'s `Titans-MAC` `EpisodicMemoryBank`).
+- **Verdict:** **FALSIFIED** on `+30 pp` `LONG-HOP2-DIST16/24` EM; **CONFIRMED** compression target (`ratio=3.16–3.40`) and `dev_bpb` drop (`3.6300 → 2.8574`).
+
+| Category | Exact Match (%) | Correct / Total | Mean Bytes | Bytes/Patch |
+| :--- | ---: | ---: | ---: | ---: |
+| `SHORT-HOP2-FWD` | 0.0% | 0/24 | 45.4 | 3.16 |
+| `LONG-HOP2-DIST16` | 0.0% | 0/24 | 395.0 | 3.37 |
+| `LONG-HOP2-DIST24` | 0.0% | 0/24 | 559.0 | 3.40 |
+| `LONG-HOP2-BRK16` | 100.0% | 24/24 | 395.3 | 3.35 |
+
+### Verbatim Samples
+- **SHORT-HOP2-FWD** (`54B`, `exp='mme1'`, `pred='cucuc'`, `ratio=2.84`): `Facts: vavequm->zifirif. zifirif->mme1. Q: vavequm? A: ... ->zifirif. zifirif->mme1. Q: vavequm? A:`
+  - greedy (T=0.0): ` gawawaw->cicicic->cicic. ANS: cucuc`
+  - nucleus (T=0.8, p=0.9): ` pigozin->eocepuz->gofebag. ANS: rokobag`
+- **LONG-HOP2-DIST16** (`394B`, `exp='gofusas'`, `pred='UNKNOWN'`, `ratio=3.37`): `Facts: fobaxoq->xuhokuxaj. xuhokuxaj->gofusas. vovopow->kaboqof. gomoqihos0->jir ... ur3. vexebalir->qubuzox9. Q: fobaxoq? A:`
+  - greedy (T=0.0): ` nawawaw->vivivir->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): ` xarazih->wegixej->winunab. ANS: puqinig`
+- **LONG-HOP2-DIST24** (`565B`, `exp='vutagub'`, `pred='sasasas'`, `ratio=3.38`): `Facts: qunatewuq6->kadigoq. kadigoq->vutagub. hitogigin7->muqobewep3. gucidiv->p ... . lugolag6->tukuquxek. Q: qunatewuq6? A:`
+  - greedy (T=0.0): ` tatatatug5->teteret->sateset. ANS: sasasas`
+  - nucleus (T=0.8, p=0.9): ` tofutineb2->sefisenuz->taxecapaq. ANS: cafalanax`
+- **LONG-HOP2-BRK16** (`401B`, `exp='UNKNOWN'`, `pred='UNKNOWN'`, `ratio=3.34`): `Facts: kehemel4->visohev3. rejukuz->batemom4. feronupuf4->lepisos2. bukuler7->so ... bor. vazixuv->cusihekax. Q: kehemel4? A:`
+  - greedy (T=0.0): ` kevekek5->vevivuc->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): ` buzifuk8->lilegeqel3->rihigeziq. ANS: duxezizep`
+
+
 
 
 
