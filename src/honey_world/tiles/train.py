@@ -75,7 +75,11 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
                 w2 = torch.from_numpy(np.asarray(corpus.data[base + win : base + 2 * win], dtype=np.int64)).unsqueeze(0).to(device)
                 model.episodic_mem.reset(1)
                 commit_window_fast_state(model, w1, commit_from=0)
-                logits = S.predict(model, w2)
+                if getattr(model, "patcher", None) is not None or getattr(model, "deliberation", None) is not None:
+                    from .hierarchy import hierarchical_predict
+                    logits, _ = hierarchical_predict(model, w2)
+                else:
+                    logits = S.predict(model, w2)
                 total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), w2[:, 1:].reshape(-1), reduction="sum").item()
                 count += w2[:, 1:].numel()
         else:

@@ -83,3 +83,42 @@ def test_factored_pk_topk_exact_parity_k1024_and_1m_speed() -> None:
     assert tv.shape == (1, 1, 4) and ti.shape == (1, 1, 4)
     assert int(ti.max().item()) < 1_000_000
     assert ms < 5.0, f"1M-tile factored_pk_topk too slow: {ms:.2f} ms"
+
+
+def test_dev_bits_uses_hierarchical_predict_for_ouro_plus_mac() -> None:
+    import math
+    import numpy as np
+    import torch.nn.functional as F
+    from honey_world.text_data import ByteCorpus
+    from honey_world.tiles.hierarchy import hierarchical_predict
+    from honey_world.tiles.infer import predict
+    from honey_world.tiles.train import dev_bits
+
+    cfg = TilesConfig(
+        vocab_size=257, d_model=32, n_tiles=4, visits=1, ffn_mult=2, n_heads=2,
+        alibi=True, waves=2, pre_norm=True, residual_scale=0.5,
+        attn_out_proj=True, qk_norm=True, episodic_slots=16,
+    )
+    m = build(cfg, None, capacity=4, seed=7, episodic_cfg=EpisodicConfig(slots=16, write_per_window=16))
+    attach_hierarchy(m, delib_cfg=DeliberationConfig(d_model=32, max_steps=3, ouro_mode=True, ouro_beta=0.05))
+    # Force non-trivial anchor_proj so Ouro logits strictly differ from flat 1-pass predict().
+    with torch.no_grad():
+        m.deliberation.anchor_proj.weight.normal_(0.0, 0.25)
+
+    win = 16
+    raw = np.arange(win * 40, dtype=np.uint8) % 90 + 32
+    corpus = ByteCorpus(raw, window=win, dev_fraction=0.1)
+    # Manually compute 1-pair expected bpb using hierarchical_predict vs flat predict.
+    base = corpus.dev_start
+    w1 = torch.from_numpy(np.asarray(corpus.data[base : base + win], dtype=np.int64)).unsqueeze(0)
+    w2 = torch.from_numpy(np.asarray(corpus.data[base + win : base + 2 * win], dtype=np.int64)).unsqueeze(0)
+    m.episodic_mem.reset(1)
+    commit_window_fast_state(m, w1, commit_from=0)
+    h_logits, _ = hierarchical_predict(m, w2)
+    f_logits = predict(m, w2)
+    h_bpb = F.cross_entropy(h_logits[:, :-1].reshape(-1, h_logits.size(-1)), w2[:, 1:].reshape(-1)).item() / math.log(2)
+    f_bpb = F.cross_entropy(f_logits[:, :-1].reshape(-1, f_logits.size(-1)), w2[:, 1:].reshape(-1)).item() / math.log(2)
+    assert abs(h_bpb - f_bpb) > 1e-3, "Test setup must separate Ouro vs flat logits"
+
+    got = dev_bits(m, corpus, torch.device("cpu"), windows=2)
+    assert abs(got - h_bpb) < 1e-4, f"dev_bits must use hierarchical_predict ({h_bpb:.5f}), got {got:.5f} (flat={f_bpb:.5f})"
