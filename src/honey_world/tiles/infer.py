@@ -110,8 +110,10 @@ def sum_tiles(model: TiledModel, ctx: torch.Tensor, tokens: torch.Tensor, routes
             if model.delta_pheromone is not None and model.core.w_pq is not None and model.core.w_po is not None:
                 d_mem = (model.delta_pheromone.tile_matrix(tile, x.device, tokens.size(0)), model.core.w_pq, model.core.w_po)
             vel_vis = vel_flat[index] if vel_flat is not None else None
+            ep_ctx = model.episodic_mem.wave_context(wave, x.device, tokens.size(0)) if model.episodic_mem is not None else None
             out = model.cache.get(tile)(x.detach(), flat.detach(), s, p, all_seq, width,
-                                        pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem, velocity=vel_vis)
+                                        pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem,
+                                        velocity=vel_vis, episodic=ep_ctx)
             tile_sum[index] += out * g_tile if g_tile is not None else out
     return tile_sum
 
@@ -135,8 +137,10 @@ def predict(model: TiledModel, tokens: torch.Tensor) -> torch.Tensor:
 
 @torch.no_grad()
 def commit_window_fast_state(model: TiledModel, tokens: torch.Tensor, commit_from: int = 0) -> None:
-    """Commit newly evicted positions `>= commit_from` of `tokens` [B, T] into `delta_pheromone` at test time."""
-    if model.delta_pheromone is None or model.core.w_pk is None or model.core.w_pv is None or model.core.w_beta is None:
+    """Commit newly evicted positions `>= commit_from` of `tokens` [B, T] into fast-weight / episodic banks."""
+    has_delta = model.delta_pheromone is not None and model.core.w_pk is not None and model.core.w_pv is not None and model.core.w_beta is not None
+    has_ep = model.episodic_mem is not None
+    if not has_delta and not has_ep:
         return
     new_slice = tokens[:, commit_from:]
     if new_slice.numel() == 0:
@@ -144,44 +148,59 @@ def commit_window_fast_state(model: TiledModel, tokens: torch.Tensor, commit_fro
     u = model.core.emb(tokens)
     scale = model.cfg.residual_scale
     seq, pos = batch_grid(tokens)
-    post_flat = post_doc_end_mask_flat(tokens) if model.delta_pheromone.cfg.reset_on_doc_end else None
+    post_flat = post_doc_end_mask_flat(tokens) if (has_delta and model.delta_pheromone.cfg.reset_on_doc_end) else None
     staged_delta: list[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor]] = []
     staged_sal: list[torch.Tensor] = []
     emb_dist = (u - u.mean(dim=1, keepdim=True)).norm(dim=-1)
     sal_flat = ((emb_dist - emb_dist.mean(dim=1, keepdim=True)) / (emb_dist.std(dim=1, keepdim=True, unbiased=False) + 1e-6)).reshape(-1)
+    u_waves: list[torch.Tensor] = []
     u_prev: torch.Tensor | None = None
     for w in range(model.cfg.waves):
+        u_waves.append(u)
         vel_w = (u - u_prev) if ((model.cfg.wave_velocity or model.cfg.diff_route_vel) and u_prev is not None) else None
         bias = model.pheromone.route_affinity(u) if model.pheromone is not None else None
         rw, gw = model.core.route_gates(u, route_bias=bias, wave=w, cap_active=False, velocity=vel_w if model.cfg.diff_route_vel else None)
         tile_sum = torch.zeros_like(u).reshape(-1, u.size(-1))
         vel_flat = vel_w.reshape(-1, u.size(-1)) if (model.cfg.wave_velocity and vel_w is not None) else None
+        ep_ctx = model.episodic_mem.wave_context(w, u.device, tokens.size(0)) if has_ep else None
         for tile in torch.unique(rw).tolist():
             index, g_tile = visit_gates(rw, gw, tile)
             x, flat, s, p, all_seq, width = model._tile_inputs(u, index, seq, pos)
             p_vec = model.pheromone.tile_context(tile, x.device, batch_size=tokens.size(0)) if model.pheromone is not None else None
-            d_mem = (model.delta_pheromone.tile_matrix(tile, x.device, tokens.size(0)), model.core.w_pq, model.core.w_po)
+            d_mem = (model.delta_pheromone.tile_matrix(tile, x.device, tokens.size(0)), model.core.w_pq, model.core.w_po) if has_delta else None
             vel_vis = vel_flat[index] if vel_flat is not None else None
             out, att_ctx = model.cache.get(tile)(
                 x, flat, s, p, all_seq, width, pheromone=p_vec, act_pheromone=p_vec,
-                delta_mem=d_mem, return_attended=True, velocity=vel_vis,
+                delta_mem=d_mem, return_attended=True, velocity=vel_vis, episodic=ep_ctx,
             )
-            valid = p >= commit_from
-            if post_flat is not None:
-                valid = valid & post_flat[index]
-            if valid.any():
-                staged_delta.append((tile, att_ctx[valid].detach(), out[valid].detach(), s[valid]))
-                staged_sal.append(sal_flat[index[valid]])
+            if has_delta:
+                valid = p >= commit_from
+                if post_flat is not None:
+                    valid = valid & post_flat[index]
+                if valid.any():
+                    staged_delta.append((tile, att_ctx[valid].detach(), out[valid].detach(), s[valid]))
+                    staged_sal.append(sal_flat[index[valid]])
             tile_sum[index] += out * g_tile if g_tile is not None else out
-        if w < model.cfg.waves - 1:
+        if w < model.cfg.waves - 1 or has_ep:
             u_prev = u
             u = u + scale * tile_sum.view_as(u)
-    flower_ids = extract_flower_ids(new_slice, model.delta_pheromone.n_regions, fallback=model.delta_pheromone.active_flower)
-    doc_end = (new_slice == DOC_END).any(dim=1)
-    model.delta_pheromone.update_out_of_place(
-        staged_delta, model.core.w_pk, model.core.w_pv, model.core.w_beta,
-        detach=True, salience_list=staged_sal, flower_ids=flower_ids, doc_end_mask=doc_end,
-    )
+    if has_delta:
+        flower_ids = extract_flower_ids(new_slice, model.delta_pheromone.n_regions, fallback=model.delta_pheromone.active_flower)
+        doc_end = (new_slice == DOC_END).any(dim=1)
+        model.delta_pheromone.update_out_of_place(
+            staged_delta, model.core.w_pk, model.core.w_pv, model.core.w_beta,
+            detach=True, salience_list=staged_sal, flower_ids=flower_ids, doc_end_mask=doc_end,
+        )
+    if has_ep:
+        # Match train-time salience using surprisal + emb_dist (free from the already-computed wave output `u`).
+        logits = model.core.logits(u)
+        tok_ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none")
+        surprisal = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
+        surprisal[:, :-1] = tok_ce.view(tokens.size(0), tokens.size(1) - 1)
+        def _z(t: torch.Tensor) -> torch.Tensor:
+            return (t - t.mean(dim=1, keepdim=True)) / (t.std(dim=1, keepdim=True, unbiased=False) + 1e-6)
+        ep_sal = _z(surprisal) + _z(emb_dist)
+        model.episodic_mem.update(u_waves, ep_sal, tokens, commit_from=commit_from)
 
 
 @torch.no_grad()
@@ -241,8 +260,10 @@ def _step_one_wave_cache(
             d_mem = None
             if model.delta_pheromone is not None and model.core.w_pq is not None and model.core.w_po is not None:
                 d_mem = (model.delta_pheromone.tile_matrix(tile_id, dev, 1), model.core.w_pq, model.core.w_po)
+            ep_ctx = model.episodic_mem.wave_context(w, dev, 1) if model.episodic_mem is not None else None
             out = model.cache.get(tile_id)(x_last, flat, s_one, p_one, all_seq, length,
-                                           pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem, velocity=vel_last)
+                                           pheromone=p_vec, act_pheromone=p_vec, delta_mem=d_mem,
+                                           velocity=vel_last, episodic=ep_ctx)
             delta_last = delta_last + (out * gw_last[slot] if gw_last is not None else out)
         u_prev_cur = u_cur
         u_cur = u_cur + scale * delta_last.unsqueeze(0)

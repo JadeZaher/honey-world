@@ -108,7 +108,7 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
         if "active_flower" in dr:
             dp_out["active_flower"] = dr["active_flower"].clone()
         payload["delta_pheromone"] = dp_out
-    for opt_key in ("patcher", "deliberation", "hierarchy_opt"):
+    for opt_key in ("patcher", "deliberation", "hierarchy_opt", "episodic"):
         if opt_key in rec:
             payload[opt_key] = rec[opt_key]
     torch.save(payload, dst_pages / "core.pt")

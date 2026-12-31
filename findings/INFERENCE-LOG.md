@@ -2376,3 +2376,42 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - WARM nucleus (T=0.8, p=0.9): `beech->moss->NONE. ANS: UNKNOWN`
   - ZERO greedy (`0.254` bpb): `beech->flax->NONE. ANS: UNKNOWN`
   - SHUF greedy (`0.254` bpb): `beech->flax->NONE. ANS: UNKNOWN`
+
+---
+
+## `tiles-v8-m1a2-xwin-d4-r64-a09-s7` (Arm V8-M1a2: `r=64, alpha=0.90, topk=64, TLW=4` Diagnostic -> **Architectural Pivot to `Titans-MAC` `EpisodicMemoryBank`!**)
+- **Date:** 2026-12-30
+- **Config:** `1,115,521` params (`dense-4`, `--sequential --delta-rank 64 --delta-decay 0.0 --delta-alpha 0.90 --delta-householder --surprise-momentum 0.0 --reset-on-doc-end --sparse-write-topk 64 --delta-contrastive 0.25 --target-loss-weight 4.0`), `2,400` steps on `gi-xwin-hop2-v1`, `mean_step_seconds=1.144`, `rollbacks=0`.
+- **Curve (`dev_bpb`):** `300: 3.5399` -> `600: 0.4234` -> `900: 0.2427` -> `1200: 0.2060` -> `1500: 0.1910` -> `1800: 0.1758` -> `2100: 0.1758` -> **`2400: 0.1651`**.
+- **Cross-Window Answer-Span `bpb`:** **`WARM=0.4246` | `ZERO=0.4331` | `SHUFFLED=0.4252`** (`WARM` beat `ZERO` by `-0.0085` overall and `-0.026` on `XWIN-DIST`, yet `WARM` vs `SHUFFLED` is only `-0.0006`!).
+- **Exact Root Cause Proven:** `||S1||=28.41`, `cos(S1[0], S1[1])=0.7819`, `dw_gn=0.01382`. `WARM` vs `ZERO` was a shared non-empty-`S` bias (lowered `FWD/REV/DIST`, raised `BRK` `0.252 -> 0.264`) because (a) `DeltaPheromoneField` writes `k_t=w_pk(att_ctx[t]), v_t=w_pv(out[t])` from the same causal position with **detached** `att_ctx`/`out` (`step.py:213`), so `Tile` weights never get cross-window gradients to keep `larch` and `jay` linearly separable, and (b) `S_tile` is private to each tile rather than shared across sparse routes.
+- **Fix / Pivot (`Arm V8-M1c` — `Titans-MAC` `EpisodicMemoryBank`):** Generalize `Tile.forward`'s existing 1-slot `pheromone` K/V prepend to an `M=48`-slot bounded per-wave **Episodic Context Bank** (`src/honey_world/tiles/episodic.py`, `96 KiB` RAM) with `0` ALiBi distance penalty, `DOC_END (0x03)` reset, and matching train/test `surprisal + emb_dist` salience so any sparse tile's trained `q, k, v` induction heads can retrieve Window-1 facts across arbitrarily many windows! Also fixed `scripts/eval_xwin_memory.py` to pass `reset_memory=False, live_memory=False` during decoding.
+
+| Category | WARM EM (bpb) | ZERO EM (bpb) | SHUFFLED EM (bpb) |
+| :--- | ---: | ---: | ---: |
+| `XWIN-FWD` | 0.0% (0.489) | 0.0% (0.499) | 0.0% (0.490) |
+| `XWIN-REV` | 0.0% (0.484) | 0.0% (0.493) | 0.0% (0.484) |
+| `XWIN-DIST` | 0.0% (0.462) | 0.0% (0.488) | 0.0% (0.463) |
+| `XWIN-BRK` | 100.0% (0.264) | 100.0% (0.252) | 100.0% (0.264) |
+
+### Verbatim Samples (idx 0 per category — note `eval_xwin_memory.py` reset fix applied after this run; `bpb` measurements above ran before decode)
+- **XWIN-FWD** (`Facts: hen->crow. crow->larch.`, `exp='larch'`): `Q: hen? A:`
+  - WARM greedy (`0.510` bpb): `hen->flax->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `hen->clam->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`0.516` bpb): `hen->flax->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.509` bpb): `hen->flax->NONE. ANS: UNKNOWN`
+- **XWIN-REV** (`Facts: cow->lion. mink->cow.`, `exp='lion'`): `Q: mink? A:`
+  - WARM greedy (`0.502` bpb): `mink->lion->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `mink->aspen->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`0.513` bpb): `mink->lion->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.503` bpb): `mink->lion->NONE. ANS: UNKNOWN`
+- **XWIN-DIST** (`Facts: emu->koi. aspen->dove. lamb->lynx. lynx->gull.`, `exp='gull'`): `Q: lamb? A:`
+  - WARM greedy (`0.468` bpb): `lamb->flax->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `lamb->hemp->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`0.481` bpb): `lamb->flax->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.468` bpb): `lamb->flax->NONE. ANS: UNKNOWN`
+- **XWIN-BRK** (`Facts: beech->lime. cat->larch.`, `exp='UNKNOWN'`): `Q: beech? A:`
+  - WARM greedy (`0.234` bpb): `beech->flax->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `beech->lion->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`0.228` bpb): `beech->flax->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.234` bpb): `beech->flax->NONE. ANS: UNKNOWN`

@@ -18,6 +18,7 @@ from . import step as S
 from .checkpoint import copy_best_core, load_train_state, restore_best_core, save_train_state
 from .continual import ContinualConfig, MicroReplayBuffer, wsd_lr
 from .delta_pheromone import DeltaPheromoneConfig
+from .episodic import EpisodicConfig
 from .model import TilesConfig
 from .pheromone import PheromoneConfig
 from .specialist import mount_specialist_pack, save_specialist_pack, unmount_specialist_pack
@@ -106,7 +107,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           mount_pack: Path | None = None, freeze_base: bool = True, grad_clip: float = 1.0,
           stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100,
           target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None,
-          wave_boost: float = 0.0, cautious_diff_adam: bool = False, stale_diff_adam: bool = False) -> dict:
+          wave_boost: float = 0.0, cautious_diff_adam: bool = False, stale_diff_adam: bool = False,
+          episodic_cfg: EpisodicConfig | None = None) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -129,7 +131,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
                         pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles,
                         delta_cfg=delta_cfg, delta_contrastive=delta_contrastive, packed_slab=packed_slab,
-                        quantized_adam=quantized_adam, core_lr_scale=c_cfg.core_lr_scale)
+                        quantized_adam=quantized_adam, core_lr_scale=c_cfg.core_lr_scale,
+                        episodic_cfg=episodic_cfg)
     model.grad_clip = grad_clip
     model.target_loss_weight = target_loss_weight
     model.wave_boost = wave_boost
@@ -384,6 +387,8 @@ def main() -> None:
     p.add_argument("--stage3-delib", type=int, default=0, help="Attach Stage-3 Huginn DeliberationController with max_steps (e.g. 3).")
     p.add_argument("--target-loss-weight", type=float, default=1.0, help="Loss weight multiplier on answer/trace target spans (Arm V7-D).")
     p.add_argument("--contrastive-quads", type=str, default=None, help="Path to contrastive_quads.npy [N, 4, 256] for 4-view micro-batching (Arm V7-D).")
+    p.add_argument("--episodic-slots", type=int, default=0, help="Titans-MAC bounded per-wave episodic K/V slots (Arm V8-M1c).")
+    p.add_argument("--episodic-write", type=int, default=48, help="Max salient tokens written per window into episodic bank.")
     args = p.parse_args()
     hw = detect_hardware(preferred_device=args.device, n_tiles=args.tiles)
     resolved_device = hw.device
@@ -405,8 +410,12 @@ def main() -> None:
         sliding_window=args.sliding_window, hybrid_linear_ratio=args.hybrid_linear_ratio,
         attn_out_proj=args.attn_out_proj, qk_norm=args.qk_norm, pos_mode=args.pos_mode,
         diff_attn=args.diff_attn, wave_velocity=args.wave_velocity, diff_route_vel=args.diff_route_vel,
+        episodic_slots=args.episodic_slots,
     )
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
+    ep_cfg = EpisodicConfig(
+        slots=args.episodic_slots, write_per_window=args.episodic_write, reset_on_doc_end=args.reset_on_doc_end,
+    ) if args.episodic_slots > 0 else None
     d_cfg = (DeltaPheromoneConfig(
         args.delta_rank, args.delta_decay, args.delta_alpha,
         sparse_topk=args.sparse_write_topk, flower_regions=args.flower_regions,
@@ -428,7 +437,7 @@ def main() -> None:
                    stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every,
                    target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads,
                    wave_boost=args.wave_boost, cautious_diff_adam=args.cautious_diff_adam,
-                   stale_diff_adam=args.stale_diff_adam)
+                   stale_diff_adam=args.stale_diff_adam, episodic_cfg=ep_cfg)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,

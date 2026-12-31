@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from .delta_pheromone import DeltaPheromoneConfig, DeltaPheromoneField
+from .episodic import EpisodicConfig, EpisodicMemoryBank
 from .model import Core, TilesConfig
 from .pager import L2PageStore, PackedSlabStore, PageStore, ResidentCache
 from .pheromone import PheromoneConfig, PheromoneField
@@ -37,6 +38,8 @@ def save_model(model: TiledModel, root: Path) -> None:
             "regions": model.delta_pheromone.regions.detach().cpu(),
             "active_flower": model.delta_pheromone.active_flower.detach().cpu(),
         }
+    if model.episodic_mem is not None:
+        payload["episodic"] = {"cfg": vars(model.episodic_mem.cfg)}
     if getattr(model, "patcher", None) is not None:
         payload["patcher"] = {"cfg": vars(model.patcher.cfg), "state": {k: v.detach().cpu() for k, v in model.patcher.state_dict().items()}}
     if getattr(model, "deliberation", None) is not None:
@@ -89,7 +92,8 @@ def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
           pheromone_streams: int = 1, detach_write: bool = False, l2_tiles: int = 0,
           delta_cfg: DeltaPheromoneConfig | None = None, delta_contrastive: float = 0.0,
           packed_slab: bool = False, quantized_adam: bool = False, core_lr_scale: float = 1.0,
-          cautious_diff_adam: bool = False, stale_diff_adam: bool = False) -> TiledModel:
+          cautious_diff_adam: bool = False, stale_diff_adam: bool = False,
+          episodic_cfg: EpisodicConfig | None = None) -> TiledModel:
     """A model over a page store (or in memory only when `root` is None) keeping `capacity` tiles resident."""
     from .step import TiledModel
 
@@ -100,11 +104,12 @@ def build(cfg: TilesConfig, root: Path | None, capacity: int, seed: int = 0,
         store = L2PageStore(root, l2_tiles, backing=backing) if l2_tiles > 0 else backing
     field = PheromoneField(cfg.n_tiles, cfg.d_model, pheromone_cfg, batch_size=pheromone_streams) if pheromone_cfg is not None else None
     dfield = DeltaPheromoneField(cfg.n_tiles, delta_cfg, batch_size=pheromone_streams) if delta_cfg is not None else None
+    ep_mem = EpisodicMemoryBank(cfg.waves, cfg.d_model, episodic_cfg, batch_size=pheromone_streams) if episodic_cfg is not None else None
     return TiledModel(cfg, Core(cfg, seed), ResidentCache(cfg, store, capacity), pheromone=field,
                       jepa_weight=jepa_weight, detach_write=detach_write, delta_pheromone=dfield,
                       delta_contrastive=delta_contrastive, quantized_adam=quantized_adam,
                       core_lr_scale=core_lr_scale, cautious_diff_adam=cautious_diff_adam,
-                      stale_diff_adam=stale_diff_adam)
+                      stale_diff_adam=stale_diff_adam, episodic_mem=ep_mem)
 
 
 def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bool = False) -> TiledModel:
@@ -135,7 +140,14 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bo
             d_field.regions.copy_(dr["regions"])
         if "active_flower" in dr and dr["active_flower"].shape == d_field.active_flower.shape:
             d_field.active_flower.copy_(dr["active_flower"])
-    model = TiledModel(config, core, cache, pheromone=p_field, delta_pheromone=d_field)
+    ep_mem = None
+    if "episodic" in record:
+        er = record["episodic"]
+        ecfg = EpisodicConfig(**{k: er["cfg"][k] for k in EpisodicConfig.__dataclass_fields__ if k in er["cfg"]})
+        ep_mem = EpisodicMemoryBank(config.waves, config.d_model, ecfg, batch_size=1)
+    elif config.episodic_slots > 0:
+        ep_mem = EpisodicMemoryBank(config.waves, config.d_model, EpisodicConfig(slots=config.episodic_slots), batch_size=1)
+    model = TiledModel(config, core, cache, pheromone=p_field, delta_pheromone=d_field, episodic_mem=ep_mem)
     expected_names = list(model.core_adam["names"])
     loaded_adam = dict(record["adam"])
     loaded_adam["names"] = expected_names

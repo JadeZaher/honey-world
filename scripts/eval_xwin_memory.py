@@ -42,6 +42,7 @@ def _decode_win2(model, prompt: str, max_new: int, temperature: float = 0.0, top
         model, p_bytes, max_new=max_new, width=256,
         temperature=temperature, top_p=top_p if temperature > 0.0 else 1.0,
         stop_on_newline=True, sticky_decode_span=8,
+        reset_memory=False, live_memory=False,
     )
     return decode(out).strip()
 

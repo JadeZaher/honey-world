@@ -42,6 +42,7 @@ class TilesConfig:
     diff_attn: bool = False
     wave_velocity: bool = False
     diff_route_vel: bool = False
+    episodic_slots: int = 0
 
 
 def _apply_rope(x: torch.Tensor, positions: torch.Tensor, n_rope_heads: int) -> torch.Tensor:
@@ -114,7 +115,8 @@ class Tile(nn.Module):
                 pheromone: torch.Tensor | None = None, act_pheromone: torch.Tensor | None = None,
                 delta_mem: tuple[torch.Tensor, nn.Linear, nn.Linear] | None = None,
                 return_attended: bool = False,
-                velocity: torch.Tensor | None = None) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+                velocity: torch.Tensor | None = None,
+                episodic: tuple[torch.Tensor, torch.Tensor] | None = None) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
         """`x` [n, D] inputs of visited positions; `ctx` [B*T, D] all context rows; `seq`/`pos` of each
         visited position; `ctx_seq` of each context row and `width` rows per sequence. A position attends
         only to rows of its own sequence at or before it (O(n*T) memory, linear in batch size B).
@@ -145,6 +147,10 @@ class Tile(nn.Module):
         k_pos = torch.arange(width, device=x.device) if n_rope_heads > 0 else None
         k_p_all = self.k(pheromone) if pheromone is not None else None
         v_p_all = self.v(pheromone) if pheromone is not None else None
+        ep_in = (F.rms_norm(episodic[0], (d,)) if self.pre_norm else episodic[0]) if episodic is not None else None
+        k_ep_all = self.k(ep_in) if ep_in is not None else None
+        v_ep_all = self.v(ep_in) if ep_in is not None else None
+        v_ep_mask = episodic[1] if episodic is not None else None
         chunks = []
         order = []
         for bi in range(b):
@@ -203,6 +209,21 @@ class Tile(nn.Module):
                         s1 = torch.cat([p_s1, s1], dim=-1)
                         s2 = torch.cat([p_s2, s2], dim=-1)
                         v_b = torch.cat([v_p, v_b], dim=1)
+                    if k_ep_all is not None and v_ep_all is not None and v_ep_mask is not None:
+                        m_len = k_ep_all.size(1)
+                        k_eb = k_ep_all[bi].view(m_len, nh, dh).transpose(0, 1)
+                        v_eb = v_ep_all[bi].view(m_len, nh, dh).transpose(0, 1)
+                        if self.qk_norm:
+                            k_eb = F.rms_norm(k_eb, (dh,))
+                        ke1, ke2 = k_eb.chunk(2, dim=-1)
+                        es1 = torch.bmm(q1, ke1.transpose(1, 2)) * scale_d
+                        es2 = torch.bmm(q2, ke2.transpose(1, 2)) * scale_d
+                        bad_ep = (~v_ep_mask[bi]).view(1, 1, m_len)
+                        es1 = es1.masked_fill(bad_ep, float("-inf"))
+                        es2 = es2.masked_fill(bad_ep, float("-inf"))
+                        s1 = torch.cat([es1, s1], dim=-1)
+                        s2 = torch.cat([es2, s2], dim=-1)
+                        v_b = torch.cat([v_eb, v_b], dim=1)
                     lam = torch.sigmoid(self.diff_lambda).view(nh, 1, 1)
                     attn = s1.softmax(dim=-1) - lam * s2.softmax(dim=-1)
                     head_out = F.rms_norm(torch.bmm(attn, v_b), (dh,)) * (1.0 - 0.4)
@@ -220,6 +241,16 @@ class Tile(nn.Module):
                         p_score = torch.bmm(q_b, k_p.transpose(1, 2)) * (dh ** -0.5)  # [nh, n_b, 1]
                         scores = torch.cat([p_score, scores], dim=-1)             # [nh, n_b, T+1]
                         v_b = torch.cat([v_p, v_b], dim=1)                        # [nh, T+1, dh]
+                    if k_ep_all is not None and v_ep_all is not None and v_ep_mask is not None:
+                        m_len = k_ep_all.size(1)
+                        k_eb = k_ep_all[bi].view(m_len, nh, dh).transpose(0, 1)   # [nh, M, dh]
+                        v_eb = v_ep_all[bi].view(m_len, nh, dh).transpose(0, 1)   # [nh, M, dh]
+                        if self.qk_norm:
+                            k_eb = F.rms_norm(k_eb, (dh,))
+                        ep_score = torch.bmm(q_b, k_eb.transpose(1, 2)) * (dh ** -0.5)  # 0 ALiBi distance penalty
+                        ep_score = ep_score.masked_fill((~v_ep_mask[bi]).view(1, 1, m_len), float("-inf"))
+                        scores = torch.cat([ep_score, scores], dim=-1)            # [nh, n_b, M+T(+1)]
+                        v_b = torch.cat([v_eb, v_b], dim=1)
                     out_b = torch.bmm(scores.softmax(dim=-1), v_b).transpose(0, 1).reshape(nb, d)
             chunks.append(out_b)
             order.append(idx_b)

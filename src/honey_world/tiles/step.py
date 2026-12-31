@@ -8,6 +8,7 @@ import torch.nn.functional as F
 
 from .checkpoint import build, load, save_model
 from .delta_pheromone import DeltaPheromoneConfig, DeltaPheromoneField
+from .episodic import EpisodicConfig, EpisodicMemoryBank
 from .infer import DOC_END, extract_flower_ids, generate_fast, greedy, post_doc_end_mask_flat, predict, sum_tiles, visit_gates, visit_positions
 from .model import Core, TilesConfig, batch_grid
 from .pager import ResidentCache, adam_step, fresh_state, tile_parameters
@@ -22,10 +23,12 @@ class TiledModel:
                  detach_write: bool = False, delta_pheromone: DeltaPheromoneField | None = None,
                  delta_contrastive: float = 0.0, quantized_adam: bool = False, core_lr_scale: float = 1.0,
                  grad_clip: float = 0.0, target_loss_weight: float = 1.0, wave_boost: float = 0.0,
-                 cautious_diff_adam: bool = False, stale_diff_adam: bool = False) -> None:
+                 cautious_diff_adam: bool = False, stale_diff_adam: bool = False,
+                 episodic_mem: EpisodicMemoryBank | None = None) -> None:
         self.cfg, self.core, self.cache = cfg, core, cache
         self.lr, self.weight_decay, self.router_balance = lr, weight_decay, router_balance
         self.pheromone, self.delta_pheromone = pheromone, delta_pheromone
+        self.episodic_mem = episodic_mem
         self.delta_contrastive, self.jepa_weight, self.detach_write = delta_contrastive, jepa_weight, detach_write
         self.quantized_adam = quantized_adam
         self.core_lr_scale = core_lr_scale
@@ -51,11 +54,13 @@ class TiledModel:
         return flat[index], flat, seq[index], pos[index], seq, ctx.size(1)
 
     def reset_fast_state(self, batch_size: int = 1) -> None:
-        """Reset transient per-stream pheromone / associative matrices."""
+        """Reset transient per-stream pheromone / associative matrices / episodic context banks."""
         if self.pheromone is not None:
             self.pheromone.reset(batch_size)
         if self.delta_pheromone is not None:
             self.delta_pheromone.reset(batch_size)
+        if self.episodic_mem is not None:
+            self.episodic_mem.reset(batch_size)
 
     def _forward_and_salience(self, tokens: torch.Tensor, ctx: torch.Tensor) -> tuple:
         """Phase A: stream waves without autograd graphs and compute token salience + losses."""
@@ -188,8 +193,9 @@ class TiledModel:
                 p_in = p_raw.detach().requires_grad_() if use_p else (p_raw.detach() if p_raw is not None else None)
                 s_leaf = self.delta_pheromone.tile_matrix(tile, x.device, tokens.size(0)).detach().requires_grad_() if delta_active and self.delta_pheromone is not None else None
                 d_mem = (s_leaf, self.core.w_pq, self.core.w_po) if (delta_active and s_leaf is not None and self.core.w_pq is not None and self.core.w_po is not None) else None
+                ep_ctx = self.episodic_mem.wave_context(w, x.device, tokens.size(0)) if self.episodic_mem is not None else None
                 out, att_ctx = resident(x, flat, s, p, all_seq, width, pheromone=p_in, act_pheromone=p_in,
-                                        delta_mem=d_mem, return_attended=True, velocity=vel_in)
+                                        delta_mem=d_mem, return_attended=True, velocity=vel_in, episodic=ep_ctx)
                 grad_out = scale * (g_delta_w[index] * g_tile if g_tile is not None else g_delta_w[index])
                 is_frozen = tile in self.frozen_tiles
                 t_params = [] if is_frozen else list(tile_parameters(resident))
@@ -309,7 +315,9 @@ class TiledModel:
                                       core_grads: list[torch.Tensor], wave_counts: list[torch.Tensor], diff_active: bool,
                                       delta_active: bool, p_grad: torch.Tensor | None, s_grad: torch.Tensor | None,
                                       g_wpq: torch.Tensor | None, g_wpo: torch.Tensor | None,
-                                      staged_deposits: list, staged_delta: list, staged_delta_sal: list) -> tuple[float, float, float]:
+                                      staged_deposits: list, staged_delta: list, staged_delta_sal: list,
+                                      states: list[torch.Tensor] | None = None,
+                                      pos_sal: torch.Tensor | None = None) -> tuple[float, float, float]:
         """Compute cross-window write grads, apply Core AdamW step, adjust dynamic routing bias, and update fast fields."""
         write_grad_norm = 0.0
         if diff_active and self.pheromone is not None and self.core.write_proj is not None and self.core.write_gate is not None:
@@ -382,6 +390,8 @@ class TiledModel:
                 staged_deposits, diff_active, self.core.write_proj, self.core.write_gate,
                 self.detach_write, self.cfg.d_model, bool((tokens == DOC_END).all()), tokens.size(0),
             )
+        if self.episodic_mem is not None and states is not None and pos_sal is not None:
+            self.episodic_mem.update(states, pos_sal.view(tokens.size(0), tokens.size(1)), tokens)
         return write_grad_norm, delta_write_grad_norm, contrastive_val
 
     def step(self, tokens: torch.Tensor, surprise_threshold_bpb: float = 0.0) -> dict:
@@ -411,6 +421,7 @@ class TiledModel:
         w_gn, dw_gn, c_val = self._finish_core_and_fast_weights(
             tokens, ctx, total_delta, g_top, g_u, core_params, core_grads, wave_counts,
             diff_active, delta_active, p_grad, s_grad, g_wpq, g_wpo, staged_dep, staged_del, staged_sal,
+            states=states, pos_sal=pos_sal,
         )
         return {
             "loss": float(loss.detach()), "balance": float(balance_loss.detach()), "jepa": jepa_val,
