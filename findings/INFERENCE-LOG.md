@@ -2543,4 +2543,55 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - ZERO greedy (`4.6391` bpb): `ANShee. ANSmir. ANbir ANbig. ANbiss bis. Ab`
   - SHUF greedy (`0.3403` bpb): `beech->hawk->NONE. ANS: UNKNOWN`
 
+---
+
+## `tiles-v8-o1-muon8-openvocab-d4-s7` (Arm V8-O1: **8-Bit Paged Per-Tile Muon BREAKTHROUGH — `dev_bpb=1.3202`, `HOP2-FWD 95.8%`, `REV 91.7%`, `DIST 91.7%`, `BROKEN-UNK 100.0%` in HALF the steps & 17% FASTER!**)
+- **Date:** 2026-12-31
+- **Config:** `1,082,624` params (`dense-4`, `--tile-opt muon8 --packed-slab --quantized-adam --grad-clip 1.0`: single INT8 momentum buffer + 5-step quintic Newton-Schulz + Moonlight `0.2*sqrt(max(r,c))` RMS scaling on 2D tile matrices, FP32-scale INT8 AdamW on `Core` & 1D norms), `3,000` steps on `gi-hop2-openvocab-v1` (apples-to-apples vs `V7-G3`), `lr=1.5e-3`, WSD `(50, 2450, 500)`, `batch=8`, `resident=4`, `seed=7`, **`mean_step_seconds=0.497` (`1,501.0s` = `25m01s`, 17.0% faster than `V7-G3` `0.599 s/step`!)**, `resident_bytes_before_save=5,245,952` (vs `V7-G3` `6,294,528`), `tiles.slab=5.7M` (vs `V7-G3` `6.9M`), per-tile optimizer state **`273,907 B` vs `546,185 B` (`-49.9%`)**, `pages_read=40, pages_written=40`, `skipped_steps=0`, `rollbacks=0`.
+- **Curve (`dev_bpb` vs `V7-G3` `adam8`):**
+  - `300: 2.8308` (vs `2.9990`) -> `600: 2.2478` (vs `2.5144`) -> `900: 2.1224` (vs `2.3825`) -> `1200: 1.7133` (vs `2.3285`, **beat `V7-G3` final `1.7637` in `2.5×` fewer steps!**) -> `1500: 1.4780` (vs `2.2585`, **cleared `<1.50 bpb` bar!**) -> `1800: 1.4310` (vs `2.1820`) -> `2100: 1.3999` (vs `2.1631`) -> `2400: 1.3753` (vs `2.0008`) -> `2700: 1.3390` (vs `1.8467`) -> **`3000: 1.3202`** (vs `V7-G3` `1.7637` [`-0.4435`], **beating `V7-G3b` 6,000-step `1.3351` in HALF the steps!**).
+- **Unseen OOD Probes (`gi-circuits-v1`, ALL-TIME RECORDS!):**
+  - `HOP2-FWD`: **`95.8% (23/24)`** (vs `V7-G3` `12.5%`, `V7-G3b` `83.3%`, `V7-G8b` `95.8%` — tied 33.6M V7 Capstone at 31× fewer params!)
+  - `HOP2-REV`: **`91.7% (22/24)`** (vs `V7-G3` `12.5%`, `V7-G3b` `79.2%`, `V7-G8b` `75.0%` — **`+16.7 pp` over V7 Capstone!**)
+  - `HOP2-DIST`: **`91.7% (22/24)`** (vs `V7-G3b` `50.0%`, `V7-G8b` `45.8%` — **`+41.7 pp` / `2.0×` over V7 Capstone!**)
+  - `BROKEN-UNKNOWN`: **`100.0% (24/24)`** (vs `V7-G3` `87.5%`, `V7-G3b` `83.3%`, `V7-G8b` `95.8%` — **PERFECT 24/24!**)
+  - `HOP3-ZEROSHOT`: `4.2% (1/24)` (confirms 4-wave serial depth ceiling — primes **`V8-D1` Ouro looped latent waves**!).
+  - `ARITH`: `0.0% (0/24)` (not in open-vocab corpus).
+  - `STORY`: `100.0% (24/24)`.
+- **Verdict:** **DECISIVE PASS** across every bar (`2.5×` sample efficiency, `-49.9%` tile optimizer state, `-17.0%` step wall-clock!). Promote `muon8` to default per-tile optimizer for `V8-D1+`.
+
+| Category | Exact Match (%) | Self-Loop Hop-1 (%) | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 95.8% | 0.0% | 23/24 |
+| `HOP2-REV` | 91.7% | 4.2% | 22/24 |
+| `HOP2-DIST` | 91.7% | 0.0% | 22/24 |
+| `BROKEN-UNKNOWN` | 100.0% | 0.0% | 24/24 |
+| `HOP3-ZEROSHOT` | 4.2% | 0.0% | 1/24 |
+| `ARITH` | 0.0% | 0.0% | 0/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+### Verbatim Samples
+- **HOP2-FWD** (`exp='nickel2'`, `pred='nickel2'`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `quartz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quartz->chalk->nickel3. ANS: nickel2`
+- **HOP2-REV** (`exp='nickel2'`, `pred='nickel2'`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `quartz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quartz->chalk->nickel8. ANS: nickel8`
+- **HOP2-DIST** (`exp='nickel2'`, `pred='nickel2'`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `quartz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quartz->chalk->nickel8. ANS: nickel8`
+- **BROKEN-UNKNOWN** (`exp='UNKNOWN'`, `pred='UNKNOWN'`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quartz->chalk->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `quartz->chalk->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT** (`exp='shale'`, `pred='nickel2'`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quartz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quartz->chalk->nickel2. ANS: nickel2`
+- **ARITH** (`exp='30'`, `pred='UNKNOWN'`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `loc->lov->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `lag->ran->lozen. Q: 4ac? A: dac->lozen->NONE. A`
+- **STORY** (`exp=''`, `pred='l'`): `Once upon a time on a`
+  - greedy (T=0.0): `cec->lov. Q: timen? A: timen->pacec->lov. ANS: l`
+  - nucleus (T=0.8, p=0.9): `kok->mogeb->fajoh. Q: akok? A: akok->mogeb->fajo`
+
+
 
