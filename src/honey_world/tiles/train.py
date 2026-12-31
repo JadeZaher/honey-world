@@ -53,20 +53,45 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
             model.delta_pheromone.regions.detach().clone(),
             model.delta_pheromone.active_flower.detach().clone(),
         )
+    saved_e = None
+    if model.episodic_mem is not None:
+        saved_e = (
+            model.episodic_mem.batch_size,
+            model.episodic_mem.mem.detach().clone(),
+            model.episodic_mem.scores.detach().clone(),
+            model.episodic_mem.valid.detach().clone(),
+        )
     try:
         total, count = 0.0, 0
-        for x in torch.chunk(corpus.dev_windows(windows).to(device), 8):
-            if model.pheromone is not None:
-                model.pheromone.reset(x.size(0))
-            if model.delta_pheromone is not None:
-                model.delta_pheromone.reset(x.size(0))
-            if getattr(model, "patcher", None) is not None or getattr(model, "deliberation", None) is not None:
-                from .hierarchy import hierarchical_predict
-                logits, _ = hierarchical_predict(model, x)
-            else:
-                logits = S.predict(model, x)
-            total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), x[:, 1:].reshape(-1), reduction="sum").item()
-            count += x[:, 1:].numel()
+        dev_tail = len(corpus.data) - corpus.dev_start
+        if model.episodic_mem is not None and dev_tail >= 2 * WINDOW:
+            # Score sequential (Win1 -> Win2) pairs from dev tail with WARM episodic memory.
+            from .infer import commit_window_fast_state
+            n_pairs = min(windows // 2, dev_tail // (2 * WINDOW))
+            for pi in range(n_pairs):
+                base = corpus.dev_start + pi * 2 * WINDOW
+                w1 = torch.from_numpy(np.asarray(corpus.data[base : base + WINDOW], dtype=np.int64)).unsqueeze(0).to(device)
+                w2 = torch.from_numpy(np.asarray(corpus.data[base + WINDOW : base + 2 * WINDOW], dtype=np.int64)).unsqueeze(0).to(device)
+                model.episodic_mem.reset(1)
+                commit_window_fast_state(model, w1, commit_from=0)
+                logits = S.predict(model, w2)
+                total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), w2[:, 1:].reshape(-1), reduction="sum").item()
+                count += w2[:, 1:].numel()
+        else:
+            for x in torch.chunk(corpus.dev_windows(windows).to(device), 8):
+                if model.pheromone is not None:
+                    model.pheromone.reset(x.size(0))
+                if model.delta_pheromone is not None:
+                    model.delta_pheromone.reset(x.size(0))
+                if model.episodic_mem is not None:
+                    model.episodic_mem.reset(x.size(0))
+                if getattr(model, "patcher", None) is not None or getattr(model, "deliberation", None) is not None:
+                    from .hierarchy import hierarchical_predict
+                    logits, _ = hierarchical_predict(model, x)
+                else:
+                    logits = S.predict(model, x)
+                total += F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), x[:, 1:].reshape(-1), reduction="sum").item()
+                count += x[:, 1:].numel()
         return total / count / math.log(2)
     finally:
         if saved is not None and model.pheromone is not None:
@@ -80,6 +105,12 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
             model.delta_pheromone.S.copy_(s_old)
             model.delta_pheromone.regions.copy_(reg_old)
             model.delta_pheromone.active_flower.copy_(af_old)
+        if saved_e is not None and model.episodic_mem is not None:
+            bs_e, m_old, sc_old, v_old = saved_e
+            model.episodic_mem.reset(bs_e)
+            model.episodic_mem.mem.copy_(m_old)
+            model.episodic_mem.scores.copy_(sc_old)
+            model.episodic_mem.valid.copy_(v_old)
 
 
 def sample_text(model: S.TiledModel, prompt: bytes = b"Once upon a time", max_new: int = 80) -> str:
