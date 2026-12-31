@@ -2332,3 +2332,47 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - nucleus (T=0.8, p=0.9): `[calc:45+16=>61] [calc:61-4=>57]. ANS: 57`
 - **ARITH-TOOL[1]** (`exp='53'`, `pred='63'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
   - greedy (T=0.0): `[calc:49+25=>74] [calc:74-11=>63]. ANS: 63`
+
+---
+
+## `tiles-v8-m1a-xwin-d4-s7` (Arm V8-M1a: Cross-Window `DeltaPheromoneField` Diagnostic — **Null Recall `WARM≈ZERO≈SHUF`, Root-Caused!**)
+- **Date:** 2026-12-30
+- **Config:** `1,099,137` params (`dense-4`, `--sequential --delta-rank 32 --delta-householder --surprise-momentum 0.7 --reset-on-doc-end --sparse-write-topk 16 --delta-contrastive 0.1`, `alpha=0.20`, `decay=0.05`, fixed FP32-scale `quantized_adam`), `2,400` steps on `gi-xwin-hop2-v1` (`6,000` aligned `512B` episodes, zero facts in Window 2), `mean_step_seconds=0.742`, `rollbacks=0`.
+- **Curve (`dev_bpb`, dominated by filler prose):** `300: 2.1980` -> `600: 0.4338` -> `900: 0.2598` -> `1200: 0.2162` -> `1500: 0.1905` -> `1800: 0.1834` -> `2100: 0.1742` -> **`2400: 0.1619`**.
+- **Cross-Window Answer-Span `bpb`:** **`WARM=0.4517` | `ZERO=0.4513` | `SHUFFLED=0.4516`** (null delta `-0.0004` — **falsified at `r=32, alpha=0.20, topk=16, momentum=0.7`**).
+- **Exact Root-Cause Diagnostic (Why `WARM ≈ ZERO ≈ SHUF`):**
+  - The `S_tile` fast-weight path IS alive and healthy (`w_pq=2.26, w_pk=2.28, w_pv=3.62, w_po=2.87, ||S||=3.38, ||w_po(S@q)||=0.403, |WARM_a - ZERO|=0.629 logits`, `|WARM_a - WARM_b|=0.205 logits`, `cos(Sa, Sb)=0.6558`).
+  - **3 concrete bottlenecks blocked 1-shot recall:**
+    1. `surprise_momentum=0.7` + `sparse_topk=16` captured `->crow.` and `->larch.` automatically (`12/16` slots!) **but lagged 3 bytes past `hen` and truncated `ch`** (`['-','>','c','r','w','.','-','>','l','a','.','\n','N','o','u','i']`) — so `S` literally never saw half the query key or value!
+    2. `alpha=0.20` × `sigmoid(w_beta=-0.43)=0.39` capped effective 1-shot write gain at **`~0.08` per byte** (too timid to overwrite/store a random fact in a single Window-1 pass).
+    3. `delta_rank=32` under-provisions `64` distinct symbols across 2-hop keys/values, and `cos(Sa, Sb)=0.6558` reflects shared filler interference.
+- **Next Step (`Arm V8-M1a2`):** Clean fix — `delta_rank=64`, `alpha=0.90`, `surprise_momentum=0.0`, `sparse_topk=48` (or vectorized full write), `delta_contrastive=0.25` — so learned `sigmoid(w_beta)` sees 100% of `Facts:` and writes 1-shot at `~0.90` gain!
+
+| Category | WARM EM (bpb) | ZERO EM (bpb) | SHUFFLED EM (bpb) |
+| :--- | ---: | ---: | ---: |
+| `XWIN-FWD` | 0.0% (0.511) | 0.0% (0.513) | 0.0% (0.511) |
+| `XWIN-REV` | 0.0% (0.509) | 0.0% (0.508) | 0.0% (0.509) |
+| `XWIN-DIST` | 0.0% (0.500) | 0.0% (0.498) | 0.0% (0.499) |
+| `XWIN-BRK` | 100.0% (0.286) | 100.0% (0.287) | 100.0% (0.286) |
+
+### Verbatim Samples (idx 0 per category)
+- **XWIN-FWD** (`Facts: hen->crow. crow->larch.`, `exp='larch'`): `Q: hen? A:`
+  - WARM greedy (`0.473` bpb): `hen->flea->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `hen->clam->fawn. ANS: fawn`
+  - ZERO greedy (`0.474` bpb): `hen->flea->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.472` bpb): `hen->flea->NONE. ANS: UNKNOWN`
+- **XWIN-REV** (`Facts: cow->lion. mink->cow.`, `exp='lion'`): `Q: mink? A:`
+  - WARM greedy (`0.567` bpb): `mint->cow->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `mint->hemp->clam. ANS: clam`
+  - ZERO greedy (`0.565` bpb): `mint->cow->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.566` bpb): `mint->cow->NONE. ANS: UNKNOWN`
+- **XWIN-DIST** (`Facts: emu->koi. aspen->dove. lamb->lynx. lynx->gull.`, `exp='gull'`): `Q: lamb? A:`
+  - WARM greedy (`0.506` bpb): `lamb->clam->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `lamb->clam->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`0.503` bpb): `lamb->clam->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.511` bpb): `lamb->clam->NONE. ANS: UNKNOWN`
+- **XWIN-BRK** (`Facts: beech->lime. cat->larch.`, `exp='UNKNOWN'`): `Q: beech? A:`
+  - WARM greedy (`0.256` bpb): `beech->flax->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `beech->moss->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`0.254` bpb): `beech->flax->NONE. ANS: UNKNOWN`
+  - SHUF greedy (`0.254` bpb): `beech->flax->NONE. ANS: UNKNOWN`
