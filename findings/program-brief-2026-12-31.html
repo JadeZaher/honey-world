@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Honey-World — Complete Discoveries &amp; Frontier Brief (V1 → V8, 2026-12-31)</title>
+<style>
+  :root {
+    --bg: #0b0d11;
+    --surface: #12151c;
+    --surface-subtle: #171b24;
+    --surface-elev: #1c212c;
+    --border: #232836;
+    --border-strong: #32394b;
+    --text: #eceff4;
+    --muted: #9aa3b5;
+    --dim: #6e778b;
+    --accent: #eab308;
+    --accent-soft: rgba(234, 179, 8, 0.12);
+    --cyan: #38bdf8;
+    --cyan-soft: rgba(56, 189, 248, 0.12);
+    --green: #4ade80;
+    --green-soft: rgba(74, 222, 128, 0.12);
+    --rose: #fb7185;
+    --rose-soft: rgba(251, 113, 133, 0.12);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.12);
+    --orange: #fb923c;
+    --orange-soft: rgba(251, 146, 60, 0.12);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.58;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.88em;
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #f3f6fb;
+  }
+  nav.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(11, 13, 17, 0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 10px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .brand { font-size: 13.5px; font-weight: 750; letter-spacing: 0.02em; color: var(--text); white-space: nowrap; }
+  .brand span { color: var(--accent); }
+  .nav-links { display: flex; flex-wrap: wrap; gap: 4px; }
+  .nav-links a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 12px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .nav-links a:hover { color: var(--text); background: var(--surface-subtle); text-decoration: none; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 30px 24px 92px; }
+
+  header.hero {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 24px;
+    margin-bottom: 24px;
+  }
+  .eyebrow {
+    font-size: 11.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  h1 { margin: 0 0 10px; font-size: 32px; font-weight: 780; letter-spacing: -0.025em; line-height: 1.18; }
+  .lead { color: var(--muted); font-size: 15.5px; max-width: 960px; margin: 0 0 16px; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .meta-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 11px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .meta-chip b { color: var(--text); font-weight: 650; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 15px 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.55;
+  }
+  .kpi.cyan::before { background: var(--cyan); }
+  .kpi.green::before { background: var(--green); }
+  .kpi.violet::before { background: var(--violet); }
+  .kpi.orange::before { background: var(--orange); }
+  .kpi .label { font-size: 10.8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 650; }
+  .kpi .val { font-size: 22px; font-weight: 780; margin: 6px 0 3px; color: var(--text); letter-spacing: -0.02em; }
+  .kpi .val.accent { color: var(--accent); }
+  .kpi .val.good { color: var(--green); }
+  .kpi .val.cyan { color: var(--cyan); }
+  .kpi .val.violet { color: var(--violet); }
+  .kpi .val.orange { color: var(--orange); }
+  .kpi .sub { font-size: 11.6px; color: var(--muted); line-height: 1.4; }
+
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 22px;
+    scroll-margin-top: 64px;
+  }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .sec-head h2 { margin: 0; font-size: 19.5px; font-weight: 720; letter-spacing: -0.015em; }
+  .sec-tag {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-weight: 650;
+  }
+  h3 { margin: 18px 0 8px; font-size: 15px; font-weight: 700; color: var(--text); }
+  p { margin: 0 0 12px; font-size: 13.8px; color: #d7dce6; }
+
+  .callout {
+    background: linear-gradient(135deg, rgba(234,179,8,0.08), rgba(56,189,248,0.05));
+    border: 1px solid rgba(234,179,8,0.32);
+    border-left: 4px solid var(--accent);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 18px;
+  }
+  .callout .title { font-size: 13.5px; font-weight: 750; color: var(--accent); margin-bottom: 6px; letter-spacing: 0.01em; }
+  .callout p { margin: 0; font-size: 13.5px; color: var(--text); }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 960px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .card.good { border-color: rgba(74, 222, 128, 0.28); }
+  .card.bad { border-color: rgba(251, 113, 133, 0.28); }
+  .card.gold { border-color: rgba(234, 179, 8, 0.30); }
+  .card.cyan { border-color: rgba(56, 189, 248, 0.28); }
+  .card.violet { border-color: rgba(167, 139, 250, 0.28); }
+  .card h4 { margin: 0 0 8px; font-size: 13.6px; font-weight: 720; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .card ul { margin: 0; padding-left: 17px; }
+  .card li { font-size: 12.9px; color: #ced5e1; margin-bottom: 7px; line-height: 1.48; }
+  .card p { font-size: 12.9px; color: #ced5e1; margin: 0 0 8px; }
+  .card p:last-child { margin-bottom: 0; }
+
+  .badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 720;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .b-pass { background: var(--green-soft); color: var(--green); border: 1px solid rgba(74,222,128,0.3); }
+  .b-gold { background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(234,179,8,0.35); }
+  .b-cyan { background: var(--cyan-soft); color: var(--cyan); border: 1px solid rgba(56,189,248,0.3); }
+  .b-warn { background: var(--orange-soft); color: var(--orange); border: 1px solid rgba(251,146,60,0.32); }
+  .b-fail { background: var(--rose-soft); color: var(--rose); border: 1px solid rgba(251,113,133,0.32); }
+  .b-violet { background: var(--violet-soft); color: var(--violet); border: 1px solid rgba(167,139,250,0.32); }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 9px; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.4px; }
+  thead th {
+    text-align: left;
+    background: var(--surface-elev);
+    color: var(--muted);
+    font-weight: 680;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 10px 11px;
+    border-bottom: 1px solid var(--border-strong);
+    white-space: nowrap;
+  }
+  tbody td {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    color: #d7dce6;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(255,255,255,0.02); }
+  td.num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: nowrap; }
+
+  .svg-frame {
+    background: #0d1017;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    overflow-x: auto;
+    margin-top: 10px;
+  }
+  .svg-frame svg { display: block; width: 100%; height: auto; min-width: 760px; }
+  .svg-frame.compact svg { min-width: 320px; }
+  .svg-caption { font-size: 11.8px; color: var(--muted); margin-top: 8px; line-height: 1.45; }
+
+  pre.term {
+    background: #080a0f;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11.8px;
+    line-height: 1.5;
+    color: #d8e1ee;
+    margin: 8px 0 0;
+  }
+  pre.term .k { color: var(--accent); font-weight: 700; }
+  pre.term .g { color: var(--green); }
+  pre.term .c { color: var(--cyan); }
+  pre.term .r { color: var(--rose); }
+  pre.term .m { color: var(--muted); }
+
+  .arm-card {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--cyan);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .arm-card.p1 { border-left-color: var(--accent); }
+  .arm-card.p2 { border-left-color: var(--green); }
+  .arm-card.p3 { border-left-color: var(--violet); }
+  .arm-card.p4 { border-left-color: var(--orange); }
+  .arm-card.p5 { border-left-color: var(--cyan); }
+  .arm-card.p6 { border-left-color: var(--rose); }
+  .arm-card h4 { margin: 0 0 6px; font-size: 14px; font-weight: 740; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .arm-meta { font-size: 11.3px; color: var(--muted); margin-bottom: 8px; }
+  .arm-card p { font-size: 12.6px; color: #ced5e1; margin: 0 0 6px; }
+  .arm-card p:last-child { margin-bottom: 0; }
+
+  footer {
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+</style>
+</head>
+<body>
+
+<nav class="topbar">
+  <div class="nav-inner">
+    <div class="brand">HONEY-WORLD <span>//</span> V1 → V8 Discoveries Brief</div>
+    <div class="nav-links">
+      <a href="#status">Status &amp; Audit</a>
+      <a href="#architecture">Architecture SVG</a>
+      <a href="#scaling">Scaling Curve</a>
+      <a href="#laws">Laws &amp; Falsifications</a>
+      <a href="#v8-scoreboard">V8 Scoreboard</a>
+      <a href="#verbatim">Verbatim Outputs</a>
+      <a href="#lineage">V1–V7 Lineage</a>
+      <a href="#queue">Remaining Arms</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">Autonomous Research Synthesis · 2026-12-31 · Commit ca1bbe2</div>
+    <h1>Honey-World — Complete Discoveries &amp; Frontier Brief (V1 → V8)</h1>
+    <p class="lead">
+      Empirical synthesis of the entire Honey-World research lineage from finite trit algebra and stigmergic byte tiles through
+      the completed <b>8-of-8 V8 Frontier Continual Tiled program</b> — run ground-up with zero external teacher weights inside strict bounded memory
+      on a <b>2-core Intel i7-6600U CPU laptop (15 GiB RAM, no GPU)</b> — paired with the complete audit of completed vs. remaining Carbon &amp; roadmap arms.
+    </p>
+    <div class="meta-row">
+      <div class="meta-chip"><b>Repo:</b> <code>JadeZaher/honey-world</code></div>
+      <div class="meta-chip"><b>Head:</b> <code>ca1bbe2</code> (synced <code>origin/main</code>)</div>
+      <div class="meta-chip"><b>Hardware:</b> 2-core i7-6600U · 15 GiB RAM · NVMe · No GPU</div>
+      <div class="meta-chip"><b>V8 Overnight Run:</b> <b>8 / 8 Arms Complete</b> (12 runs + 12+ commits)</div>
+      <div class="meta-chip"><b>Truth Policy:</b> All metrics grounded in logged artifacts &amp; <code>INFERENCE-LOG.md</code></div>
+    </div>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">Sparse Scale &amp; Residency</div>
+      <div class="val accent">268.62M</div>
+      <div class="sub">1,024 tiles (32×32 PKM) in <b>0.78% L1 RAM</b> (<code>resident=8</code>), <code>0.900 s/step</code>, <b>168.0 MiB INT4</b> (<code>0.656 B/param</code>, 11.23×) · <i>V8-O2</i></div>
+    </div>
+    <div class="kpi green">
+      <div class="label">8-Bit Paged Muon</div>
+      <div class="val good">100% / 95.8%</div>
+      <div class="sub"><code>BRK-UNK 100.0%</code> · <code>HOP2-FWD 95.8%</code> · <code>REV/DIST 91.7%</code> · <b>−49.9% opt state</b>, 17% faster, 2.5× steps · <i>V8-O1</i></div>
+    </div>
+    <div class="kpi cyan">
+      <div class="label">Cross-Window Memory</div>
+      <div class="val cyan">0.257 vs 4.988</div>
+      <div class="sub"><code>Titans-MAC</code> <code>M=96</code> (192 KiB) sparse <code>k16</code>: <b>19.4× vs ZERO</b>, <b>2.88× vs SHUF</b>, EM 28.1% · <i>V8-M1d</i></div>
+    </div>
+    <div class="kpi violet">
+      <div class="label">Ouro Looped Depth</div>
+      <div class="val violet">95.8% HOP3</div>
+      <div class="sub"><code>HOP3-FWD 95.8%</code>, <code>REV 91.7%</code> at <b>half tile weights</b> (557.8K, 2.9 MiB slab); <code>T=1 0% → T=2 100%</code> · <i>V8-D1</i></div>
+    </div>
+    <div class="kpi orange">
+      <div class="label">Zero-Drift Pack &amp; Code</div>
+      <div class="val orange">+66.6 pp Tool</div>
+      <div class="sub"><code>0.00e+00</code> unmount drift, <code>ARITH-TOOL 29.2%→95.8%</code> (<i>V8-M2</i>); <code>SYNTH-FIM 83.3% / 100% AST</code> in 278.6 MiB (<i>V8-R1</i>)</div>
+    </div>
+    <div class="kpi green">
+      <div class="label">Always-On Daemon</div>
+      <div class="val good">69.5% Saved</div>
+      <div class="sub">764 / 1,100 chunks skipped, bit-exact <code>SIGTERM</code> restart (<code>0.0</code>), negative forgetting on 3/4 domains · <i>V8-R2</i></div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: STATUS & AUDIT -->
+  <section id="status">
+    <div class="sec-head">
+      <h2>1. Overnight Status &amp; Full Audit: What Ran vs. What Remains Lined Up</h2>
+      <span class="sec-tag">Direct Answer</span>
+    </div>
+    <div class="callout">
+      <div class="title">Did last night's planned research arms run? Yes — all 8 of 8 V8 arms completed autonomously overnight, and 6 major V9 / Carbon Thesis / Roadmap arms remain queued.</div>
+      <p>
+        Every arm in <code>findings/ARM-V8-FRONTIER-PLAN.md</code> (4 tracks, 8 arms, 12 logged runs including the <code>V8-M1a/a2</code> falsifications and <code>V8-M1c/c2/d</code> breakthrough pivot) finished cleanly, passed verification, logged paired greedy+nucleus verbatim probes to <code>INFERENCE-LOG.md</code> and <code>textbook.html</code>, and pushed through <code>ca1bbe2</code>. What <b>has not</b> been built or run yet are the <b>higher-level post-V8 frontiers</b> lined up in <code>findings/THESIS-DRAFT-HONEY-WORLD-ARCHITECTURE.md</code> (§8.3, Carbon's 5 frontiers toward 100B–1T local scale), <code>docs/FRONTIER-REASONING-ROADMAP.md</code> (Stages 4–6: local RLVR/GRPO, cooling swap, D5 ternary), and the <b>V9 Grand Unified synthesis</b> combining our winning V8 primitives into one model.
+      </p>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Program / Document</th>
+            <th>Arms / Tracks</th>
+            <th>Status</th>
+            <th>Key Milestone / Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>V1–V3 Core &amp; Scaling</b><br><span style="color:var(--muted)"><code>docs/PLANNED-ARMS-2026-12-17.md</code></span></td>
+            <td>P1 (2/4-wave), P2/P2c, P3, P4 (1B L2), Neurogenesis v3</td>
+            <td><span class="badge b-pass">Complete</span></td>
+            <td><code>256</code>-tile annealed to <b>1.3291 bpb</b>; <code>512</code>-tile <b>503.68M</b> in 3,473 MiB; <b>1.00B</b> L2 P4 at 1.96 s/step; 99.6% Procrustes transfer.</td>
+          </tr>
+          <tr>
+            <td><b>V4 CPU Edge &amp; Specialist</b><br><span style="color:var(--muted)"><code>findings/ARM-V4-CONTINUAL-EDGE-PLAN.md</code></span></td>
+            <td>V4-A, V4-B, V4-C, V4-D, V4-E, Stage 2+3, V4.3 ladder</td>
+            <td><span class="badge b-pass">Complete</span></td>
+            <td>Sticky decode <b>1.90×</b> (35.17 tok/s CPU); V4-E <b>0.000000</b> base drift; V4.3 <code>k32</code> <b>1.3141 bpb</b> on <code>mega-local-v1</code> (345 tok/s peak).</td>
+          </tr>
+          <tr>
+            <td><b>V5–V6 Upcycled Qwen Coder</b><br><span style="color:var(--muted)"><code>findings/ARM-V5-UPCYCLED-TILED-CODER-PLAN.md</code></span></td>
+            <td>V5-A..H + V6-A..D/Q4 (frozen Qwen2.5-Coder-0.5B)</td>
+            <td><span class="badge b-cyan">Done · Paused</span></td>
+            <td>96.9% tile utilization, 1.67× INT8 trunk decode, 0.531 B/param INT4 slab; pivoted to 100% ground-up recipes per user directive.</td>
+          </tr>
+          <tr>
+            <td><b>V7 Ground-Up Circuit Ladder</b><br><span style="color:var(--muted)"><code>findings/ARM-V7-GROUND-UP-CIRCUITS-PLAN.md</code></span></td>
+            <td>Track A (<code>R0, A..E</code>), Track B (<code>F1..F7</code>), <code>W1</code>, <code>G1..G8b</code></td>
+            <td><span class="badge b-pass">Complete</span></td>
+            <td>Uncovered FP16 scale underflow bug; <code>V7-G8b</code> capstone hit <b>33.62M</b> in 11.5 MiB L1 RAM, <b>95.8% HOP2-FWD &amp; BRK-UNK</b>.</td>
+          </tr>
+          <tr>
+            <td><b>V8 Frontier Continual Program</b><br><span style="color:var(--muted)"><code>findings/ARM-V8-FRONTIER-PLAN.md</code></span></td>
+            <td>All 8 arms: <code>M1a/a2/c/c2/d, O1, D1, C1, O2, M2, R1, R2</code></td>
+            <td><span class="badge b-gold">8/8 Done</span></td>
+            <td>Completed overnight through <code>ca1bbe2</code>. Every arm passed bounded memory, trained routing, atomic resume &amp; verbatim logging.</td>
+          </tr>
+          <tr>
+            <td><b>Carbon Thesis §8.3 Frontiers</b><br><span style="color:var(--muted)"><code>findings/THESIS-DRAFT-HONEY-WORLD-ARCHITECTURE.md</code></span></td>
+            <td>O(√K) PKM search, <code>io_uring</code> prefetch, 2-temp eviction, Multi-head Householder BPTT, Procrustes pack migration</td>
+            <td><span class="badge b-warn">Queued Next</span></td>
+            <td>5 architectural systems frontiers separating today's 268.6M laptop proof from <b>100B–1T local disk scale</b>.</td>
+          </tr>
+          <tr>
+            <td><b>Frontier Reasoning Stages 4–6</b><br><span style="color:var(--muted)"><code>docs/FRONTIER-REASONING-ROADMAP.md</code></span></td>
+            <td>Local GRPO/RLVR Verifier Flowers, Cooling Swap, D5 Evidence-Stepped Ternary, 2-seed formal certification</td>
+            <td><span class="badge b-violet">Queued Next</span></td>
+            <td>Closes the gap from imitation learning to self-play verified reasoning, 4-hop extrapolation, and 2-bit/trit consolidation.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 2: ARCHITECTURE SVG -->
+  <section id="architecture">
+    <div class="sec-head">
+      <h2>2. Unified Honey-World Architecture &amp; 3-Tier Memory Hierarchy</h2>
+      <span class="sec-tag">Inline Diagram</span>
+    </div>
+    <p>
+      Instead of holding an entire dense model flat in VRAM/RAM, Honey-World separates <b>total addressable disk capacity</b> (<code>1M → 268.62M → 1T</code> target) from the <b>active working set</b> (<code>resident=8</code> tiles in L1 + <code>M=96</code> bounded episodic K/V slots + fixed <code>Core</code>). The same virtual-memory substrate powers both inference and continuous local pretraining.
+    </p>
+    <div class="svg-frame">
+      <svg viewBox="0 0 1080 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Unified Honey-World Memory Hierarchy and V8 Architecture">
+        <defs>
+          <marker id="arrowG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,1 L9,5 L0,9 z" fill="#eab308"/>
+          </marker>
+          <marker id="arrowC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/>
+          </marker>
+          <marker id="arrowV" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,1 L9,5 L0,9 z" fill="#a78bfa"/>
+          </marker>
+          <marker id="arrowGr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,1 L9,5 L0,9 z" fill="#4ade80"/>
+          </marker>
+        </defs>
+
+        <!-- Outer Daemon Frame -->
+        <rect x="14" y="14" width="1052" height="432" rx="14" fill="#0f131b" stroke="#2c3547" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="32" y="38" fill="#4ade80" font-size="11.5" font-weight="700" letter-spacing="0.06em">OUTER LOOP: NATIVE CONTINUAL DAEMON (V8-R2) — 475.4 MiB PEAK RSS · SIGTERM BIT-EXACT (0.0)</text>
+        <rect x="650" y="21" width="398" height="24" rx="5" fill="#13221a" stroke="#2b5d3f"/>
+        <text x="849" y="37" fill="#4ade80" font-size="10.8" text-anchor="middle" font-weight="600">EMA bpb Surprise Gate (69.5% Skipped) · 75/25 MicroReplay · Cyclical WSD</text>
+
+        <!-- Left: Input Stream & Core -->
+        <rect x="36" y="76" width="190" height="110" rx="10" fill="#161b26" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="131" y="99" fill="#38bdf8" font-size="12" font-weight="700" text-anchor="middle">RAW BYTE STREAM</text>
+        <text x="131" y="119" fill="#d7dce6" font-size="11" text-anchor="middle">Tokens: 0..255 (No BPE)</text>
+        <text x="131" y="137" fill="#9aa3b5" font-size="10.5" text-anchor="middle">DOC_END = 0x03 resets state</text>
+        <text x="131" y="155" fill="#9aa3b5" font-size="10.5" text-anchor="middle">chunk_size = 32 lookback</text>
+        <text x="131" y="173" fill="#eab308" font-size="10.2" text-anchor="middle">Opt: H-Net 3.4:1 Conv1d (V8-C1)</text>
+
+        <!-- Core Router -->
+        <rect x="36" y="220" width="190" height="122" rx="10" fill="#181c27" stroke="#eab308" stroke-width="1.5"/>
+        <text x="131" y="244" fill="#eab308" font-size="12" font-weight="700" text-anchor="middle">CORE + PKM ROUTER</text>
+        <text x="131" y="264" fill="#eceff4" font-size="10.8" text-anchor="middle">Byte Emb + RMSNorm + Head</text>
+        <text x="131" y="282" fill="#d7dce6" font-size="10.6" text-anchor="middle">Product-Key 32×32 = 1,024 tiles</text>
+        <text x="131" y="300" fill="#9aa3b5" font-size="10.3" text-anchor="middle">DiffRoute (soft top-k CE grad)</text>
+        <text x="131" y="318" fill="#4ade80" font-size="10.3" text-anchor="middle">Aux-Free Load Bias (b_i)</text>
+        <text x="131" y="334" fill="#6e778b" font-size="9.8" text-anchor="middle">AdamW INT8 (FP32 scale) on Core</text>
+
+        <!-- Arrow Stream -> Core -->
+        <line x1="131" y1="186" x2="131" y2="217" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrowC)"/>
+
+        <!-- Center Top: Ouro Looped Latent Waves -->
+        <rect x="272" y="76" width="380" height="156" rx="10" fill="#171625" stroke="#a78bfa" stroke-width="1.6"/>
+        <text x="462" y="99" fill="#a78bfa" font-size="12" font-weight="700" text-anchor="middle">OURO LOOPED LATENT WAVES (V8-D1 · w2 × T=1..4)</text>
+        <!-- Wave boxes -->
+        <rect x="292" y="114" width="118" height="66" rx="8" fill="#211d36" stroke="#a78bfa"/>
+        <text x="351" y="135" fill="#eceff4" font-size="11.5" font-weight="700" text-anchor="middle">Wave 1 Tiles</text>
+        <text x="351" y="152" fill="#9aa3b5" font-size="10" text-anchor="middle">ALiBi + QK-RMSNorm</text>
+        <text x="351" y="167" fill="#9aa3b5" font-size="10" text-anchor="middle">self.o + SwiGLU</text>
+
+        <rect x="444" y="114" width="118" height="66" rx="8" fill="#211d36" stroke="#a78bfa"/>
+        <text x="503" y="135" fill="#eceff4" font-size="11.5" font-weight="700" text-anchor="middle">Wave 2 Tiles</text>
+        <text x="503" y="152" fill="#9aa3b5" font-size="10" text-anchor="middle">ALiBi + QK-RMSNorm</text>
+        <text x="503" y="167" fill="#9aa3b5" font-size="10" text-anchor="middle">self.o + SwiGLU</text>
+
+        <rect x="576" y="118" width="60" height="58" rx="8" fill="#2a223a" stroke="#eab308"/>
+        <text x="606" y="142" fill="#eab308" font-size="10.2" font-weight="700" text-anchor="middle">Exit</text>
+        <text x="606" y="157" fill="#eceff4" font-size="9.5" text-anchor="middle">p(t)</text>
+        <text x="606" y="170" fill="#9aa3b5" font-size="9" text-anchor="middle">gate</text>
+
+        <line x1="410" y1="147" x2="441" y2="147" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#arrowV)"/>
+        <line x1="562" y1="147" x2="574" y2="147" stroke="#eab308" stroke-width="1.6" marker-end="url(#arrowG)"/>
+        <!-- Loop arrow -->
+        <path d="M503,180 L503,204 L351,204 L351,182" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrowV)"/>
+        <text x="427" y="218" fill="#c4b5fd" font-size="10" text-anchor="middle">Recurrent Loop T = 1 → 2 (100% HOP2) → 3 → 4 (Zero-Deg Extrap.)</text>
+
+        <!-- Center Bottom: Titans-MAC Episodic Memory -->
+        <rect x="272" y="256" width="380" height="106" rx="10" fill="#12202b" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="462" y="279" fill="#38bdf8" font-size="12" font-weight="700" text-anchor="middle">TITANS-MAC EPISODIC MEMORY BANK (V8-M1d)</text>
+        <text x="462" y="299" fill="#eceff4" font-size="11" text-anchor="middle">Bounded M = 96 K/V slots per wave (192 KiB RAM total)</text>
+        <text x="462" y="317" fill="#9aa3b5" font-size="10.4" text-anchor="middle">0 ALiBi distance penalty · Cross-window Win1 → Win2 attention</text>
+        <text x="462" y="335" fill="#4ade80" font-size="10.4" font-weight="600" text-anchor="middle">WARM 0.2570 &lt;&lt; SHUF 0.7392 &lt;&lt; ZERO 4.9877 bpb (19.4×)</text>
+        <text x="462" y="352" fill="#6e778b" font-size="9.7" text-anchor="middle">Survives &amp; beats dense under sparse 4→16 chunked paging</text>
+
+        <!-- Arrows Core <-> Waves & MAC -->
+        <path d="M226,256 L248,256 L248,147 L269,147" fill="none" stroke="#eab308" stroke-width="1.8" marker-end="url(#arrowG)"/>
+        <line x1="226" y1="305" x2="269" y2="305" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrowC)"/>
+        <line x1="462" y1="256" x2="462" y2="234" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="3 2" marker-end="url(#arrowC)"/>
+        <text x="470" y="248" fill="#38bdf8" font-size="9.5">K/V read</text>
+
+        <!-- Right Column: 3-Tier Virtual-Memory Pager -->
+        <rect x="698" y="76" width="348" height="286" rx="10" fill="#141822" stroke="#eab308" stroke-width="1.5"/>
+        <text x="872" y="99" fill="#eab308" font-size="12" font-weight="700" text-anchor="middle">3-TIER VIRTUAL-MEMORY TILE PAGER</text>
+
+        <!-- L1 -->
+        <rect x="718" y="114" width="308" height="62" rx="8" fill="#1e241b" stroke="#4ade80"/>
+        <text x="732" y="135" fill="#4ade80" font-size="11.5" font-weight="700">L1 ACTIVE (VRAM / Hot RAM)</text>
+        <text x="732" y="152" fill="#eceff4" font-size="10.5">resident = 8 tiles (~11 MiB · 0.78% of 1,024!)</text>
+        <text x="732" y="167" fill="#9aa3b5" font-size="9.8">muon8 Newton-Schulz-5 (no v buffer, −49.9% state)</text>
+
+        <!-- L2 -->
+        <rect x="718" y="196" width="308" height="58" rx="8" fill="#18222e" stroke="#38bdf8"/>
+        <text x="732" y="217" fill="#38bdf8" font-size="11.5" font-weight="700">L2 HOST RAM RING CACHE</text>
+        <text x="732" y="234" fill="#eceff4" font-size="10.5">l2_tiles = 32 · Lookahead prefetch() queue</text>
+        <text x="732" y="247" fill="#9aa3b5" font-size="9.8">11.6×–1,199× fewer SSD reads via chunk lookback</text>
+
+        <!-- L3 -->
+        <rect x="718" y="274" width="308" height="72" rx="8" fill="#231c1a" stroke="#fb923c"/>
+        <text x="732" y="295" fill="#fb923c" font-size="11.5" font-weight="700">L3 NVMe PACKED SLAB STORE</text>
+        <text x="732" y="312" fill="#eceff4" font-size="10.4">268.62M INT8+muon8: 604 MiB (3.12× smaller)</text>
+        <text x="732" y="326" fill="#eab308" font-size="10.4" font-weight="600">INT4 Infer Slab: 168.0 MiB (0.656 B/param · 11.23×)</text>
+        <text x="732" y="339" fill="#9aa3b5" font-size="9.6">+ OverlayPageStore: 16-tile Frozen Specialist Pack</text>
+
+        <!-- Paging arrows -->
+        <line x1="872" y1="176" x2="872" y2="194" stroke="#4ade80" stroke-width="1.6" marker-end="url(#arrowGr)" marker-start="url(#arrowGr)"/>
+        <line x1="872" y1="254" x2="872" y2="272" stroke="#fb923c" stroke-width="1.6" marker-end="url(#arrowG)" marker-start="url(#arrowG)"/>
+        <line x1="652" y1="145" x2="715" y2="145" stroke="#eab308" stroke-width="1.8" marker-end="url(#arrowG)" marker-start="url(#arrowG)"/>
+
+        <!-- Bottom Strip: Specialist & Verifiers -->
+        <rect x="36" y="382" width="320" height="48" rx="8" fill="#171b24" stroke="#fb923c"/>
+        <text x="196" y="402" fill="#fb923c" font-size="11" font-weight="700" text-anchor="middle">3-CLOCK SPECIALIST PACK (V8-M2)</text>
+        <text x="196" y="418" fill="#d7dce6" font-size="10.2" text-anchor="middle">b_mean bias parity · 0.00e+00 unmount · ARITH-TOOL 95.8%</text>
+
+        <rect x="380" y="382" width="320" height="48" rx="8" fill="#171b24" stroke="#4ade80"/>
+        <text x="540" y="402" fill="#4ade80" font-size="11" font-weight="700" text-anchor="middle">LOCAL VERIFIERS &amp; TOOLS (V8-R1)</text>
+        <text x="540" y="418" fill="#d7dce6" font-size="10.2" text-anchor="middle">[calc:...] · AST syntax verify · FIM + Bug-Fix (100% AST)</text>
+
+        <rect x="724" y="382" width="322" height="48" rx="8" fill="#171b24" stroke="#a78bfa"/>
+        <text x="885" y="402" fill="#a78bfa" font-size="11" font-weight="700" text-anchor="middle">STEP-EXACT ATOMIC CHECKPOINTS (V7-R0)</text>
+        <text x="885" y="418" fill="#d7dce6" font-size="10.2" text-anchor="middle">core.pt + train_state.pt + tiles.slab (tmp + os.replace)</text>
+      </svg>
+      <div class="svg-caption">
+        <b>Figure 1:</b> Unified Honey-World architecture synthesizing all passing V7–V8 primitives. Every single box above is implemented and empirically verified in <code>src/honey_world/tiles/</code> (<code>model.py</code>, <code>step.py</code>, <code>pager.py</code>, <code>episodic.py</code>, <code>deliberate.py</code>, <code>hierarchy.py</code>, <code>grow.py</code>, <code>specialist.py</code>, <code>daemon.py</code>). Combining <i>all</i> of them simultaneously into one checkpoint is queued as <b>V9-S1</b>.
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: SCALING CURVE SVG -->
+  <section id="scaling">
+    <div class="sec-head">
+      <h2>3. Ground-Up Neurogenesis Scaling Curve (4 → 1,024 Tiles · 1.08M → 268.62M)</h2>
+      <span class="sec-tag">Flat L1 Memory Law</span>
+    </div>
+    <p>
+      After fixing the silent FP16-scale underflow bug in <code>pager.py</code> (<code>eec5bbf</code>) and switching to the <b>Dense-Embryo → Sparse-Mitosis</b> recipe, <code>gi-circuits-v1 dev_bpb</code> fell <b>−1.0026 bpb</b> below the prior <code>V7-E4</code> 96-tile ceiling (<code>2.0930 → 1.0904 bpb</code>). Growing sparse capacity <b>63.5×</b> from <code>k16</code> (<code>4.23M</code>) to <code>k1024</code> (<code>268.62M</code>) kept L1 RAM pinned at <b>~11 MiB</b> and step time near-flat (<b>0.663 → 0.900 s/step</b>, only 1.36×!).
+    </p>
+    <div class="svg-frame">
+      <svg viewBox="0 0 1040 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Neurogenesis Scaling Curve from 4 to 1024 tiles">
+        <!-- Plot area: x=80..950, y=40..280 -->
+        <rect x="80" y="40" width="870" height="240" fill="#10141d" stroke="#232836"/>
+
+        <!-- Horizontal grid lines (bpb: 0.9 to 2.2) -->
+        <line x1="80" y1="58" x2="950" y2="58" stroke="#1e2433" stroke-dasharray="3 4"/>
+        <text x="70" y="62" fill="#9aa3b5" font-size="10.5" text-anchor="end">2.10</text>
+        <line x1="80" y1="114" x2="950" y2="114" stroke="#1e2433" stroke-dasharray="3 4"/>
+        <text x="70" y="118" fill="#9aa3b5" font-size="10.5" text-anchor="end">1.80</text>
+        <line x1="80" y1="169" x2="950" y2="169" stroke="#1e2433" stroke-dasharray="3 4"/>
+        <text x="70" y="173" fill="#9aa3b5" font-size="10.5" text-anchor="end">1.50</text>
+        <line x1="80" y1="224" x2="950" y2="224" stroke="#1e2433" stroke-dasharray="3 4"/>
+        <text x="70" y="228" fill="#9aa3b5" font-size="10.5" text-anchor="end">1.20</text>
+        <line x1="80" y1="262" x2="950" y2="262" stroke="#1e2433" stroke-dasharray="3 4"/>
+        <text x="70" y="266" fill="#9aa3b5" font-size="10.5" text-anchor="end">1.00</text>
+
+        <!-- Left Y label -->
+        <text x="24" y="160" fill="#eab308" font-size="11" font-weight="700" text-anchor="middle" transform="rotate(-90 24 160)">gi-circuits-v1 dev_bpb (lower = better)</text>
+
+        <!-- Right Y axis (step time 0.4s..1.2s mapped to y=280..40) -->
+        <text x="960" y="250" fill="#38bdf8" font-size="10.2">0.5s</text>
+        <text x="960" y="190" fill="#38bdf8" font-size="10.2">0.7s</text>
+        <text x="960" y="130" fill="#38bdf8" font-size="10.2">0.9s</text>
+        <text x="960" y="70" fill="#38bdf8" font-size="10.2">1.1s</text>
+        <text x="1014" y="160" fill="#38bdf8" font-size="11" font-weight="700" text-anchor="middle" transform="rotate(-90 1014 160)">Step time (s/step)</text>
+
+        <!-- Old V7-E4 FP16-bug ceiling line (2.0930 -> y=60) -->
+        <line x1="80" y1="60" x2="950" y2="60" stroke="#fb7185" stroke-width="1.6" stroke-dasharray="6 5"/>
+        <text x="92" y="53" fill="#fb7185" font-size="10.5" font-weight="700">Prior V7-E4 (96t, 25.22M, FP16-scale bug): 2.0930 bpb ceiling</text>
+
+        <!-- X positions (evenly spaced stages) -->
+        <!-- G3b: 170, G4: 310, G5: 450, G6: 590, G7: 730, G8b: 830, O2: 910 -->
+        <!-- dev_bpb curve: y = 262 - (bpb - 1.00) * 185 -->
+        <!-- G4=1.4834 -> 173, G5=1.2626 -> 213, G6=1.1636 -> 232, G7=1.0904 -> 245, G8b=1.1062 -> 242, O2=1.2748 -> 211 (INT8 1.2k warmup, note 1.2139 best -> 222) -->
+        <polyline points="310,173 450,213 590,232 730,245 830,242" fill="none" stroke="#eab308" stroke-width="3"/>
+        <line x1="830" y1="242" x2="910" y2="211" stroke="#eab308" stroke-width="2.2" stroke-dasharray="5 4"/>
+
+        <!-- Step time curve: y = 280 - (s - 0.4) * 300 -->
+        <!-- G3b=0.579 -> 226, G4=0.663 -> 201, G5=0.690 -> 193, G6=0.683 -> 195, G7=0.703 -> 189, G8b=0.711 -> 187, O2=0.900 -> 130 -->
+        <polyline points="170,226 310,201 450,193 590,195 730,189 830,187 910,130" fill="none" stroke="#38bdf8" stroke-width="2.5"/>
+
+        <!-- Points for bpb -->
+        <circle cx="310" cy="173" r="5.5" fill="#eab308" stroke="#0b0d11" stroke-width="2"/>
+        <text x="310" y="162" fill="#eab308" font-size="10.8" font-weight="700" text-anchor="middle">1.4834</text>
+
+        <circle cx="450" cy="213" r="5.5" fill="#eab308" stroke="#0b0d11" stroke-width="2"/>
+        <text x="450" y="232" fill="#eab308" font-size="10.8" font-weight="700" text-anchor="middle">1.2626</text>
+
+        <circle cx="590" cy="232" r="5.5" fill="#eab308" stroke="#0b0d11" stroke-width="2"/>
+        <text x="590" y="250" fill="#eab308" font-size="10.8" font-weight="700" text-anchor="middle">1.1636</text>
+
+        <circle cx="730" cy="245" r="6" fill="#4ade80" stroke="#0b0d11" stroke-width="2"/>
+        <text x="730" y="264" fill="#4ade80" font-size="10.8" font-weight="700" text-anchor="middle">1.0904★</text>
+
+        <circle cx="830" cy="242" r="5.5" fill="#eab308" stroke="#0b0d11" stroke-width="2"/>
+        <text x="830" y="260" fill="#eab308" font-size="10.3" font-weight="700" text-anchor="middle">1.1062</text>
+
+        <circle cx="910" cy="211" r="5.5" fill="#fb923c" stroke="#0b0d11" stroke-width="2"/>
+        <text x="910" y="199" fill="#fb923c" font-size="10.2" font-weight="700" text-anchor="middle">1.2748</text>
+        <text x="910" y="228" fill="#9aa3b5" font-size="9" text-anchor="middle">(1.214 best)</text>
+
+        <!-- Points for step time -->
+        <circle cx="170" cy="226" r="4.5" fill="#38bdf8"/>
+        <text x="170" y="216" fill="#38bdf8" font-size="10" text-anchor="middle">0.58s</text>
+        <circle cx="310" cy="201" r="4.5" fill="#38bdf8"/>
+        <text x="310" y="192" fill="#38bdf8" font-size="10" text-anchor="middle">0.66s</text>
+        <circle cx="450" cy="193" r="4.5" fill="#38bdf8"/>
+        <text x="450" y="183" fill="#38bdf8" font-size="10" text-anchor="middle">0.69s</text>
+        <circle cx="590" cy="195" r="4.5" fill="#38bdf8"/>
+        <text x="590" y="185" fill="#38bdf8" font-size="10" text-anchor="middle">0.68s</text>
+        <circle cx="730" cy="189" r="4.5" fill="#38bdf8"/>
+        <text x="730" y="179" fill="#38bdf8" font-size="10" text-anchor="middle">0.70s</text>
+        <circle cx="830" cy="187" r="4.5" fill="#38bdf8"/>
+        <text x="830" y="177" fill="#38bdf8" font-size="10" text-anchor="middle">0.71s</text>
+        <circle cx="910" cy="130" r="5" fill="#38bdf8"/>
+        <text x="910" y="120" fill="#38bdf8" font-size="10.2" font-weight="700" text-anchor="middle">0.90s</text>
+
+        <!-- Note on G3b open-vocab -->
+        <rect x="108" y="102" width="128" height="44" rx="6" fill="#171b24" stroke="#4ade80" stroke-opacity="0.5"/>
+        <text x="172" y="120" fill="#4ade80" font-size="10" font-weight="700" text-anchor="middle">Dense Embryo (G3b)</text>
+        <text x="172" y="135" fill="#9aa3b5" font-size="9.5" text-anchor="middle">Pure Hop-2: 100% ID</text>
+
+        <!-- X labels -->
+        <text x="170" y="302" fill="#eceff4" font-size="11" font-weight="700" text-anchor="middle">V7-G3b</text>
+        <text x="170" y="317" fill="#9aa3b5" font-size="10" text-anchor="middle">4t · 1.08M</text>
+        <text x="170" y="331" fill="#6e778b" font-size="9.4" text-anchor="middle">100% res</text>
+
+        <text x="310" y="302" fill="#eceff4" font-size="11" font-weight="700" text-anchor="middle">V7-G4</text>
+        <text x="310" y="317" fill="#9aa3b5" font-size="10" text-anchor="middle">16t · 4.23M</text>
+        <text x="310" y="331" fill="#6e778b" font-size="9.4" text-anchor="middle">50% res</text>
+
+        <text x="450" y="302" fill="#eceff4" font-size="11" font-weight="700" text-anchor="middle">V7-G5</text>
+        <text x="450" y="317" fill="#9aa3b5" font-size="10" text-anchor="middle">32t · 8.43M</text>
+        <text x="450" y="331" fill="#6e778b" font-size="9.4" text-anchor="middle">25% res</text>
+
+        <text x="590" y="302" fill="#eceff4" font-size="11" font-weight="700" text-anchor="middle">V7-G6</text>
+        <text x="590" y="317" fill="#9aa3b5" font-size="10" text-anchor="middle">64t · 16.83M</text>
+        <text x="590" y="331" fill="#6e778b" font-size="9.4" text-anchor="middle">12.5% res</text>
+
+        <text x="730" y="302" fill="#eceff4" font-size="11" font-weight="700" text-anchor="middle">V7-G7</text>
+        <text x="730" y="317" fill="#9aa3b5" font-size="10" text-anchor="middle">128t · 33.62M</text>
+        <text x="730" y="331" fill="#4ade80" font-size="9.4" text-anchor="middle">6.25% res</text>
+
+        <text x="830" y="302" fill="#eceff4" font-size="11" font-weight="700" text-anchor="middle">V7-G8b</text>
+        <text x="830" y="317" fill="#9aa3b5" font-size="10" text-anchor="middle">128t · 33.62M</text>
+        <text x="830" y="331" fill="#4ade80" font-size="9.4" text-anchor="middle">95.8% HOP2</text>
+
+        <text x="910" y="302" fill="#fb923c" font-size="11" font-weight="700" text-anchor="middle">V8-O2</text>
+        <text x="910" y="317" fill="#fb923c" font-size="10" font-weight="700" text-anchor="middle">1024t · 268.6M</text>
+        <text x="910" y="331" fill="#fb923c" font-size="9.4" text-anchor="middle">0.78% res · PKM</text>
+      </svg>
+      <div class="svg-caption">
+        <b>Figure 2:</b> Gold curve shows <code>gi-circuits-v1 dev_bpb</code> descending monotonically from <code>1.4834</code> (<code>V7-G4</code>) to <b><code>1.0904</code> (<code>V7-G7</code>)</b>, <code>−1.0026 bpb</code> below <code>V7-E4</code>. Dashed segment to <code>V8-O2</code> reflects only 1,200 warmup steps after dense→PKM SVD rotation (still hit <b>12.5% <code>HOP3-ZS</code> all-time high</b> and <b>168.0 MiB INT4</b>). Blue curve shows CPU step time remaining nearly flat across <b>248× parameter growth</b> (<code>1.08M → 268.62M</code>) at fixed <code>resident=8</code> (~11 MiB L1).
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: LAWS & FALSIFICATIONS -->
+  <section id="laws">
+    <div class="sec-head">
+      <h2>4. Eight Proven Scientific Laws &amp; Honest Falsifications</h2>
+      <span class="sec-tag">Signal vs. Noise</span>
+    </div>
+    <div class="grid-2">
+      <div class="card good">
+        <h4>8 Proven Laws <span class="badge b-pass">Empirically Locked</span></h4>
+        <ul>
+          <li><b>1. FP32-Scale INT8 Optimizer Floor (<code>eec5bbf</code>):</b> Uncovered silent FP16 <code>-0.0</code> scale underflow on 8.6–13.3% of FFN rows in <code>pager.py</code> causing ~3,000× Adam jumps (<code>w_gate=65k–212k</code>). Switching to FP32 scales + <code>v_q&gt;=1</code> healed weights to <code>16–23</code> and broke open the entire V7–V8 scaling curve.</li>
+          <li><b>2. Dense-Embryo → Sparse-Mitosis Law:</b> Crystallize core induction circuits in a tiny dense embryo (<code>4</code> tiles, <code>1.08M</code>), then split progressively (<code>4→16→32→64→128→1,024</code>) with <code>DiffRoute + AuxFreeBalance</code>. Cold-starting 1,018 tiles starves (~15.7 updates/tile).</li>
+          <li><b>3. 8-Bit Paged Per-Tile Muon (<code>V8-O1</code>):</b> Dropping the Adam second-moment buffer <code>v</code> completely via single INT8 momentum + 5-step Newton-Schulz orthogonalization cuts optimizer bytes <b>−49.9%</b> (<code>546.2K → 273.9K B/tile</code>), runs <b>17% faster</b> (<code>0.497 s/step</code>), hits <code>V7-G3</code> quality in <b>2.5× fewer steps</b>, and sets <code>BRK-UNK 100.0%</code> / <code>HOP2-FWD 95.8%</code> / <code>REV 91.7%</code> / <code>DIST 91.7%</code>.</li>
+          <li><b>4. Explicit K/V Bank Beats Matrix Compression (<code>V8-M1c2/d</code>):</b> Replacing detached <code>DeltaPheromoneField</code> writes with bounded <code>Titans-MAC</code> <code>EpisodicMemoryBank</code> (<code>M=96</code> slots/wave, <code>192 KiB</code>, <code>0</code> ALiBi penalty) jumped cross-window recall from null (<code>0.425≈0.425</code>) to <b><code>WARM 0.2570 &lt;&lt; SHUF 0.7392 &lt;&lt; ZERO 4.9877 bpb</code></b> (19.4×) and beat dense under sparse <code>k16</code> paging.</li>
+          <li><b>5. Ouro Looped Latent Depth (<code>V8-D1</code>):</b> Reusing 2 tile waves across <code>T=1..4</code> stick-breaking loops (<code>557.8K</code> params, <code>2.9 MiB</code> slab) unlocks <b><code>HOP3-FWD 95.8%</code>, <code>HOP3-REV 91.7%</code></b>, with sharp step transition <code>T=1: 0.0% → T=2: 100.0%</code> and zero degradation at <code>T=4</code>.</li>
+          <li><b>6. Bias-Parity Frozen-Base Specialist Mounting (<code>V8-M2</code>):</b> Centering mounted specialist <code>router_bias</code> around each wave's base <code>b_mean</code> (fix <code>180a48f</code>) prevented starvation behind <code>V7-G8b</code>'s <code>+0.50</code> biases — preserving <b><code>0.00e+00</code> unmount drift</b> while unexpectedly jumping <b><code>ARITH-TOOL 29.2% → 95.8% (+66.6 pp!)</code></b>.</li>
+          <li><b>7. Cross-Head <code>self.o</code> + QK-RMSNorm &amp; 4-Wave Depth (<code>V7-A/C</code>):</b> Adding <code>self.o</code> + QK-RMSNorm gave <b>−0.9775 bpb</b> (<code>3.6717→2.6942</code>); 4 disjoint waves beat 2×2 (<code>2.5653</code>) and 6×1 (<code>4.0853</code>) at matched FLOPs.</li>
+          <li><b>8. Surprise-Gated Continual Endurance (<code>V8-R2</code>):</b> Adaptive EMA <code>bpb</code> gating skipped <b>69.5%</b> of updates (<code>764/1,100</code>), survived mid-domain <code>SIGTERM</code> bit-exactly (<code>max_diff=0.0</code>), and achieved <b>negative forgetting on 3/4 domains</b> (<code>D2 −0.52, D3 −0.27, D4 −0.86</code>) inside 475.4 MiB.</li>
+        </ul>
+      </div>
+
+      <div class="card bad">
+        <h4>Honest Falsifications &amp; Root-Caused Limits <span class="badge b-fail">Ruled Out</span></h4>
+        <ul>
+          <li><b>1. Cold-Start 1,018-Tile Training (V2):</b> Stalled at <code>4.4080 bpb</code> (unigram floor, 160 spaces) even though L2 throughput passed (<code>1.636 s/step</code>). Sparse models must grow via mitosis, not cold-start wide.</li>
+          <li><b>2. Detached <code>DeltaPheromoneField</code> Cross-Window Recall (<code>V8-M1a/a2</code>):</b> At <code>r=32, α=0.20</code> gave <code>WARM 0.4517 ≈ ZERO 0.4513 ≈ SHUF 0.4516</code>. Pushing to <code>r=64, α=0.90, topk=64</code> only learned a position-shared bias (<code>cos(S₁[0], S₁[1]) = 0.7819</code>, <code>WARM 0.4246 ≈ SHUF 0.4252</code>). Root cause: detached writes cannot learn content addressing from Window 2 CE alone.</li>
+          <li><b>3. H-Net Mean-Pooled Chunking for Byte-Exact Copying (<code>V8-C1</code>):</b> Fixed CPU speed (<code>3.352 → 0.769 s/step</code> via bias-free depthwise <code>Conv1d</code>) and confirmed <b>3.16–3.40:1 compression</b> + <b><code>−0.7726 bpb</code></b> (<code>3.6300 → 2.8574</code>), yet scored <b><code>0.0%</code> exact byte copy</b> (<code>BRK16 100%</code> abstention prior). Mean-pooling blurs exact letter identities; long-context copying needs an episodic K/V bypass.</li>
+          <li><b>4. Raw-Byte V7 Track-A/B Dead Ends:</b> Hybrid RoPE+NoPE (<code>V7-B</code>, <code>3.3365</code> vs <code>2.6942</code>), cold-start 3× contrastive span weighting (<code>V7-D</code>, <code>3.6173</code> — syntax must precede span focus), <code>WaveVel</code> unit-norm noise (<code>V7-F2</code>, <code>3.1591</code>), <code>DiffRoute-V</code> shared router (<code>V7-F4</code>, <code>3.3979</code>), <code>C-DiffAdam</code> sign-masking at <code>B=8</code> (<code>V7-F5</code>, <code>3.0143</code>), <code>StaleDiff-Adam</code> (<code>V7-F6</code>, <code>3.0246</code>).</li>
+          <li><b>5. Dense→PKM Rotation Warmup Tax (<code>V8-O2</code>):</b> Closed-form rank-2 SVD fit of dense router → 32×32 PKM preserved <code>HOP3-ZS 12.5%</code> (all-time high) and <code>BRK 87.5%</code> (INT4 <code>91.7%</code>), but 1,200 steps was too short to fully recover <code>V7-G8b</code>'s <code>95.8%</code> <code>HOP2-FWD</code> (<code>66.7%</code> INT8 / <code>54.2%</code> INT4).</li>
+          <li><b>6. <code>≤3</code>-Hop Format Prior in <code>V8-D1</code> &amp; Base Python Overlap in <code>V8-M2</code>:</b> <code>V8-D1</code> traced hops 1–3 correctly on unseen 4-hop prompts (<code>dodinad→pagipod→t5ay→dal. ANS: dal</code>) then halted early due to the <code>≤3</code>-hop training format. <code>V8-M2</code>'s base <code>gi-circuits-v1</code> already included <code>1,428</code> repo <code>def </code> lines, so <code>Py dev_bpb</code> edged <code>2.7697→2.8463</code> while <code>ARITH-TOOL</code> surged <code>+66.6 pp</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: COMPLETE V8 SCOREBOARD + MINI CHARTS -->
+  <section id="v8-scoreboard">
+    <div class="sec-head">
+      <h2>5. Complete V8 Empirical Scoreboard &amp; Comparison Charts</h2>
+      <span class="sec-tag">All 12 V8 Runs Verified</span>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:16px">
+      <!-- Chart A: Titans-MAC V8-M1d -->
+      <div class="card">
+        <h4 style="margin-bottom:4px">V8-M1d Cross-Window BPB <span class="badge b-pass">19.4×</span></h4>
+        <div class="svg-frame compact" style="padding:10px;margin-top:6px">
+          <svg viewBox="0 0 320 140" xmlns="http://www.w3.org/2000/svg">
+            <text x="12" y="29" fill="#4ade80" font-size="11" font-weight="700">WARM</text>
+            <rect x="64" y="16" width="12" height="18" rx="3" fill="#4ade80"/>
+            <text x="84" y="29" fill="#4ade80" font-size="11" font-weight="700">0.2570 bpb</text>
+
+            <text x="12" y="69" fill="#eab308" font-size="11" font-weight="700">SHUF</text>
+            <rect x="64" y="56" width="35" height="18" rx="3" fill="#eab308"/>
+            <text x="107" y="69" fill="#eab308" font-size="11" font-weight="700">0.7392 bpb (2.88×)</text>
+
+            <text x="12" y="109" fill="#fb7185" font-size="11" font-weight="700">ZERO</text>
+            <rect x="64" y="96" width="234" height="18" rx="3" fill="#fb7185"/>
+            <text x="150" y="109" fill="#0b0d11" font-size="10.8" font-weight="800" text-anchor="middle">4.9877 bpb (19.4×)</text>
+            <text x="12" y="133" fill="#6e778b" font-size="9.5">Sparse k16 (4.23M) · M=96 K/V slots (192 KiB) · Lower is better</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Chart B: V8-O1 muon8 vs V7-G3 adam8 -->
+      <div class="card">
+        <h4 style="margin-bottom:4px">V8-O1 (muon8) vs V7-G3 (adam8) <span class="badge b-gold">Record</span></h4>
+        <div class="svg-frame compact" style="padding:10px;margin-top:6px">
+          <svg viewBox="0 0 320 140" xmlns="http://www.w3.org/2000/svg">
+            <!-- FWD -->
+            <text x="10" y="25" fill="#d7dce6" font-size="10.2" font-weight="600">FWD</text>
+            <rect x="52" y="13" width="220" height="8" rx="2" fill="#4ade80"/>
+            <rect x="52" y="22" width="29" height="6" rx="2" fill="#4b5563"/>
+            <text x="278" y="22" fill="#4ade80" font-size="9.5" font-weight="700">95.8%</text>
+            <!-- REV -->
+            <text x="10" y="53" fill="#d7dce6" font-size="10.2" font-weight="600">REV</text>
+            <rect x="52" y="41" width="211" height="8" rx="2" fill="#4ade80"/>
+            <rect x="52" y="50" width="29" height="6" rx="2" fill="#4b5563"/>
+            <text x="270" y="50" fill="#4ade80" font-size="9.5" font-weight="700">91.7%</text>
+            <!-- DIST -->
+            <text x="10" y="81" fill="#d7dce6" font-size="10.2" font-weight="600">DIST</text>
+            <rect x="52" y="69" width="211" height="8" rx="2" fill="#4ade80"/>
+            <rect x="52" y="78" width="2" height="6" rx="1" fill="#4b5563"/>
+            <text x="270" y="78" fill="#4ade80" font-size="9.5" font-weight="700">91.7%</text>
+            <!-- BRK -->
+            <text x="10" y="109" fill="#d7dce6" font-size="10.2" font-weight="600">BRK</text>
+            <rect x="52" y="97" width="230" height="8" rx="2" fill="#38bdf8"/>
+            <rect x="52" y="106" width="201" height="6" rx="2" fill="#4b5563"/>
+            <text x="285" y="105" fill="#38bdf8" font-size="9.5" font-weight="700">100%</text>
+            <text x="10" y="133" fill="#6e778b" font-size="9.5">Green/Cyan = V8-O1 (3k steps, 0.497s) · Gray = V7-G3 (3k steps, 0.599s)</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Chart C: V8-D1 Ouro T ablation -->
+      <div class="card">
+        <h4 style="margin-bottom:4px">V8-D1 Ouro Loop Depth Ablation <span class="badge b-violet">w2×T</span></h4>
+        <div class="svg-frame compact" style="padding:10px;margin-top:6px">
+          <svg viewBox="0 0 320 140" xmlns="http://www.w3.org/2000/svg">
+            <text x="14" y="29" fill="#fb7185" font-size="11" font-weight="700">T=1</text>
+            <rect x="56" y="16" width="3" height="18" rx="2" fill="#fb7185"/>
+            <text x="68" y="29" fill="#fb7185" font-size="10.5" font-weight="700">0.0% (HOP2 &amp; HOP3)</text>
+
+            <text x="14" y="59" fill="#4ade80" font-size="11" font-weight="700">T=2</text>
+            <rect x="56" y="46" width="205" height="18" rx="3" fill="#4ade80"/>
+            <text x="158" y="59" fill="#0b0d11" font-size="10.2" font-weight="800" text-anchor="middle">100% H2-F · 95.8% H3-F</text>
+
+            <text x="14" y="89" fill="#a78bfa" font-size="11" font-weight="700">T=3</text>
+            <rect x="56" y="76" width="196" height="18" rx="3" fill="#a78bfa"/>
+            <text x="154" y="89" fill="#0b0d11" font-size="10.2" font-weight="800" text-anchor="middle">95.8% H2/H3-F · 91.7% H3-R</text>
+
+            <text x="14" y="116" fill="#38bdf8" font-size="11" font-weight="700">T=4</text>
+            <rect x="56" y="103" width="196" height="18" rx="3" fill="#38bdf8"/>
+            <text x="154" y="116" fill="#0b0d11" font-size="10.2" font-weight="800" text-anchor="middle">Zero-Degradation Extrap.</text>
+            <text x="14" y="135" fill="#6e778b" font-size="9.4">557.8K tile params (2.9 MiB slab) · Adaptive exit d = 2.21–2.31</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Arm / Run</th>
+            <th>Core Mechanism</th>
+            <th>Params / Tiles</th>
+            <th>Speed</th>
+            <th>Disk / RAM</th>
+            <th>Headline Verified Results</th>
+            <th>Verdict</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>V8-M1a</b><br><code>m1a-xwin-d4</code></td>
+            <td><code>DeltaPheromoneField</code> (<code>r=32, α=0.20, topk=16</code>)</td>
+            <td class="num">dense-4</td>
+            <td class="num">2,400 st</td>
+            <td class="num">pages_r=0</td>
+            <td><code>WARM=0.4517 ≈ ZERO=0.4513 ≈ SHUF=0.4516</code> (<code>||S||=3.38</code>, momentum lagged entities).</td>
+            <td><span class="badge b-fail">Falsified</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-M1a2</b><br><code>m1a2-xwin-d4</code></td>
+            <td><code>DeltaPheromoneField</code> (<code>r=64, α=0.90, topk=64</code>)</td>
+            <td class="num">dense-4</td>
+            <td class="num">~1.15 s</td>
+            <td class="num">pages_r=0</td>
+            <td><code>WARM=0.4246 ≈ SHUF=0.4252</code> vs <code>ZERO=0.4331</code>; <code>cos(S₁[0],S₁[1])=0.7819</code> position bias.</td>
+            <td><span class="badge b-fail">Falsified</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-M1c</b><br><code>m1c-mac48-d4</code></td>
+            <td><code>Titans-MAC</code> <code>EpisodicMemoryBank</code> (<code>M=48</code>)</td>
+            <td class="num">dense-4</td>
+            <td class="num">0.536 s</td>
+            <td class="num">96 KiB bank</td>
+            <td>First <code>WARM&lt;SHUF&lt;ZERO</code> on 4/4 cats: <b>0.5838 | 0.6344 | 2.3697 bpb</b> (clipped 21/31B).</td>
+            <td><span class="badge b-cyan">Pivot Win</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-M1c2</b><br><code>m1c2-mac96-d4</code></td>
+            <td><code>Titans-MAC</code> (<code>M=96</code>) + fixed <code>dev_bits()</code></td>
+            <td class="num">dense-4</td>
+            <td class="num">~0.56 s</td>
+            <td class="num">192 KiB bank</td>
+            <td><b>WARM 0.2717 | SHUF 0.7211 | ZERO 4.2937</b> (15.8× vs ZERO, 2.65× vs SHUF), EM <b>20.8%</b>.</td>
+            <td><span class="badge b-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-M1d</b><br><code>m1d-mac96-k16</code></td>
+            <td>Sparse <code>4→16</code> mitosis + <code>Titans-MAC M=96</code></td>
+            <td class="num">4.23M / 16t</td>
+            <td class="num">0.725 s</td>
+            <td class="num">res=8, 192 KiB</td>
+            <td><b>Beats dense!</b> <b>WARM 0.2570 | SHUF 0.7392 | ZERO 4.9877</b> (19.4× / 2.88×), best dev <b>0.1163</b>, EM <b>28.1%</b>.</td>
+            <td><span class="badge b-gold">Breakthrough</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-O1</b><br><code>o1-muon8-d4</code></td>
+            <td>8-bit paged per-tile <b>Muon</b> (drops <code>v</code> buffer)</td>
+            <td class="num">1.08M / 4t</td>
+            <td class="num">0.497 s</td>
+            <td class="num">5.7M slab<br>(−49.9% opt)</td>
+            <td><b>dev_bpb 1.3202</b> (beats <code>V7-G3b</code> 6k in 3k steps!), <b>FWD 95.8% · REV 91.7% · DIST 91.7% · BRK 100.0%</b>.</td>
+            <td><span class="badge b-gold">Decisive Pass</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-D1</b><br><code>d1-ouro-w2t3</code></td>
+            <td><b>Ouro</b> looped latent waves (<code>w2×T3</code> + <code>muon8</code>)</td>
+            <td class="num">557.8K / 2t</td>
+            <td class="num">0.722 s</td>
+            <td class="num">2.9M slab</td>
+            <td><b>dev_bpb 1.2673</b>; <b>HOP2 95.8/95.8% · HOP3 95.8/91.7% · DIST 79.2% · BRK 87.5%</b>; <code>T=1 0% → T=2 100%</code>.</td>
+            <td><span class="badge b-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-C1</b><br><code>c1-hnet-w1024</code></td>
+            <td><b>H-Net</b> bias-free causal <code>Conv1d</code> chunking</td>
+            <td class="num">dense-4<br>1024→256</td>
+            <td class="num">0.810 s</td>
+            <td class="num">616 MiB RSS</td>
+            <td><b>ratio 3.16–3.40</b>, <b>dev_bpb 2.8574</b> (−0.7726 vs flat 256B), <b>0.0% copy</b> (mean-pool blurs spelling).</td>
+            <td><span class="badge b-warn">Split Verdict</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-O2 (INT8)</b><br><code>pk1024-int8</code></td>
+            <td>Native INT8 slab + 32×32 PKM + <code>muon8</code></td>
+            <td class="num">268.62M<br>1,024 tiles</td>
+            <td class="num">0.900 s<br>(1.27× k128)</td>
+            <td class="num">604 MiB<br>(3.12× less)</td>
+            <td><b>0.78% L1 res</b>; <b>dev_bpb 1.2748</b> (best 1.2139); <b>HOP3-ZS 12.5% (record!)</b>, FWD 66.7%, REV 62.5%, BRK 87.5%.</td>
+            <td><span class="badge b-pass">Pass (Sys)</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-O2 (INT4)</b><br><code>int4-infer</code></td>
+            <td>Zero-shot group-64 INT4 inference repack</td>
+            <td class="num">268.62M<br>1,024 tiles</td>
+            <td class="num">—</td>
+            <td class="num"><b>168.0 MiB</b><br>(11.23× less)</td>
+            <td><b>0.656 B/param</b>; <code>dev_bpb 1.3064</code> (+0.0316); <b>BRK 91.7% (+4.2 pp)</b>, FWD/REV 54.2%, HOP3-ZS 8.3%.</td>
+            <td><span class="badge b-gold">11.23× Slab</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-M2</b><br><code>python-pack16</code></td>
+            <td>3-clock frozen-base 16-tile Python pack (<code>b_mean</code>)</td>
+            <td class="num">33.6M base<br>+16t pack</td>
+            <td class="num">0.600 s</td>
+            <td class="num">31M pack<br>0.00 drift</td>
+            <td><code>V7-G8b</code> SHA-256 bit-identical; <b>ARITH-TOOL 29.2%→95.8% (+66.6 pp!)</b>; Py bpb 2.7697→2.8463.</td>
+            <td><span class="badge b-gold">Partial / Shock</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-R1</b><br><code>py-fim-ast-d4</code></td>
+            <td>Ground-up Python FIM + bug-fix + AST verifier</td>
+            <td class="num">1.08M / 4t</td>
+            <td class="num">0.503 s</td>
+            <td class="num">278.6 MiB<br>RSS peak</td>
+            <td>Held-out repo <b>dev_bpb 1.0424</b>; <b>SYNTH-FIM 83.3% / 100% AST</b>; <b>BUG-FIX 54.2% / 100% AST</b>; REPO 62.5% AST.</td>
+            <td><span class="badge b-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td><b>V8-R2</b><br><code>daemon-5dom</code></td>
+            <td><code>NativeContinualDaemon</code> 5-domain endurance</td>
+            <td class="num">4.23M / 16t</td>
+            <td class="num">6m 18s</td>
+            <td class="num">475.4 MiB<br>RSS peak</td>
+            <td><b>69.5% compute saved</b>; <b>SIGTERM diff=0.0</b>; negative forgetting D2 (−0.52), D3 (−0.27), D4 (−0.86); D1 +1.02.</td>
+            <td><span class="badge b-pass">Pass</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 6: VERBATIM OUTPUTS -->
+  <section id="verbatim">
+    <div class="sec-head">
+      <h2>6. Representative Verbatim Model Outputs (From <code>findings/INFERENCE-LOG.md</code>)</h2>
+      <span class="sec-tag">Real Greedy Samples</span>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h4>V8-M1d — Sparse <code>k16</code> Cross-Window Recall (<code>Titans-MAC M=96</code>)</h4>
+        <pre class="term"><span class="k">Win1 (evicted before Win2):</span> Facts: hen-&gt;crow. crow-&gt;larch.
+<span class="k">Win2 (query only):         </span> Q: hen? A:
+<span class="g">WARM (M=96 kept):          </span> recalled exact hop-1 entity <span class="g">crow</span> (EM 33.3% FWD)
+<span class="r">ZERO (M=96 wiped):         </span> <span class="r">4.9877 bpb</span> · 0.0% exact match
+<span class="m">Overall: WARM=0.2570 &lt;&lt; SHUF=0.7392 &lt;&lt; ZERO=4.9877 bpb</span></pre>
+      </div>
+      <div class="card">
+        <h4>V8-D1 — Ouro Looped Latent Waves (<code>HOP3</code> &amp; <code>HOP4-ZS</code>)</h4>
+        <pre class="term"><span class="k">Unseen 4-hop prompt:</span>
+dodinad-&gt;pagipod. pagipod-&gt;t5ay. t5ay-&gt;dal. dal-&gt;j238. Q: dodinad? A:
+<span class="c">V8-D1 (557.8K tile params, d=2.21-2.31):</span>
+<span class="g">dodinad-&gt;pagipod-&gt;t5ay-&gt;dal</span>. ANS: dal
+<span class="m">Nailed hops 1-3 cleanly; halted at . ANS: due to &lt;=3-hop format prior.</span></pre>
+      </div>
+      <div class="card">
+        <h4>V8-M2 — Frozen-Base Specialist Pack (<code>ARITH-TOOL +66.6 pp</code>)</h4>
+        <pre class="term"><span class="k">Mounted honey-world-python-k16 (0 occ of '18 + 16' in pack):</span>
+<span class="g">[calc:18+16=&gt;34] [calc:34-4=&gt;30]. ANS: 30</span>
+<span class="g">[calc:39+25=&gt;64] [calc:64-11=&gt;53]. ANS: 53</span>
+<span class="m">Base V7-G8b SHA-256 bit-identical · unmount_max_diff = 0.00e+00</span></pre>
+      </div>
+      <div class="card">
+        <h4>V8-R1 &amp; V8-R2 — Ground-Up Python FIM &amp; Post-Shift Retention</h4>
+        <pre class="term"><span class="k">V8-R1 (278.6 MiB RSS, 1.08M params, muon8):</span>
+SYNTH-FIM (83.3% exact / 100% AST): <span class="g">'    fiz = gup - fus'</span>
+BUG-FIX   (54.2% exact / 100% AST): 1-shot, retries = 0.00
+<span class="k">V8-R2 (after 5 domains + SIGTERM restart):</span>
+D1_rescan: still traces <span class="g">quartz-&gt;chalk-&gt;nickel2</span> · <span class="c">69.5% compute skipped</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 7: V1-V7 LINEAGE -->
+  <section id="lineage">
+    <div class="sec-head">
+      <h2>7. Historical Lineage Summary (S0 → V7)</h2>
+      <span class="sec-tag">Compressed Arc</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Era</th>
+            <th>Core Focus</th>
+            <th>Decisive Discovery / Number</th>
+            <th>Why It Shaped V8</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>S0–S9</b></td>
+            <td>Trit algebra, hex rings, latent rollout</td>
+            <td>Sign-evidence counters worked; halting floor collapsed without explicit depth gating.</td>
+            <td>Motivated explicit virtual-memory paging and non-collapsing depth exits (<code>V8-D1</code>).</td>
+          </tr>
+          <tr>
+            <td><b>V1</b></td>
+            <td>Dual pheromone, <code>4H-ALiBi</code>, Plato's Key</td>
+            <td><code>4H-ALiBi</code> dropped <b>−1.55 bpb</b> (<code>3.1829 → 1.6359</code>); Procrustes recovered <b>99.6%</b> across seeds (<code>α=1.012</code>).</td>
+            <td>Locked ALiBi baseline &amp; established closed-form cross-seed alignment.</td>
+          </tr>
+          <tr>
+            <td><b>V2</b></td>
+            <td>Disjoint waves, <code>P4</code> 1B L2, mitosis</td>
+            <td><code>P1</code> 2-wave beat flat C1b (<b>1.6216 vs 1.7253</b>); <code>P4</code> <b>1.00B</b> ran at <code>1.96 s/step</code> (1,199× fewer reads); cold 1B stalled (4.408).</td>
+            <td>Proved progressive neurogenesis (mitosis) &amp; lookback chunk routing are mandatory.</td>
+          </tr>
+          <tr>
+            <td><b>V3</b></td>
+            <td>Zero-shift v3 ladder (<code>16 → 512</code> tiles)</td>
+            <td><code>256</code>-tile annealed to <b>1.3291 bpb</b> (<code>3,355 MiB</code>); <code>512</code>-tile <b>503.68M</b> at flat <code>3.29 s/step</code> (<code>UNKNOWN</code> calibrated).</td>
+            <td>Exposed the hop-1 ceiling (<code>s1→s2→s2</code>) motivating V7 ground-up circuits.</td>
+          </tr>
+          <tr>
+            <td><b>V4</b></td>
+            <td>CPU edge, INT8 <code>sqrt(v)</code>, V4-E packs</td>
+            <td>Sticky decode <b>1.90×</b> (<code>35.17 tok/s</code>); V4-E <b>94.4%</b> adaptation w/ <b>0.000000</b> drift; V4.3 <code>k32</code> <b>1.3141 bpb</b> (345 tok/s).</td>
+            <td>Proved 2-core laptop viability &amp; zero-drift modular specialist architecture.</td>
+          </tr>
+          <tr>
+            <td><b>V5–V6</b></td>
+            <td>Upcycled Qwen2.5-Coder + <code>ContinualDaemon</code></td>
+            <td>96.9% tile utilization; <b>1.67×</b> INT8 trunk decode; <b>0.531 B/param</b> INT4 slab; live file-watch daemon.</td>
+            <td>Built <code>PackedSlabStore</code>, PKM router, INT4 slabs &amp; daemon primitives ported back to V8.</td>
+          </tr>
+          <tr>
+            <td><b>V7</b></td>
+            <td>Ground-up circuits, Track B diff, <code>G1–G8b</code></td>
+            <td>Fixed FP16-scale bug (<code>eec5bbf</code>); <code>V7-G3b</code> <b>100% ID hop-2</b>; <code>V7-G7</code> <b>1.0904 bpb</b>; <code>V7-G8b</code> <b>95.8% HOP2-FWD &amp; BRK</b>.</td>
+            <td>Delivered the clean 33.62M sparse base &amp; step-exact resume contract for V8.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 8: REMAINING RESEARCH ARMS QUEUE -->
+  <section id="queue">
+    <div class="sec-head">
+      <h2>8. Complete Queue of Remaining Research Arms (Post-V8 Frontier)</h2>
+      <span class="sec-tag">6 Prioritized Arms Ready to Launch</span>
+    </div>
+    <p>
+      These are the unbuilt / open research arms consolidated from <b>Carbon's Thesis Draft §8.3</b> (<code>THESIS-DRAFT-HONEY-WORLD-ARCHITECTURE.md</code>), <b><code>docs/FRONTIER-REASONING-ROADMAP.md</code> Stages 4–6</b>, and concrete empirical follow-ups surfaced by overnight V8 results.
+    </p>
+    <div class="grid-2">
+      <div class="arm-card p1">
+        <h4>V9-S1 · Grand Unified V9 Engine <span class="badge b-gold">Highest Leverage</span></h4>
+        <div class="arm-meta">Source: V8 Synthesis · Combines 6 winning V8 modules into ONE checkpoint</div>
+        <p>Unify <b><code>muon8</code> + <code>Titans-MAC (M=96)</code> + <code>Ouro (w2×T3)</code> + Native <code>INT8/INT4 PKM</code> + <code>NativeContinualDaemon</code> + 3-clock specialist packs</b> inside a single progressive mitosis ladder (<code>4 → 16 → 64 → 256 → 1,024</code> tiles).</p>
+        <p><b>Pass Gate:</b> Simultaneously hits <code>HOP2/3 ≥ 90%</code>, cross-window <code>WARM &lt; 0.30 &lt;&lt; SHUF</code>, <code>&gt;60%</code> surprise skip, and <code>≤ 180 MiB</code> INT4 slab inside flat <code>resident=8</code>.</p>
+      </div>
+
+      <div class="arm-card p2">
+        <h4>V9-S2 · Exact O(√K) Factored PKM Search + Warmup <span class="badge b-pass">Carbon §8.3.1</span></h4>
+        <div class="arm-meta">Source: Carbon Thesis §8.3.1 + V8-O2 Follow-Up · Path to 1M Tiles (1T Scale)</div>
+        <p>Replace the <code>O(K)</code> outer-sum materialization in <code>ProductKeyTileRouter.forward</code> with <b>top-<i>m</i> factored sub-key selection</b> (<code>O(d·d_pk + √K log m + m²)</code>), enabling <code>K=10⁶</code> tiles (<code>S=1,000</code>) in <code>&lt;50 µs</code> on CPU. Train native PKM from embryo (or <code>3,600+</code> steps) so no SVD rotation tax hurts accuracy.</p>
+        <p><b>Pass Gate:</b> <code>268.62M</code> PKM recovers <b><code>HOP2-FWD ≥ 95%</code></b> and <code>1M</code>-tile router micro-benchmark runs <code>&lt;50 µs/step</code>.</p>
+      </div>
+
+      <div class="arm-card p5">
+        <h4>V9-S3 · H-Net Compression + Titans-MAC Bypass <span class="badge b-cyan">V8-C1 Fix</span></h4>
+        <div class="arm-meta">Source: V8-C1 + V8-M1d Fusion · 4× Context + Exact Spelling</div>
+        <p>Pair H-Net's proven <b>3.4:1 causal Conv1d dynamic chunking</b> (<code>−0.77 bpb</code> on 1,024B) with a raw-byte <b><code>EpisodicMemoryBank</code> K/V bypass</b> so long-range prose compresses while exact identifier/symbol spellings stay retrievable with zero mean-pool blurring.</p>
+        <p><b>Pass Gate:</b> Flips <code>V8-C1</code>'s <code>0.0%</code> <code>DIST16 / DIST24</code> byte-exact copying to <b><code>≥ 70%</code></b> at <code>window=1,024</code> while keeping <code>dev_bpb ≤ 2.90</code>.</p>
+      </div>
+
+      <div class="arm-card p4">
+        <h4>V9-S4 · Stage-4 Constitutional Verifier RLVR (Local GRPO) <span class="badge b-warn">Roadmap Stg 4</span></h4>
+        <div class="arm-meta">Source: FRONTIER-REASONING-ROADMAP Stage 4 + V8-D1/R1 Follow-Up</div>
+        <p>Add zero-critic group-relative advantage (<code>G=4..8</code> rollouts, <code>A_g = (r_g − μ)/σ</code>) backed by local deterministic verifiers (graph solver, <code>[calc:...]</code>, Python <code>ast</code> + <code>pytest</code>), plus mixed <code>1..4</code>-hop training to break <code>V8-D1</code>'s <code>≤3</code>-hop format prior and close <code>V8-R1</code>'s <code>REPO-FIM</code> exact-match gap.</p>
+        <p><b>Pass Gate:</b> <b><code>HOP4-ZS ≥ 50%</code></b>, <b><code>BUG-FIX ≥ 75%</code> exact</b>, <b><code>REPO-FIM ≥ 20%</code> exact</b> (+20 pp over CE-only control).</p>
+      </div>
+
+      <div class="arm-card p3">
+        <h4>V9-S5 · Two-Temp Eviction + io_uring + Native Kernel <span class="badge b-violet">Carbon §8.3.2–3</span></h4>
+        <div class="arm-meta">Source: Carbon Thesis §8.3.2 &amp; §8.3.3 · 100B → 1T Disk Footprint</div>
+        <p>Reclaim <code>muon8</code> momentum buffers from dormant tiles (<code>&gt;τ_sleep</code>) to drop archive cost to <b><code>0.53–0.66 B/param</code></b> (1T ≈ 560 GB on 1 TB NVMe), add cross-layer lookahead <code>io_uring</code> / <code>O_DIRECT</code> DMA prefetching, and port hot INT4 slab matmul + decode to Rust/C++/SIMD.</p>
+        <p><b>Pass Gate:</b> <code>≥ 5×</code> faster INT4 decode than Python eval loop and zero-stall async prefetch hiding NVMe miss latency.</p>
+      </div>
+
+      <div class="arm-card p6">
+        <h4>V9-S6 · Multi-Head Householder BPTT, 2-Seed, Plato's Key &amp; D5 Ternary <span class="badge b-fail">Carbon §8.3.4–5</span></h4>
+        <div class="arm-meta">Source: Carbon Thesis §8.3.4–8.3.5 + Roadmap Stages 1 &amp; 6</div>
+        <p>Scale multi-chunk truncated episodic BPTT (<code>C ≥ 4</code> chunks, <code>&gt;2,048B</code> horizon) with multi-head block-Householder fast weights, run formal <b>2-seed certification (<code>s7, s11</code>)</b> on <code>V9-S1</code>, test closed-form <b>Procrustes `.slab` migration</b> across model sizes, and trial <b><code>D5</code> evidence-stepped ternary crystallization</b> (<code>2 bits/trit</code>).</p>
+        <p><b>Pass Gate:</b> 2-seed spread confirms gains; Procrustes slab transfer recovers <code>≥ 95%</code>; ternary shrinks 1B model to ~250 MB RAM.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div>Prepared 2026-12-31 · Honey-World Autonomous Research Program (head <code>ca1bbe2</code>)</div>
+    <div>Sources: <code>INFERENCE-LOG.md</code> · <code>textbook.html</code> · <code>ARM-V8-FRONTIER-PLAN.md</code> · <code>THESIS-DRAFT-HONEY-WORLD-ARCHITECTURE.md</code> · <code>FRONTIER-REASONING-ROADMAP.md</code></div>
+  </footer>
+</div>
+
+</body>
+</html>
