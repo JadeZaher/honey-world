@@ -155,7 +155,13 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
     quads = np.load(contrastive_quads_path, mmap_mode="r") if (contrastive_quads_path and batch >= 4) else None
     rng = np.random.default_rng(seed)
     replay = MicroReplayBuffer(c_cfg.replay_capacity, seed=seed) if c_cfg.replay_capacity > 0 else None
-    stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
+    ep_span = 2 * WINDOW
+    if sequential and (corpus.dev_start - WINDOW) >= batch * ep_span:
+        seq_limit = ((corpus.dev_start - WINDOW) // ep_span) * ep_span
+        stride = max(ep_span, ((corpus.dev_start - WINDOW) // max(batch, 1) // ep_span) * ep_span)
+    else:
+        seq_limit = corpus.dev_start - WINDOW
+        stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
     offsets = np.arange(batch, dtype=np.int64) * stride
     train_state = load_train_state(root) if (resume and (root / "train_state.pt").exists()) else None
     started, step_seconds = time.monotonic(), []
@@ -218,7 +224,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
             elif sequential:
                 rows = [corpus.data[o : o + WINDOW] for o in offsets]
                 batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
-                offsets = (offsets + WINDOW) % (corpus.dev_start - WINDOW)
+                offsets = (offsets + WINDOW) % seq_limit
             else:
                 batch_tokens = torch.from_numpy(np.asarray(corpus.sample_batch(rng, batch))).to(device)
             if replay is not None:
