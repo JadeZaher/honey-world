@@ -442,6 +442,7 @@ def main() -> None:
     p.add_argument("--contrastive-quads", type=str, default=None, help="Path to contrastive_quads.npy [N, 4, 256] for 4-view micro-batching (Arm V7-D).")
     p.add_argument("--episodic-slots", type=int, default=0, help="Titans-MAC bounded per-wave episodic K/V slots (Arm V8-M1c).")
     p.add_argument("--episodic-write", type=int, default=48, help="Max salient tokens written per window into episodic bank.")
+    p.add_argument("--episodic-momentum", type=float, default=0.0, help="Causal surprise momentum eta for contiguous Titans-MAC entity writes (Arm V9-C2).")
     args = p.parse_args()
     hw = detect_hardware(preferred_device=args.device, n_tiles=args.tiles)
     resolved_device = hw.device
@@ -468,6 +469,7 @@ def main() -> None:
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     ep_cfg = EpisodicConfig(
         slots=args.episodic_slots, write_per_window=args.episodic_write, reset_on_doc_end=args.reset_on_doc_end,
+        momentum=args.episodic_momentum,
     ) if args.episodic_slots > 0 else None
     d_cfg = (DeltaPheromoneConfig(
         args.delta_rank, args.delta_decay, args.delta_alpha,

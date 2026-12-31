@@ -85,3 +85,51 @@ def test_episodic_save_load_mitosis_and_commit_generate(tmp_path) -> None:
     commit_window_fast_state(child, torch.randint(32, 90, (1, 20)), commit_from=0)
     y = predict(child, torch.randint(32, 90, (1, 16)))
     assert torch.isfinite(y).all()
+
+
+def test_episodic_surprise_momentum_and_muon8_roundtrip(tmp_path) -> None:
+    # A spike at t=2 followed by low-salience trailing entity bytes t=3,4,5 (vs isolated spike at t=10).
+    sal = torch.zeros(1, 12)
+    sal[0, 2] = 5.0
+    sal[0, 10] = 1.0
+    toks = torch.full((1, 12), 65, dtype=torch.long)
+    # Tag position in hidden state so we can inspect exactly which indices were selected.
+    states = [torch.arange(12, dtype=torch.float32).view(1, 12, 1).expand(1, 12, 4).contiguous()]
+
+    bank0 = EpisodicMemoryBank(n_waves=1, d_model=4, cfg=EpisodicConfig(slots=4, write_per_window=4, momentum=0.0), batch_size=1)
+    bank0.update(states, sal, toks)
+    kept0 = {int(v.item()) for v in bank0.mem[0, 0, :, 0]}
+
+    bank_m = EpisodicMemoryBank(n_waves=1, d_model=4, cfg=EpisodicConfig(slots=4, write_per_window=4, momentum=0.7), batch_size=1)
+    bank_m.update(states, sal, toks)
+    kept_m = {int(v.item()) for v in bank_m.mem[0, 0, :, 0]}
+
+    # Momentum must capture the contiguous trailing entity span (2, 3, 4, 5) after the spike at t=2.
+    assert {2, 3, 4, 5} == kept_m, f"Expected contiguous span {{2,3,4,5}}, got {kept_m}"
+    assert len(kept_m & {2, 3, 4, 5}) > len(kept0 & {2, 3, 4, 5})
+
+    # Trailing DOC_END before t=6 resets both bank and momentum state cleanly.
+    toks_eos = toks.clone()
+    toks_eos[0, 5] = DOC_END
+    sal_post = torch.zeros(1, 12)
+    sal_post[0, 7] = 3.0
+    bank_m.update(states, sal_post, toks_eos)
+    kept_post = {int(v.item()) for i, v in enumerate(bank_m.mem[0, 0, :, 0]) if bool(bank_m.valid[0, 0, i].item())}
+    assert all(idx > 5 for idx in kept_post), f"Pre-DOC_END indices leaked: {kept_post}"
+
+    # Checkpoint round-trip + muon8 smoke test with M=128 & momentum=0.7.
+    dst = tmp_path / "mac_muon8"
+    cfg = TilesConfig(vocab_size=257, d_model=32, n_tiles=4, visits=1, ffn_mult=2, n_heads=2,
+                      alibi=True, waves=4, pre_norm=True, residual_scale=0.25,
+                      attn_out_proj=True, qk_norm=True, episodic_slots=128)
+    m = build(cfg, dst, capacity=4, seed=7, packed_slab=True, quantized_adam=True,
+              episodic_cfg=EpisodicConfig(slots=128, write_per_window=128, reset_on_doc_end=True, momentum=0.7))
+    m.tile_opt = "muon8"
+    info = m.step(torch.randint(32, 90, (2, 16)))
+    assert torch.isfinite(torch.tensor(info["loss"]))
+    m.save(dst)
+
+    reloaded = load(dst, capacity=4, l2_tiles=4, packed_slab=True)
+    assert reloaded.episodic_mem is not None
+    assert reloaded.episodic_mem.slots == 128
+    assert reloaded.episodic_mem.cfg.momentum == 0.7

@@ -19,6 +19,7 @@ class EpisodicConfig:
     write_per_window: int = 48
     decay: float = 0.95
     reset_on_doc_end: bool = True
+    momentum: float = 0.0
 
 
 class EpisodicMemoryBank:
@@ -89,9 +90,21 @@ class EpisodicMemoryBank:
             cand_len = max(0, t - start)
             if cand_len > 0:
                 k_take = min(k_cap, cand_len)
-                local_keep = sal[bi, start:t].topk(k_take).indices.sort().values
+                seg = sal[bi, start:t]
+                eta = float(self.cfg.momentum)
+                if eta > 0.0:
+                    # Strictly causal surprise momentum u[t] = eta * u[t-1] + sal[t] (reset at `start` past DOC_END).
+                    u_vals = []
+                    u_cur = torch.zeros((), dtype=seg.dtype, device=dev)
+                    for idx in range(cand_len):
+                        u_cur = eta * u_cur + seg[idx]
+                        u_vals.append(u_cur)
+                    prio = torch.stack(u_vals)
+                else:
+                    prio = seg
+                local_keep = prio.topk(k_take).indices.sort().values
                 pos_keep = local_keep + start
-                new_sc = sal[bi, pos_keep]
+                new_sc = prio[local_keep]
             else:
                 pos_keep = None
                 new_sc = None
