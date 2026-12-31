@@ -25,14 +25,17 @@ def _repeat_tile_dim(tensor: torch.Tensor, old_bank: int, waves: int, factor: in
     return torch.cat(chunks, dim=tile_dim)
 
 
-def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: float = 1e-3, seed: int = 7) -> TilesConfig:
+def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: float = 1e-3, seed: int = 7,
+                     cfg_overrides: dict | None = None) -> TilesConfig:
     """Split a saved `src_pages` checkpoint by `factor` per wave bank into `dst_pages`."""
     if factor < 2:
         raise ValueError("factor must be >= 2")
     rec = torch.load(src_pages / "core.pt", map_location="cpu", weights_only=True)
     old_cfg = TilesConfig(**{k: rec["cfg"][k] for k in TilesConfig.__dataclass_fields__ if k in rec["cfg"]})
     new_n = old_cfg.n_tiles * factor
-    new_cfg = TilesConfig(**{**vars(old_cfg), "n_tiles": new_n})
+    overrides = dict(cfg_overrides or {})
+    overrides.pop("n_tiles", None)
+    new_cfg = TilesConfig(**{**vars(old_cfg), **overrides, "n_tiles": new_n})
 
     g = torch.Generator().manual_seed(seed)
     core_sd = {k: v.clone() for k, v in rec["core"].items()}
@@ -61,6 +64,8 @@ def split_checkpoint(src_pages: Path, dst_pages: Path, factor: int = 2, jitter: 
         core_sd["router.weight"] = torch.stack(new_rows, dim=0)
     if "router_bias" in core_sd and core_sd["router_bias"].numel() == old_cfg.n_tiles:
         core_sd["router_bias"] = _repeat_tile_dim(core_sd["router_bias"], old_bank, old_cfg.waves, factor, tile_dim=0)
+    elif new_cfg.aux_free_balance and ("router_bias" not in core_sd or core_sd["router_bias"].numel() != new_n):
+        core_sd["router_bias"] = torch.zeros(new_n)
 
     dst_pages.mkdir(parents=True, exist_ok=True)
     use_slab = (src_pages / "tiles.slab").exists()
