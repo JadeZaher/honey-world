@@ -2197,3 +2197,75 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - nucleus (T=0.8, p=0.9): `[calc:48+26=>74] [calc:74-4=>70]. ANS: 70`
 - **ARITH-TOOL[1]** (`exp='53'`, `pred='53'`, `ok=True`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
   - greedy (T=0.0): `[calc:49+15=>64] [calc:64-11=>53]. ANS: 53`
+
+---
+
+## `tiles-v7-g8-sparse128-opcopy-s7` (Arm V7-G8: Warm `--target-loss-weight 3.0` -> **All-Time `HOP2-FWD 91.7%` + 5/6 `ARITH-TOOL` Components at `100.0%`!**)
+- **Date:** 2026-12-30
+- **Config:** `33,620,224` params (`128` sparse tiles copied from `V7-G7`, fixed **`resident=8` (`11.0 MiB` L1 RAM = `6.25%` residency, `3.125%` active sparsity)**, `l2_tiles=64`, `pages_read=844 / pages_written=267`, `0.703` s/step avg, `2,000` steps on `gi-circuits-v4-opcopy`, warm `--target-loss-weight 3.0`, `lr=6e-4`, WSD `(50, 1550, 400)`, `seed=17`, `rollbacks=0`).
+- **Curve (`gi-circuits-v4-opcopy` `dev_bpb`):** `300: 0.8601` -> `600: 0.8602` -> `900: 0.8569` -> `1200: 0.8443` -> `1500: 0.8701` -> **`1800: 0.8367`** -> `2000: 0.8368 bpb`.
+- **Apples-to-Apples `gi-circuits-v1` `dev_bpb`: `1.1239 bpb`** (`-0.9691 bpb` vs `V7-E4` `2.0930`).
+- **Weight Health & Router Balance:** `emb=145.13, t0.q=7.58, t0.wg=22.67, t0.wu=21.25, t0.wd=22.65` (zero explosion); **`router_bias (n=128): min=0.4970, max=0.5000, std=0.00048`**.
+
+### `ARITH-TOOL` Component Breakdown (`n=24` — 5 of 6 at `100.0%`!)
+- Format valid `[calc:A+B=>S] [calc:S-C=>R]. ANS: R`: **`24/24 (100.0%)`**
+- Operand 2 (`B`) exact copy: **`24/24 (100.0%)`** (**`33.3% -> 100.0%`, `+66.7 pp`!**)
+- Operand 3 (`C`) exact copy: **`24/24 (100.0%)`** (**`91.7% -> 100.0%`, `+8.3 pp`!**)
+- Intermediate register carry (`S -> S`): **`24/24 (100.0%)`**
+- Final register copy (`R -> ANS: R`): **`24/24 (100.0%)`**
+- Operand 1 (`A`) exact copy: **`8/24 (33.3%)`** (**`16.7% -> 33.3%`, `2x`, sole remaining bottleneck!**)
+- End-to-end exact answer (`ARITH-TOOL`): **`8/24 (33.3%)`** (**`4.0x` jump from `V7-G7`'s `8.3%`!**)
+- **Next Step (`Arm V7-G8b`):** Fresh WSD continuation (`2,000` steps, `lr=6e-4`, `--target-loss-weight 3.0`, `seed=29`) on `gi-circuits-v4-opcopy` to push `Operand 1 (A)` from `33.3%` toward `85–100%` alongside `HOP2-FWD 91.7%`.
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 91.7% | 0.0% | 22/24 |
+| `HOP2-REV` | 75.0% | 4.2% | 18/24 |
+| `HOP2-DIST` | 54.2% | 0.0% | 13/24 |
+| `BROKEN-UNKNOWN` | 75.0% | 16.7% | 18/24 |
+| `HOP3-ZEROSHOT` | 8.3% | 0.0% | 2/24 |
+| `ARITH` | 4.2% | 0.0% | 1/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+| `ARITH-TOOL` | 33.3% | 0.0% | 8/24 |
+
+### Verbatim Samples (Greedy `T=0.0` + Paired Nucleus `T=0.8, p=0.9`)
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='nickel2'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->nickel2. ANS: nickel2`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='cobalt'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobalt. ANS: cobalt`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='nick'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalke->nick->nick. ANS: nick`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalke->nick->nick. ANS: nick`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='cobalt'`, `ok=True`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobalt. ANS: cobalt`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='mratel'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chwelel->mratel. ANS: mratel`
+  - nucleus (T=0.8, p=0.9): `quarzz->chwelel->mot. ANS: mot`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='coal'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->coal. ANS: coal`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='nicker'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nicker. ANS: nicker`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->nicker. ANS: nicker`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='cobal'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobal. ANS: cobal`
+- **ARITH[0]** (`exp='30'`, `pred='46'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:42+16=>51] [calc:51-4=>46]. ANS: 46`
+  - nucleus (T=0.8, p=0.9): `[calc:43+16=>50] [calc:50-4=>46]. ANS: 46`
+- **ARITH[1]** (`exp='53'`, `pred='51'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `[calc:49+25=>70] [calc:70-11=>51]. ANS: 51`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `morning, Tram Tramont walked to the carbor carr`
+  - nucleus (T=0.8, p=0.9): `morning, Lram [chere + cheromen_spere.Trame:`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `morning, Tram Tramont walked to the carbor carr`
+- **ARITH-TOOL[0]** (`exp='30'`, `pred='54'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:42+16=>58] [calc:58-4=>54]. ANS: 54`
+  - nucleus (T=0.8, p=0.9): `[calc:43+16=>59] [calc:59-4=>55]. ANS: 55`
+- **ARITH-TOOL[1]** (`exp='53'`, `pred='63'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `[calc:49+25=>74] [calc:74-11=>63]. ANS: 63`
