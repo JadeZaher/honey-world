@@ -29,6 +29,8 @@ def test_specialist_attn_out_proj_muon8_zero_base_drift(tmp_path) -> None:
     for i in range(8):
         base.cache.get(i)
         base.cache.dirty.add(i)
+    with torch.no_grad():
+        base.core.router_bias.fill_(0.5)
     base.save(base_dir)
     core_sha_before = _sha256(base_dir / "core.pt")
     slab_sha_before = _sha256(base_dir / "tiles.slab")
@@ -65,6 +67,8 @@ def test_specialist_attn_out_proj_muon8_zero_base_drift(tmp_path) -> None:
             assert st["w_gate"][1] is None
             found_muon = True
     assert found_muon, "Expected at least one specialist tile updated by muon8"
+    rb_spec = m.core.router_bias[spec_globs]
+    assert float(rb_spec.mean().item()) > 0.40, f"Specialist router_bias lost parity with +0.50 base: {rb_spec.tolist()}"
 
     unmount_specialist_pack(m, save=False)
     with torch.no_grad():

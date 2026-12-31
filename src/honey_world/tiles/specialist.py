@@ -267,7 +267,8 @@ def mount_specialist_pack(model: TiledModel, pack_path: Path, freeze_base: bool 
                 for w in range(waves):
                     sl = idx_s[w * s_bank : (w + 1) * s_bank]
                     sb = m.core.router_bias[sl]
-                    m.core.router_bias[sl] = (sb - sb.mean()).clamp(-0.25, 0.25)
+                    b_mean = saved_bias[w * b_bank : (w + 1) * b_bank].to(rb_dev).mean()
+                    m.core.router_bias[sl] = ((sb - sb.mean()) + b_mean).clamp(b_mean - 0.15, b_mean + 0.15)
 
         model.specialist_step_hook = _hook
     else:
