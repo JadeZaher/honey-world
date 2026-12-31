@@ -2500,3 +2500,47 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - ZERO greedy (`4.9722` bpb): `he->dier.`
   - SHUF greedy (`0.2056` bpb): `beech->hawk->lime. ANS: lime`
 
+---
+
+## `tiles-v8-m1d-xwin-mac96-k16-s7` (Arm V8-M1d: **Sparse `4→16` Mitosis BEATS Dense `V8-M1c2` — `WARM=0.2570 << SHUF=0.7392 << ZERO=4.9877 bpb` (`2.88×` vs SHUF, `19.4×` vs ZERO, `best_dev_bpb=0.1163`!)**)
+- **Date:** 2026-12-31
+- **Config:** Grown from `V8-M1c2` (`dense-4`) via `split_checkpoint(..., factor=4, jitter=1e-3, seed=7)` -> `4,231,424` params (`n_tiles=16, chunk_size=32, max_active_tiles=2, diff_route=True, aux_free_balance=True, resident=8, l2_tiles=16, --packed-slab --quantized-adam --episodic-slots 96 --episodic-write 96 --reset-on-doc-end --target-loss-weight 4.0`, `192 KiB` episodic RAM), `2,400` steps on `gi-xwin-hop2-v1`, `lr=8e-4` (cut to `4e-4` after 1 spike-guard rollback at step 300), WSD `(50, 1950, 400)`, `mean_step_seconds=0.725` (`1,767.2s` = `29m27s`), `pages_read=247, pages_written=111`, `skipped_steps=0`, `rollbacks=1`.
+- **Curve (`WARM` sequential `Win1->Win2` `dev_bpb`):** `300: 0.1345 (rb=1, lr=1e-3→4e-4)` -> `600: 0.1212` -> `900: 0.1334` -> `1200: 0.1293` -> `1500: 0.1497` -> `1800: 0.1443` -> `2100: 0.1265` -> `2400: 0.1163` (**`best_dev_bpb=0.1163`**, `-0.0180` vs dense `V8-M1c2` `0.1343`!).
+- **Routing Balance (`router_bias`, `min=0.3620, max=0.5000, std=0.06035`):** Within-wave spread was tightly balanced (`<=0.005`): Wave 0 `0.498–0.500`, Wave 1 `0.362–0.367` (uniformly shifted lower as a wave), Wave 2 `0.499–0.500`, Wave 3 `0.499–0.500`.
+- **Cross-Window Answer-Span `bpb` (NEW ALL-TIME RECORD!):** **`WARM=0.2570` | `SHUFFLED=0.7392` | `ZERO=4.9877`**
+  - **`WARM` vs `ZERO`: `-4.7307 bpb` (`19.4×` lower loss!)**
+  - **`WARM` vs `SHUFFLED`: `-0.4822 bpb` (`2.88×` lower loss — `WARM < SHUF` on ALL 4/4 categories!)** (`FWD: -0.663`, `REV: -0.586`, `DIST: -0.416`, `BRK: -0.264`).
+  - **vs Dense `V8-M1c2` (`0.2717`):** Sparse `k16` **improved `WARM` answer-span `bpb` by `-0.0147`** and lifted overall exact match **`20.8% (20/96) → 28.1% (27/96)`** (`FWD: +12.5 pp`, `DIST: +12.5 pp [2×]`, `BRK: +25.0 pp [2×]`; `REV` EM dipped `25.0% → 4.2%` even as `bpb` improved `0.284 → 0.258`).
+- **Verdict:** **PASS** — `Titans-MAC` cross-window episodic memory survives and **improves** under sparse chunked paging (`chunk_size=32, max_active_tiles=2, diff_route=True, aux_free_balance=True, resident=8`).
+- **Next Step (`Arm V8-O1`):** Implement **8-bit paged per-tile Muon optimizer** (`--tile-opt muon8`) dropping the `v` buffer entirely for 2D tile matrices + 5-step Newton-Schulz orthogonalization + Moonlight RMS scaling, and benchmark head-to-head against `V7-G3` (`dense-4` open-vocab `gi-hop2-openvocab-v1`).
+
+| Category | WARM EM (bpb) | ZERO EM (bpb) | SHUFFLED EM (bpb) |
+| :--- | ---: | ---: | ---: |
+| `XWIN-FWD` | 33.3% (0.220) | 0.0% (5.076) | 4.2% (0.883) |
+| `XWIN-REV` | 4.2% (0.258) | 0.0% (4.872) | 0.0% (0.844) |
+| `XWIN-DIST` | 25.0% (0.364) | 0.0% (5.204) | 4.2% (0.780) |
+| `XWIN-BRK` | 50.0% (0.186) | 0.0% (4.800) | 50.0% (0.450) |
+
+### Verbatim Samples (idx 0 per category, post-fix `reset_memory=False`)
+- **XWIN-FWD** (`Facts: hen->crow. crow->larch.`, `exp='larch'`): `Q: hen? A:`
+  - WARM greedy (`0.0931` bpb): `hen->crow->crow. ANS: crow`
+  - WARM nucleus (T=0.8, p=0.9): `hen->crow->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`4.0022` bpb): `ANShee. ANSmar. ANbrier. ANbat->lriss. ANba`
+  - SHUF greedy (`0.9259` bpb): `hen->lion->beech. ANS: beech`
+- **XWIN-REV** (`Facts: cow->lion. mink->cow.`, `exp='lion'`): `Q: mink? A:`
+  - WARM greedy (`0.1433` bpb): `mink->cow->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `mink->cow->cow. ANS: cow`
+  - ZERO greedy (`4.9877` bpb): `ANShee. ANSmar. ANbirch. ANbir gggggggggggg`
+  - SHUF greedy (`0.6970` bpb): `mink->crab->clove. ANS: clove`
+- **XWIN-DIST** (`Facts: emu->koi. aspen->dove. lamb->lynx. lynx->gull.`, `exp='gull'`): `Q: lamb? A:`
+  - WARM greedy (`0.2739` bpb): `lamb->dog->dog. ANS: dog`
+  - WARM nucleus (T=0.8, p=0.9): `lamb->dog->dog. ANS: dog`
+  - ZERO greedy (`4.8576` bpb): `ANShee ANbir. ANbrir. ANbabr->dgggg.`
+  - SHUF greedy (`0.5699` bpb): `lamb->lamb->lamb. ANS: lamb`
+- **XWIN-BRK** (`Facts: beech->lime. cat->larch.`, `exp='UNKNOWN'`): `Q: beech? A:`
+  - WARM greedy (`0.1470` bpb): `beech->lamb->lamb. ANS: lamb`
+  - WARM nucleus (T=0.8, p=0.9): `beech->lamb->lamb. ANS: lamb`
+  - ZERO greedy (`4.6391` bpb): `ANShee. ANSmir. ANbir ANbig. ANbiss bis. Ab`
+  - SHUF greedy (`0.3403` bpb): `beech->hawk->NONE. ANS: UNKNOWN`
+
+
