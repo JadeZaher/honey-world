@@ -3,14 +3,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import random
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from honey_world.hardware import detect_hardware
+from honey_world.tiles.continual import ContinualConfig, MicroReplayBuffer, wsd_lr
 from honey_world.tiles.upcycle import MountedFFNPack, UpcycledTiledCoder, init_upcycle_pack, quantize_frozen_trunk
 
 WATCH_PATTERNS = ("*.py", "*.md", "*.rs", "*.ts", "*.sql")
@@ -137,6 +141,166 @@ class ContinualDaemon:
         return {
             "changed_files": len(changed), "steps": len(losses), "skipped": skipped,
             "mean_loss": sum(losses) / len(losses), "replay_size": len(self.replay_chunks),
+        }
+
+
+NATIVE_WATCH_PATTERNS = ("*.py", "*.md", "*.txt", "*.rs", "*.ts", "*.sql")
+
+
+class NativeContinualDaemon:
+    """Always-on continual pretraining daemon for native `TiledModel` (PackedSlabStore + muon8 + replay + SIGTERM-safe)."""
+
+    def __init__(
+        self,
+        model,
+        pages_dir: Path,
+        watch_dir: Path,
+        state_dir: Path,
+        window: int = 256,
+        batch: int = 4,
+        max_replay: int = 512,
+        replay_ratio: float = 0.25,
+        wsd_cfg: ContinualConfig | None = None,
+        seed: int = 7,
+    ) -> None:
+        self.model = model
+        self.pages_dir = Path(pages_dir)
+        self.watch_dir = Path(watch_dir)
+        self.state_dir = Path(state_dir)
+        self.state_path = self.state_dir / "daemon_state.pt"
+        self.window = window
+        self.batch = batch
+        self.max_replay = max_replay
+        self.replay_ratio = replay_ratio
+        self.wsd_cfg = wsd_cfg or ContinualConfig(wsd_warmup=20, wsd_stable=160, wsd_decay=20)
+        self.rng = np.random.default_rng(seed)
+        self.replay = MicroReplayBuffer(max_replay, seed=seed)
+        self.global_step = 0
+        self.total_attempted = 0
+        self.total_skipped = 0
+        self.ema_bpb: float | None = None
+        self._file_state: dict[str, tuple[int, int]] = {}
+        if self.state_path.exists():
+            self.load_state()
+
+    def save_state(self) -> None:
+        """Atomically persist daemon counters, EMA surprise, watched file state, replay buffer, and RNG states."""
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.state_dir / "daemon_state.pt.tmp"
+        torch.save({
+            "global_step": self.global_step,
+            "total_attempted": self.total_attempted,
+            "total_skipped": self.total_skipped,
+            "ema_bpb": self.ema_bpb,
+            "file_state": dict(self._file_state),
+            "replay_state": self.replay.state_dict(),
+            "rng_state": self.rng.bit_generator.state,
+            "torch_rng_state": torch.get_rng_state(),
+        }, tmp)
+        os.replace(tmp, self.state_path)
+
+    def load_state(self) -> None:
+        """Restore exact daemon state after restart."""
+        st = torch.load(self.state_path, map_location="cpu", weights_only=False)
+        self.global_step = int(st["global_step"])
+        self.total_attempted = int(st["total_attempted"])
+        self.total_skipped = int(st["total_skipped"])
+        self.ema_bpb = st["ema_bpb"]
+        self._file_state = dict(st["file_state"])
+        self.replay.load_state_dict(st["replay_state"])
+        self.rng.bit_generator.state = st["rng_state"]
+        torch.set_rng_state(st["torch_rng_state"])
+
+    def scan_changed_files(self) -> list[Path]:
+        """Return newly added or modified watched files based on (mtime_ns, size)."""
+        changed: list[Path] = []
+        seen: set[Path] = set()
+        for pat in NATIVE_WATCH_PATTERNS:
+            for path in self.watch_dir.rglob(pat):
+                if path in seen or not path.is_file():
+                    continue
+                if any(part in IGNORED_DIRS for part in path.relative_to(self.watch_dir).parts[:-1]):
+                    continue
+                seen.add(path)
+                st = path.stat()
+                sig = (st.st_mtime_ns, st.st_size)
+                key = str(path)
+                if self._file_state.get(key) != sig:
+                    self._file_state[key] = sig
+                    changed.append(path)
+        return sorted(changed)
+
+    def _chunks_from_files(self, files: list[Path]) -> np.ndarray:
+        raw_parts = [p.read_bytes() for p in files]
+        blob = b"\x03\n".join(part for part in raw_parts if part)
+        arr = np.frombuffer(blob, dtype=np.uint8).astype(np.int64)
+        if len(arr) < self.window:
+            if len(arr) == 0:
+                return np.empty((0, self.window), dtype=np.int64)
+            reps = (self.window + len(arr) - 1) // len(arr)
+            arr = np.tile(arr, reps)
+        return arr
+
+    def tick(
+        self,
+        max_steps: int = 40,
+        lr: float = 8e-4,
+        surprise_factor: float = 0.92,
+        replay_ratio: float | None = None,
+        files_override: list[Path] | None = None,
+        stop_check: Callable[[], bool] | None = None,
+    ) -> dict:
+        """Scan changed files, run surprise-gated replay-mixed updates, and flush model + daemon state atomically."""
+        changed = files_override if files_override is not None else self.scan_changed_files()
+        if not changed:
+            return {"changed_files": 0, "attempted": 0, "executed": 0, "skipped": 0, "stopped": False}
+        stream = self._chunks_from_files(changed)
+        if len(stream) < self.window:
+            return {"changed_files": len(changed), "attempted": 0, "executed": 0, "skipped": 0, "stopped": False}
+        eff_ratio = self.replay_ratio if replay_ratio is None else replay_ratio
+        dev = self.model.core.emb.weight.device
+        attempted = executed = skipped = 0
+        stopped = False
+        losses: list[float] = []
+        max_start = max(1, len(stream) - self.window + 1)
+
+        for _ in range(max_steps):
+            if stop_check is not None and stop_check():
+                stopped = True
+                break
+            starts = self.rng.integers(0, max_start, size=self.batch)
+            new_rows = np.stack([stream[s : s + self.window] for s in starts])
+            new_batch = torch.from_numpy(new_rows).to(dev)
+            mixed = self.replay.mix(new_batch, eff_ratio)
+            self.model.lr = wsd_lr(lr, self.global_step + 1, self.wsd_cfg)
+            thresh = (surprise_factor * self.ema_bpb) if (surprise_factor > 0.0 and self.total_attempted >= 4 and self.ema_bpb is not None) else 0.0
+            m = self.model.step(mixed, surprise_threshold_bpb=thresh)
+            bpb = float(m.get("bpb", m["loss"] / math.log(2.0)))
+            losses.append(bpb)
+            self.ema_bpb = bpb if self.ema_bpb is None else (0.9 * self.ema_bpb + 0.1 * bpb)
+            self.total_attempted += 1
+            attempted += 1
+            if m.get("skipped"):
+                self.total_skipped += 1
+                skipped += 1
+            else:
+                self.replay.add(new_batch)
+                self.global_step += 1
+                executed += 1
+
+        self.model.save(self.pages_dir)
+        self.save_state()
+        return {
+            "changed_files": len(changed),
+            "attempted": attempted,
+            "executed": executed,
+            "skipped": skipped,
+            "stopped": stopped,
+            "mean_bpb": round(sum(losses) / max(len(losses), 1), 4),
+            "global_step": self.global_step,
+            "ema_bpb": round(self.ema_bpb, 4) if self.ema_bpb is not None else None,
+            "replay_seen": self.replay.seen,
+            "replay_len": len(self.replay.windows),
         }
 
 
