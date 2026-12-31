@@ -2938,3 +2938,45 @@ def qel(gup, fus):
 - **HOP6-ZEROSHOT** (`exp='volor'`, `pred='bedik'`, `d=2.87`): `Facts: qulop->v91b. v91b->kaqg. kaqg->kesez. kesez->losud. losud->bedik. bedik->volor. Q: qulop? A:`
   - greedy (T=0.0): ` qulop->v91b->kaqg->kesez->losud->bedik. ANS: bedik`
   - nucleus (T=0.8, p=0.9, d=2.87): ` qulop->v91b->kaqg->kesez->losud->bedik. ANS: bedik`
+
+---
+
+## `tiles-v9-c2a-xwin-mac128-muon8-d4-s7` (Arm V9-C2a: **`Titans-MAC M=128 + momentum=0.7 + muon8` BREAKTHROUGH — `WARM=0.0657 << SHUF=0.9320 << ZERO=2.5674 bpb` (`14.2×` vs SHUF, `39.1×` vs ZERO!), EM `20.8% → 58.3%` (`XWIN-REV 91.7%`, `XWIN-FWD 70.8%`!)**)
+- **Date:** 2026-12-31
+- **Config:** `dense-4` (`n_tiles=4, waves=4, visits=1, resident=4, --sequential --episodic-slots 128 --episodic-write 128 --episodic-momentum 0.7 --reset-on-doc-end --target-loss-weight 4.0 --tile-opt muon8 --slab-bits 0 --packed-slab --quantized-adam`, `256 KiB` episodic RAM), `3,600` steps on `gi-xwin-hop2-v1`, `lr=1.5e-3`, WSD `(50, 2950, 600)`, `peak job commit 462 MiB`, `elapsed=2,074.3s` (`0.572 s/step`), `pages_read=48, pages_written=48`, `skipped_steps=0`, `rollbacks=0`.
+- **Curve (`WARM` sequential `Win1->Win2` `dev_bpb` — `1.73×` lower than `V8-M1c2` `0.1343`!):** `300: 3.3903` -> `600: 0.6364` -> `900: 0.3461` -> `1200: 0.1740` -> `1500: 0.1385` -> `1800: 0.1123` -> `2100: 0.1111` -> `2400: 0.1001` -> `2700: 0.0962` -> `3000: 0.0995` -> `3300: 0.0842` -> **`3600: 0.0776`**.
+- **Cross-Window Answer-Span `bpb` & EM:** **`WARM=0.0657` (`58.3% = 56/96` EM)** | **`SHUFFLED=0.9320` (`14.2×` worse)** | **`ZERO=2.5674` (`39.1×` worse)**.
+  - **`XWIN-FWD`:** `20.8% →` **`70.8%` (`0.054 bpb`, `+50.0 pp` vs `V8-M1c2`!)**
+  - **`XWIN-REV`:** `25.0% →` **`91.7%` (`0.020 bpb`, `+66.7 pp` vs `V8-M1c2`!)**
+  - **`XWIN-DIST`:** `12.5% →` **`29.2%` (`0.120 bpb`, `+16.7 pp`)**
+  - **`XWIN-BRK`:** `25.0% →` **`41.7%` (`0.068 bpb`, `+16.7 pp`)**
+- **Next Step (`V9-C2b`):** Grow `V9-C2a` (`dense-4`) -> `16` sparse routed tiles (`4.23M` params, `chunk_size=32, max_active_tiles=2, resident=8, lr=4e-4`) and train `2,400` steps toward the **`>= 75%` overall EM** gate.
+
+| Category | WARM EM (bpb) | ZERO EM (bpb) | SHUFFLED EM (bpb) |
+| :--- | ---: | ---: | ---: |
+| `XWIN-FWD` | **70.8% (0.054)** | 0.0% (2.488) | 4.2% (1.226) |
+| `XWIN-REV` | **91.7% (0.020)** | 0.0% (2.689) | 0.0% (0.959) |
+| `XWIN-DIST` | **29.2% (0.120)** | 0.0% (2.443) | 0.0% (0.935) |
+| `XWIN-BRK` | **41.7% (0.068)** | 0.0% (2.649) | 37.5% (0.609) |
+
+#### Verbatim Samples (idx 0 per category)
+- **XWIN-FWD** (`Facts: hen->crow. crow->larch.`, `exp='larch'`): `Q: hen? A:`
+  - WARM greedy (`0.060` bpb): `hen->crow->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `hen->crow->larch. ANS: larch`
+  - ZERO greedy (`3.032` bpb): `hen->hen->hen->NOE.`
+  - SHUF greedy (`1.122` bpb): `hen->lion->beech. ANS: beech`
+- **XWIN-REV** (`Facts: cow->lion. mink->cow.`, `exp='lion'`): `Q: mink? A:`
+  - WARM greedy (`0.015` bpb): `mink->cow->lion. ANS: lion`
+  - WARM nucleus (T=0.8, p=0.9): `mink->cow->lion. ANS: lion`
+  - ZERO greedy (`3.189` bpb): `mink->mink->emu->N: mink`
+  - SHUF greedy (`0.856` bpb): `mink->clove->clove. ANS: clove`
+- **XWIN-DIST** (`Facts: emu->koi. aspen->dove. lamb->lynx. lynx->gull.`, `exp='gull'`): `Q: lamb? A:`
+  - WARM greedy (`0.183` bpb): `lamb->lamb->koi. ANS: koi`
+  - WARM nucleus (T=0.8, p=0.9): `lamb->lamb->koi. ANS: koi`
+  - ZERO greedy (`3.173` bpb): `la->lamb->->fawn. .`
+  - SHUF greedy (`0.874` bpb): `lamb->dove->ant. ANS: ant`
+- **XWIN-BRK** (`Facts: beech->lime. cat->larch.`, `exp='UNKNOWN'`): `Q: beech? A:`
+  - WARM greedy (`0.125` bpb): `beech->larch->lime. ANS: lime`
+  - WARM nucleus (T=0.8, p=0.9): `beech->larch->lime. ANS: lime`
+  - ZERO greedy (`2.855` bpb): `beec->beech->as. beech->cat... cat. cat. ca`
+  - SHUF greedy (`0.657` bpb): `beech->hawk->NONE. ANS: UNKNOWN`
