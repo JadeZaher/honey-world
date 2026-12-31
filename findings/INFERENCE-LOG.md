@@ -2415,3 +2415,45 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - WARM nucleus (T=0.8, p=0.9): `beech->lion->NONE. ANS: UNKNOWN`
   - ZERO greedy (`0.228` bpb): `beech->flax->NONE. ANS: UNKNOWN`
   - SHUF greedy (`0.234` bpb): `beech->flax->NONE. ANS: UNKNOWN`
+
+---
+
+## `tiles-v8-m1c-xwin-mac48-d4-s7` (Arm V8-M1c: **`Titans-MAC` `EpisodicMemoryBank` -> FIRST EVER `WARM < SHUFFLED < ZERO` Cross-Window Recall on ALL 4/4 Categories!**)
+- **Date:** 2026-12-30
+- **Config:** `1,082,624` params (`dense-4`, `--sequential --episodic-slots 48 --episodic-write 48 --reset-on-doc-end --target-loss-weight 4.0`, `0` ALiBi distance penalty, `96 KiB` bounded RAM), `2,400` steps on `gi-xwin-hop2-v1` (`6,000` aligned `512B` episodes, zero facts in Window 2), `lr=1.5e-3`, WSD `(50, 1950, 400)`, **`mean_step_seconds=0.536` (`2.1x` faster than `V8-M1a2`!)**, `rollbacks=0`.
+- **Curve (single-window `dev_bits` w/ empty episodic bank):** `300: 3.6954` -> `600: 0.9451` -> `900: 0.6840` -> `1200: 0.7609` -> `1500: 0.6093` -> `1800: 0.5626` -> `2100: 0.5567` -> `2400: 0.6085`.
+- **Cross-Window Answer-Span `bpb` (BREAKTHROUGH!):** **`WARM=0.5838` | `SHUFFLED=0.6344` | `ZERO=2.3697`**
+  - **`WARM` vs `ZERO`: `-1.7859 bpb` (`4.06x` lower loss!)**
+  - **`WARM` vs `SHUFFLED`: `-0.0506 bpb` — `WARM < SHUFFLED` on ALL 4/4 categories** (`FWD: -0.084`, `REV: -0.041`, `DIST: -0.025` [first `4.2%` EM!], `BRK: -0.053`).
+  - `XWIN-FWD` nucleus (`Facts: hen->crow. crow->larch.`): `WARM` recalled **`crow`** from Window 1 (`hen->lion->crow. ANS: crow`) while `ZERO` emitted gibberish (`dh.dkkk.dkkk. k->kit.ANS: fig`) and `SHUF` emitted `hen->cow->flax. ANS: flax`.
+- **Slot Coverage Diagnostic (Why EM was `4.2%` instead of `80%+`):** Top-48 `surprisal + emb_dist` captured only **`21/31` bytes** of `Facts: hen->crow. crow->larch.` (`'c: h->crw. crw->lac.'`), clipping predictable middle vowels/letters (`e,n,o,r,h`) while filler prose consumed 27 of 48 slots!
+- **Next Step (`Arm V8-M1c2`):** Increase bounded bank to **`slots=96, write_per_window=96` (`192 KiB` RAM)** and train **`3,600` steps** (`~35 min`) so 100% of `Facts:` letters stay intact across Window 1 -> Window 2, then run `4 -> 16` sparse tiled mitosis (`V8-M1d`).
+
+| Category | WARM EM (bpb) | ZERO EM (bpb) | SHUFFLED EM (bpb) |
+| :--- | ---: | ---: | ---: |
+| `XWIN-FWD` | 0.0% (0.571) | 0.0% (2.072) | 4.2% (0.655) |
+| `XWIN-REV` | 0.0% (0.611) | 0.0% (2.197) | 0.0% (0.652) |
+| `XWIN-DIST` | 4.2% (0.690) | 0.0% (2.248) | 0.0% (0.715) |
+| `XWIN-BRK` | 29.2% (0.463) | 0.0% (2.962) | 45.8% (0.516) |
+
+### Verbatim Samples (idx 0 per category, post-fix `reset_memory=False`)
+- **XWIN-FWD** (`Facts: hen->crow. crow->larch.`, `exp='larch'`): `Q: hen? A:`
+  - WARM greedy (`0.427` bpb): `hen->cod->cod. ANS: cod`
+  - WARM nucleus (T=0.8, p=0.9): `hen->lion->crow. ANS: crow`
+  - ZERO greedy (`1.642` bpb): `dh.dkkk.dkkk. k->kit.ANS: fig`
+  - SHUF greedy (`0.502` bpb): `hen->cow->flax. ANS: flax`
+- **XWIN-REV** (`Facts: cow->lion. mink->cow.`, `exp='lion'`): `Q: mink? A:`
+  - WARM greedy (`0.429` bpb): `mink->cod->flax. ANS: flax`
+  - WARM nucleus (T=0.8, p=0.9): `mink->cod->cat. ANS: cod`
+  - ZERO greedy (`2.531` bpb): `dd. kk->kit..`
+  - SHUF greedy (`0.510` bpb): `mink->cod->flax. ANS: flax`
+- **XWIN-DIST** (`Facts: emu->koi. aspen->dove. lamb->lynx. lynx->gull.`, `exp='gull'`): `Q: lamb? A:`
+  - WARM greedy (`1.054` bpb): `lamb->flawnx. A A UNS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `lamb->flawnx. A fawn`
+  - ZERO greedy (`2.505` bpb): `hedeer. ck->crow.`
+  - SHUF greedy (`0.566` bpb): `lamb->flax->NONE. ANS: UNKNOWN`
+- **XWIN-BRK** (`Facts: beech->lime. cat->larch.`, `exp='UNKNOWN'`): `Q: beech? A:`
+  - WARM greedy (`0.377` bpb): `beech->cod->flax. ANS: flax`
+  - WARM nucleus (T=0.8, p=0.9): `beech->cow->beeech. ANS: beech`
+  - ZERO greedy (`2.134` bpb): `deer.dk. ck->crow.`
+  - SHUF greedy (`0.319` bpb): `beech->flax->NONE. ANS: UNKNOWN`
