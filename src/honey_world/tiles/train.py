@@ -64,14 +64,15 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
     try:
         total, count = 0.0, 0
         dev_tail = len(corpus.data) - corpus.dev_start
-        if model.episodic_mem is not None and dev_tail >= 2 * WINDOW:
+        win = corpus.window
+        if model.episodic_mem is not None and dev_tail >= 2 * win:
             # Score sequential (Win1 -> Win2) pairs from dev tail with WARM episodic memory.
             from .infer import commit_window_fast_state
-            n_pairs = min(windows // 2, dev_tail // (2 * WINDOW))
+            n_pairs = min(windows // 2, dev_tail // (2 * win))
             for pi in range(n_pairs):
-                base = corpus.dev_start + pi * 2 * WINDOW
-                w1 = torch.from_numpy(np.asarray(corpus.data[base : base + WINDOW], dtype=np.int64)).unsqueeze(0).to(device)
-                w2 = torch.from_numpy(np.asarray(corpus.data[base + WINDOW : base + 2 * WINDOW], dtype=np.int64)).unsqueeze(0).to(device)
+                base = corpus.dev_start + pi * 2 * win
+                w1 = torch.from_numpy(np.asarray(corpus.data[base : base + win], dtype=np.int64)).unsqueeze(0).to(device)
+                w2 = torch.from_numpy(np.asarray(corpus.data[base + win : base + 2 * win], dtype=np.int64)).unsqueeze(0).to(device)
                 model.episodic_mem.reset(1)
                 commit_window_fast_state(model, w1, commit_from=0)
                 logits = S.predict(model, w2)
@@ -113,7 +114,7 @@ def dev_bits(model: S.TiledModel, corpus: ByteCorpus, device: torch.device, wind
             model.episodic_mem.valid.copy_(v_old)
 
 
-def sample_text(model: S.TiledModel, prompt: bytes = b"Once upon a time", max_new: int = 80) -> str:
+def sample_text(model: S.TiledModel, prompt: bytes = b"Once upon a time", max_new: int = 80, window: int = WINDOW) -> str:
     """Compact greedy inference sample for live per-checkpoint checks (supports flat and Stage 2+3 hierarchy)."""
     if max_new <= 0:
         return ""
@@ -124,7 +125,7 @@ def sample_text(model: S.TiledModel, prompt: bytes = b"Once upon a time", max_ne
         seq = list(prompt)
         with torch.no_grad():
             for _ in range(max_new):
-                logits, _ = hierarchical_predict(model, torch.tensor([seq[-WINDOW:]], dtype=torch.long, device=dev))
+                logits, _ = hierarchical_predict(model, torch.tensor([seq[-window:]], dtype=torch.long, device=dev))
                 seq.append(int(logits[0, -1].argmax().item()))
         return decode(seq[len(prompt) :])
     return decode(S.greedy(model, list(prompt), max_new))
@@ -140,7 +141,9 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None,
           wave_boost: float = 0.0, cautious_diff_adam: bool = False, stale_diff_adam: bool = False,
           episodic_cfg: EpisodicConfig | None = None, tile_opt: str = "adam",
-          ouro_delib: bool = False, ouro_beta: float = 0.05) -> dict:
+          ouro_delib: bool = False, ouro_beta: float = 0.05, window: int = WINDOW,
+          hnet_patcher: bool = False, hnet_ratio: float = 4.0, hnet_ratio_weight: float = 0.03,
+          max_patch_bytes: int = 8) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -182,7 +185,11 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         from .hierarchy import attach_hierarchy
         from .patcher import PatcherConfig
 
-        p_h = PatcherConfig(vocab_size=cfg.vocab_size, d_model=cfg.d_model, entropy_threshold=1.8, max_patch_bytes=4, fixed_patches=stage2_patches) if stage2_patches > 0 else None
+        p_h = PatcherConfig(
+            vocab_size=cfg.vocab_size, d_model=cfg.d_model, entropy_threshold=1.8,
+            max_patch_bytes=max_patch_bytes, fixed_patches=stage2_patches,
+            hnet_mode=hnet_patcher, target_ratio=hnet_ratio, ratio_loss_weight=hnet_ratio_weight,
+        ) if stage2_patches > 0 else None
         d_h = DeliberationConfig(
             d_model=cfg.d_model, max_steps=stage3_delib, mean_train_steps=max(1.5, stage3_delib - 0.5),
             kl_threshold=0.05, ouro_mode=ouro_delib, ouro_beta=ouro_beta,
@@ -190,17 +197,17 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         attach_hierarchy(model, patcher_cfg=p_h, delib_cfg=d_h, device=device)
     if mount_pack is not None:
         mount_specialist_pack(model, mount_pack, freeze_base=freeze_base)
-    corpus = ByteCorpus.from_path(corpus_path, WINDOW, 0.02)
+    corpus = ByteCorpus.from_path(corpus_path, window, 0.02)
     quads = np.load(contrastive_quads_path, mmap_mode="r") if (contrastive_quads_path and batch >= 4) else None
     rng = np.random.default_rng(seed)
     replay = MicroReplayBuffer(c_cfg.replay_capacity, seed=seed) if c_cfg.replay_capacity > 0 else None
-    ep_span = 2 * WINDOW
-    if sequential and (corpus.dev_start - WINDOW) >= batch * ep_span:
-        seq_limit = ((corpus.dev_start - WINDOW) // ep_span) * ep_span
-        stride = max(ep_span, ((corpus.dev_start - WINDOW) // max(batch, 1) // ep_span) * ep_span)
+    ep_span = 2 * window
+    if sequential and (corpus.dev_start - window) >= batch * ep_span:
+        seq_limit = ((corpus.dev_start - window) // ep_span) * ep_span
+        stride = max(ep_span, ((corpus.dev_start - window) // max(batch, 1) // ep_span) * ep_span)
     else:
-        seq_limit = corpus.dev_start - WINDOW
-        stride = max(1, (corpus.dev_start - WINDOW) // max(batch, 1))
+        seq_limit = corpus.dev_start - window
+        stride = max(1, (corpus.dev_start - window) // max(batch, 1))
     offsets = np.arange(batch, dtype=np.int64) * stride
     train_state = load_train_state(root) if (resume and (root / "train_state.pt").exists()) else None
     started, step_seconds = time.monotonic(), []
@@ -261,9 +268,9 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                 else:
                     batch_tokens = torch.from_numpy(q_rows).to(device)
             elif sequential:
-                rows = [corpus.data[o : o + WINDOW] for o in offsets]
+                rows = [corpus.data[o : o + window] for o in offsets]
                 batch_tokens = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
-                offsets = (offsets + WINDOW) % seq_limit
+                offsets = (offsets + window) % seq_limit
             else:
                 batch_tokens = torch.from_numpy(np.asarray(corpus.sample_batch(rng, batch))).to(device)
             if replay is not None:
@@ -317,7 +324,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                         model.save(root)
                         copy_best_core(root)
                         saved_this_step = True
-                ckpt_sample = sample_text(model, b"Once upon a time", min(sample_bytes, 80)) if sample_bytes > 0 else None
+                ckpt_sample = sample_text(model, b"Once upon a time", min(sample_bytes, 80), window=window) if sample_bytes > 0 else None
                 curve.append({"step": index, "dev_bpb": round(cur_bpb, 4), "seconds": round(time.monotonic() - started, 1),
                             "mean_step_seconds": round(float(np.mean(step_seconds[-eval_every:])), 2), "lr": round(model.lr, 7),
                             "skipped_steps": skipped_steps, "rollbacks": rollbacks, "sample": ckpt_sample})
@@ -344,7 +351,7 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
             "pages_written": model.cache.store.writes if model.cache.store else 0,
             "skipped_steps": skipped_steps,
             "mean_step_seconds": round(float(np.mean(step_seconds)), 3) if step_seconds else 0.0,
-            "sample": sample_text(model, b"Once upon a time", sample_bytes) if sample_bytes > 0 else None}
+            "sample": sample_text(model, b"Once upon a time", sample_bytes, window=window) if sample_bytes > 0 else None}
 
 
 def main() -> None:
@@ -422,6 +429,11 @@ def main() -> None:
     p.add_argument("--mount-pack", type=Path, default=None, help="Mount a Specialist Tile Pack directory for training/eval.")
     p.add_argument("--no-freeze-base", action="store_true", help="Allow base tiles & Core to update while a specialist pack is mounted.")
     p.add_argument("--stage2-patches", type=int, default=0, help="Attach Stage-2 EntropyBytePatcher with P fixed patches (e.g. 64).")
+    p.add_argument("--window", type=int, default=WINDOW, help="Training/eval byte window size (default 256; e.g. 1024 for H-Net 4x context).")
+    p.add_argument("--hnet-patcher", action="store_true", help="Use H-Net differentiable cosine-similarity dynamic chunking (Arm V8-C1).")
+    p.add_argument("--hnet-ratio", type=float, default=4.0, help="H-Net target compression ratio (bytes/patch).")
+    p.add_argument("--hnet-ratio-weight", type=float, default=0.03, help="H-Net load-balancing compression loss weight.")
+    p.add_argument("--max-patch-bytes", type=int, default=8, help="Max byte span per dynamic patch.")
     p.add_argument("--stage3-delib", type=int, default=0, help="Attach Stage-3 Huginn DeliberationController with max_steps (e.g. 3).")
     p.add_argument("--ouro-delib", action="store_true", help="Enable Ouro entropy-regularized looped latent waves (Arm V8-D1).")
     p.add_argument("--ouro-beta", type=float, default=0.05, help="Ouro exit-distribution entropy regularization weight.")
@@ -478,11 +490,14 @@ def main() -> None:
                    target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads,
                    wave_boost=args.wave_boost, cautious_diff_adam=args.cautious_diff_adam,
                    stale_diff_adam=args.stale_diff_adam, episodic_cfg=ep_cfg, tile_opt=args.tile_opt,
-                   ouro_delib=args.ouro_delib, ouro_beta=args.ouro_beta)
+                   ouro_delib=args.ouro_delib, ouro_beta=args.ouro_beta, window=args.window,
+                   hnet_patcher=args.hnet_patcher, hnet_ratio=args.hnet_ratio,
+                   hnet_ratio_weight=args.hnet_ratio_weight, max_patch_bytes=args.max_patch_bytes)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
                                                   "tile_opt": args.tile_opt, "ouro_delib": args.ouro_delib, "ouro_beta": args.ouro_beta,
+                                                  "window": args.window, "hnet_patcher": args.hnet_patcher, "hnet_ratio": args.hnet_ratio,
                                                   "pheromone": vars(p_cfg) if p_cfg else None,
                                                   "delta_pheromone": vars(d_cfg) if d_cfg else None,
                                                   "continual": vars(c_cfg), **report}, indent=2), encoding="utf-8")

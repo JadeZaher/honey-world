@@ -159,11 +159,17 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
 
     boundaries = None
     aux_loss = torch.zeros((), device=tokens.device)
+    compression_ratio = 1.0
+    eff_aux_weight = aux_weight
     if patcher is not None:
         boundaries = patcher.patch_boundaries(tokens)
         x_emb = patcher.emb(tokens)
         u0, _ = patcher.encode_from_embeddings(x_emb, boundaries)
-        aux_loss = patcher.aux_entropy_loss(tokens)
+        if patcher.cfg.hnet_mode:
+            aux_loss, compression_ratio = patcher.hnet_ratio_loss(tokens, boundaries)
+            eff_aux_weight = 1.0
+        else:
+            aux_loss = patcher.aux_entropy_loss(tokens)
         grid_toks = torch.zeros(tokens.size(0), u0.size(1), dtype=tokens.dtype, device=tokens.device)
     else:
         u0 = model.core.emb(tokens)
@@ -209,7 +215,7 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
                     "delib_steps": steps_taken, "mean_depth": mean_depth,
                     "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
                     "peak_resident": model.cache.peak_resident}
-        top_total = ouro_total + aux_weight * aux_loss
+        top_total = ouro_total + eff_aux_weight * aux_loss
         exit_params = [delib.exit_head.weight, delib.exit_head.bias]
         if patcher is not None:
             p_params = list(patcher.parameters())
@@ -237,7 +243,7 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
                     "delib_steps": steps_taken, "mean_depth": mean_depth,
                     "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
                     "peak_resident": model.cache.peak_resident}
-        top_total = ce_loss + aux_weight * aux_loss
+        top_total = ce_loss + eff_aux_weight * aux_loss
         if patcher is not None:
             p_params = list(patcher.parameters())
             g_z, *gp = torch.autograd.grad(top_total, (z_fin, *p_params), allow_unused=True)
@@ -328,6 +334,7 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
         opt.step()
     return {
         "loss": float(ce_loss.detach()), "aux_entropy_loss": float(aux_loss.detach()),
+        "compression_ratio": compression_ratio,
         "delib_steps": steps_taken, "mean_depth": mean_depth, "visited": len(visited_all),
         "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
         "peak_resident": model.cache.peak_resident,
