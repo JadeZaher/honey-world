@@ -381,7 +381,10 @@ class TiledModel:
             target_share = min(self.cfg.visits, bank) / float(bank)
             with torch.no_grad():
                 for w, counts in enumerate(wave_counts):
-                    self.core.router_bias[w * bank : (w + 1) * bank].add_(self.cfg.bias_lr * torch.sign(target_share - counts)).clamp_(-0.5, 0.5)
+                    wb = self.core.router_bias[w * bank : (w + 1) * bank]
+                    wb.add_(self.cfg.bias_lr * torch.sign(target_share - counts))
+                    wb.sub_(wb.mean())
+                    wb.clamp_(-0.5, 0.5)
         if self.specialist_step_hook is not None:
             self.specialist_step_hook(self, core_grads)
         if delta_active and self.delta_pheromone is not None and self.core.w_pk is not None and self.core.w_pv is not None and self.core.w_beta is not None:

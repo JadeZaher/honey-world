@@ -2,6 +2,7 @@
 with exact two-phase O(R)-resident reverse-recurrence and reverse-wave tile VJP."""
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import torch
@@ -10,7 +11,7 @@ import torch.nn.functional as F
 from .deliberate import DeliberationConfig, DeliberationController
 from .infer import sum_tiles, visit_gates
 from .model import batch_grid
-from .pager import adam_step, tile_parameters
+from .pager import adam_step, muon_step, tile_parameters
 from .patcher import EntropyBytePatcher, PatcherConfig
 
 if TYPE_CHECKING:
@@ -36,8 +37,9 @@ def attach_hierarchy(
         model.hierarchy_opt = torch.optim.AdamW(params, lr=model.lr, weight_decay=model.weight_decay)
 
 
-def hierarchical_predict(model: TiledModel, tokens: torch.Tensor, halt_mode: str = "kl") -> tuple[torch.Tensor, int]:
-    """Run Stage-2 patched forward and/or Stage-3 Huginn latent deliberation through paged tiles."""
+def hierarchical_predict(model: TiledModel, tokens: torch.Tensor, halt_mode: str | None = None,
+                         fixed_steps: int | None = None) -> tuple[torch.Tensor, int]:
+    """Run Stage-2 patched forward and/or Stage-3 Huginn/Ouro latent deliberation through paged tiles."""
     patcher: EntropyBytePatcher | None = getattr(model, "patcher", None)
     delib: DeliberationController | None = getattr(model, "deliberation", None)
     boundaries = None
@@ -62,7 +64,11 @@ def hierarchical_predict(model: TiledModel, tokens: torch.Tensor, halt_mode: str
         return model.core.logits(z_lat)
 
     if delib is not None:
-        _, logits, steps_taken = delib.rollout(u0, wave_block, readout, min_steps=2, halt_mode=halt_mode)
+        mode = halt_mode or ("ouro" if delib.cfg.ouro_mode else "kl")
+        _, logits, steps_taken = delib.rollout(
+            u0, wave_block, readout, min_steps=(1 if mode == "ouro" else 2),
+            fixed_steps=fixed_steps, halt_mode=mode,
+        )
         return logits, steps_taken
     return readout(u0 + wave_block(u0)), 1
 
@@ -164,7 +170,8 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
         grid_toks = tokens
 
     u0_leaf = u0.detach().requires_grad_(True)
-    steps_taken = delib.sample_train_depth() if delib is not None else 1
+    ouro_active = bool(delib is not None and delib.cfg.ouro_mode)
+    steps_taken = delib.cfg.max_steps if ouro_active else (delib.sample_train_depth() if delib is not None else 1)
     records = []
     z_cur = u0_leaf
     for _ in range(steps_taken):
@@ -172,38 +179,83 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
         inj = delib.step_norm(z_in + delib.anchor_proj(u0_leaf)) if delib is not None else z_in
         ws, wr, wg, d_leaf = _stream_waves_nograd(model, inj, grid_toks)
         inj_leaf = inj.detach().requires_grad_(True)
-        z_out = (z_in + torch.tanh(delib.step_gate(inj_leaf)) * d_leaf) if delib is not None else (z_in + d_leaf)
+        z_out = (z_in + delib.gate_delta(inj_leaf, d_leaf)) if delib is not None else (z_in + d_leaf)
         records.append((z_in, inj, inj_leaf, ws, wr, wg, d_leaf, z_out))
         z_cur = z_out
 
-    z_fin = records[-1][-1].detach().requires_grad_(True)
-    logits = patcher.decode_bytes(tokens, z_fin, boundaries) if (patcher is not None and boundaries is not None) else model.core.logits(z_fin)
-    ce_loss = model.core.loss(logits, tokens, getattr(model, "target_loss_weight", 1.0))
-    bpb = float(ce_loss.detach()) / 0.6931471805599453
-    if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
-        return {"loss": float(ce_loss.detach()), "bpb": bpb, "skipped": True, "visited": 0,
-                "delib_steps": steps_taken, "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
-                "peak_resident": model.cache.peak_resident}
-    top_total = ce_loss + aux_weight * aux_loss
+    def _readout(z_lat: torch.Tensor) -> torch.Tensor:
+        if patcher is not None and boundaries is not None:
+            return patcher.decode_bytes(tokens, z_lat, boundaries)
+        return model.core.logits(z_lat)
 
     r_params = [p for _, p in model.core.router_parameters()]
     core_params = [model.core.emb.weight, *r_params, model.core.norm.weight]
     core_grads = [torch.zeros_like(p) for p in core_params]
-    if patcher is not None:
-        p_params = list(patcher.parameters())
-        g_z, *gp = torch.autograd.grad(top_total, (z_fin, *p_params), allow_unused=True)
-        _add_param_grads(p_params, tuple(gp))
+    mean_depth = float(steps_taken)
+    g_z_steps: list[torch.Tensor] | None = None
+    g_z: torch.Tensor
+
+    if ouro_active and delib is not None:
+        z_leaves = [rec[-1].detach().requires_grad_(True) for rec in records]
+        step_logits = [_readout(zl) for zl in z_leaves]
+        q = delib.ouro_exit_probs(z_leaves)
+        ouro_total, expected_ce, mean_depth = delib.ouro_loss(
+            step_logits, q, tokens, target_loss_weight=getattr(model, "target_loss_weight", 1.0),
+        )
+        ce_loss = expected_ce
+        bpb = float(ce_loss) / math.log(2.0)
+        if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
+            return {"loss": float(ce_loss), "bpb": bpb, "skipped": True, "visited": 0,
+                    "delib_steps": steps_taken, "mean_depth": mean_depth,
+                    "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
+                    "peak_resident": model.cache.peak_resident}
+        top_total = ouro_total + aux_weight * aux_loss
+        exit_params = [delib.exit_head.weight, delib.exit_head.bias]
+        if patcher is not None:
+            p_params = list(patcher.parameters())
+            all_top_g = torch.autograd.grad(top_total, (*z_leaves, *p_params, *exit_params), allow_unused=True)
+            g_z_steps = [g if g is not None else torch.zeros_like(zl) for g, zl in zip(all_top_g[:steps_taken], z_leaves)]
+            _add_param_grads(p_params, all_top_g[steps_taken : steps_taken + len(p_params)])
+            _add_param_grads(exit_params, all_top_g[steps_taken + len(p_params) :])
+        else:
+            ro_params = [model.core.emb.weight, model.core.norm.weight]
+            all_top_g = torch.autograd.grad(top_total, (*z_leaves, *ro_params, *exit_params), allow_unused=True)
+            g_z_steps = [g if g is not None else torch.zeros_like(zl) for g, zl in zip(all_top_g[:steps_taken], z_leaves)]
+            if all_top_g[steps_taken] is not None:
+                core_grads[0] = core_grads[0] + all_top_g[steps_taken]
+            if all_top_g[steps_taken + 1] is not None:
+                core_grads[-1] = core_grads[-1] + all_top_g[steps_taken + 1]
+            _add_param_grads(exit_params, all_top_g[steps_taken + 2 :])
+        g_z = g_z_steps[-1]
     else:
-        g_z, g_emb, g_norm = torch.autograd.grad(top_total, (z_fin, model.core.emb.weight, model.core.norm.weight), allow_unused=True)
-        if g_emb is not None:
-            core_grads[0] = core_grads[0] + g_emb
-        if g_norm is not None:
-            core_grads[-1] = core_grads[-1] + g_norm
+        z_fin = records[-1][-1].detach().requires_grad_(True)
+        logits = _readout(z_fin)
+        ce_loss = model.core.loss(logits, tokens, getattr(model, "target_loss_weight", 1.0))
+        bpb = float(ce_loss.detach()) / math.log(2.0)
+        if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
+            return {"loss": float(ce_loss.detach()), "bpb": bpb, "skipped": True, "visited": 0,
+                    "delib_steps": steps_taken, "mean_depth": mean_depth,
+                    "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
+                    "peak_resident": model.cache.peak_resident}
+        top_total = ce_loss + aux_weight * aux_loss
+        if patcher is not None:
+            p_params = list(patcher.parameters())
+            g_z, *gp = torch.autograd.grad(top_total, (z_fin, *p_params), allow_unused=True)
+            _add_param_grads(p_params, tuple(gp))
+        else:
+            g_z, g_emb, g_norm = torch.autograd.grad(top_total, (z_fin, model.core.emb.weight, model.core.norm.weight), allow_unused=True)
+            if g_emb is not None:
+                core_grads[0] = core_grads[0] + g_emb
+            if g_norm is not None:
+                core_grads[-1] = core_grads[-1] + g_norm
 
     tile_grads: dict[int, list[torch.Tensor]] = {}
     visited_all: set[int] = set()
     g_u0_acc = torch.zeros_like(u0_leaf)
-    for z_in, inj, inj_leaf, ws, wr, wg, d_leaf, z_out in reversed(records):
+    for t_idx in reversed(range(steps_taken)):
+        z_in, inj, inj_leaf, ws, wr, wg, d_leaf, z_out = records[t_idx]
+        if g_z_steps is not None:
+            g_z = g_z_steps[t_idx] if t_idx == steps_taken - 1 else (g_z + g_z_steps[t_idx])
         d_gate = [delib.step_gate.weight] if delib is not None else []
         gz_in1, g_inj_dir, g_d, *gg = torch.autograd.grad(z_out, (z_in, inj_leaf, d_leaf, *d_gate), grad_outputs=g_z, allow_unused=True)
         if delib is not None:
@@ -231,11 +283,17 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
         if ge_enc is not None:
             core_grads[0] = core_grads[0] + ge_enc
 
+    tile_opt = getattr(model, "tile_opt", "adam")
     for tile, g_cpu in tile_grads.items():
         res = model.cache.get(tile)
         t_ps = list(tile_parameters(res))
-        adam_step(t_ps, [g.to(t_ps[0].device) for g in g_cpu], model.cache.adam[tile], model.lr, model.weight_decay,
-                  quantized=model.quantized_adam, max_grad_norm=model.grad_clip)
+        t_gs = [g.to(t_ps[0].device) for g in g_cpu]
+        if tile_opt in ("muon", "muon8"):
+            muon_step(t_ps, t_gs, model.cache.adam[tile], model.lr, model.weight_decay,
+                      quantized=(model.quantized_adam or tile_opt == "muon8"), max_grad_norm=model.grad_clip)
+        else:
+            adam_step(t_ps, t_gs, model.cache.adam[tile], model.lr, model.weight_decay,
+                      quantized=model.quantized_adam, max_grad_norm=model.grad_clip)
         model.cache.mark_dirty(tile)
     core_lr = model.lr * model.core_lr_scale
     if core_lr > 0.0:
@@ -256,7 +314,10 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
             for w in range(model.cfg.waves):
                 rw_last = records[-1][4][w]
                 counts = torch.bincount((rw_last - w * bank).reshape(-1), minlength=bank).float() / rw_last[..., 0].numel()
-                model.core.router_bias[w * bank : (w + 1) * bank].add_(model.cfg.bias_lr * torch.sign(target_share - counts)).clamp_(-0.5, 0.5)
+                wb = model.core.router_bias[w * bank : (w + 1) * bank]
+                wb.add_(model.cfg.bias_lr * torch.sign(target_share - counts))
+                wb.sub_(wb.mean())
+                wb.clamp_(-0.5, 0.5)
     if model.specialist_step_hook is not None:
         model.specialist_step_hook(model, core_grads)
     if opt is not None:
@@ -267,7 +328,7 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
         opt.step()
     return {
         "loss": float(ce_loss.detach()), "aux_entropy_loss": float(aux_loss.detach()),
-        "delib_steps": steps_taken, "visited": len(visited_all),
+        "delib_steps": steps_taken, "mean_depth": mean_depth, "visited": len(visited_all),
         "patch_count": u0.size(1) if patcher is not None else tokens.size(1),
         "peak_resident": model.cache.peak_resident,
     }

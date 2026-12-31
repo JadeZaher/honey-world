@@ -139,7 +139,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
           stage2_patches: int = 0, stage3_delib: int = 0, save_every: int = 100,
           target_loss_weight: float = 1.0, contrastive_quads_path: str | None = None,
           wave_boost: float = 0.0, cautious_diff_adam: bool = False, stale_diff_adam: bool = False,
-          episodic_cfg: EpisodicConfig | None = None, tile_opt: str = "adam") -> dict:
+          episodic_cfg: EpisodicConfig | None = None, tile_opt: str = "adam",
+          ouro_delib: bool = False, ouro_beta: float = 0.05) -> dict:
     """Runs `steps` next-byte steps on random or sequential windows; returns held-out loss over time and paging counts."""
     streams = batch if sequential else 1
     c_cfg = continual_cfg or ContinualConfig()
@@ -182,7 +183,10 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         from .patcher import PatcherConfig
 
         p_h = PatcherConfig(vocab_size=cfg.vocab_size, d_model=cfg.d_model, entropy_threshold=1.8, max_patch_bytes=4, fixed_patches=stage2_patches) if stage2_patches > 0 else None
-        d_h = DeliberationConfig(d_model=cfg.d_model, max_steps=stage3_delib, mean_train_steps=max(1.5, stage3_delib - 0.5), kl_threshold=0.05) if stage3_delib > 0 else None
+        d_h = DeliberationConfig(
+            d_model=cfg.d_model, max_steps=stage3_delib, mean_train_steps=max(1.5, stage3_delib - 0.5),
+            kl_threshold=0.05, ouro_mode=ouro_delib, ouro_beta=ouro_beta,
+        ) if stage3_delib > 0 else None
         attach_hierarchy(model, patcher_cfg=p_h, delib_cfg=d_h, device=device)
     if mount_pack is not None:
         mount_specialist_pack(model, mount_pack, freeze_base=freeze_base)
@@ -419,6 +423,8 @@ def main() -> None:
     p.add_argument("--no-freeze-base", action="store_true", help="Allow base tiles & Core to update while a specialist pack is mounted.")
     p.add_argument("--stage2-patches", type=int, default=0, help="Attach Stage-2 EntropyBytePatcher with P fixed patches (e.g. 64).")
     p.add_argument("--stage3-delib", type=int, default=0, help="Attach Stage-3 Huginn DeliberationController with max_steps (e.g. 3).")
+    p.add_argument("--ouro-delib", action="store_true", help="Enable Ouro entropy-regularized looped latent waves (Arm V8-D1).")
+    p.add_argument("--ouro-beta", type=float, default=0.05, help="Ouro exit-distribution entropy regularization weight.")
     p.add_argument("--target-loss-weight", type=float, default=1.0, help="Loss weight multiplier on answer/trace target spans (Arm V7-D).")
     p.add_argument("--contrastive-quads", type=str, default=None, help="Path to contrastive_quads.npy [N, 4, 256] for 4-view micro-batching (Arm V7-D).")
     p.add_argument("--episodic-slots", type=int, default=0, help="Titans-MAC bounded per-wave episodic K/V slots (Arm V8-M1c).")
@@ -471,11 +477,12 @@ def main() -> None:
                    stage2_patches=args.stage2_patches, stage3_delib=args.stage3_delib, save_every=args.save_every,
                    target_loss_weight=args.target_loss_weight, contrastive_quads_path=args.contrastive_quads,
                    wave_boost=args.wave_boost, cautious_diff_adam=args.cautious_diff_adam,
-                   stale_diff_adam=args.stale_diff_adam, episodic_cfg=ep_cfg, tile_opt=args.tile_opt)
+                   stale_diff_adam=args.stale_diff_adam, episodic_cfg=ep_cfg, tile_opt=args.tile_opt,
+                   ouro_delib=args.ouro_delib, ouro_beta=args.ouro_beta)
     root.mkdir(parents=True, exist_ok=True)
     (root / "report.json").write_text(json.dumps({"config": vars(cfg), "resident": args.resident, "steps": args.steps, "batch": args.batch,
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
-                                                  "tile_opt": args.tile_opt,
+                                                  "tile_opt": args.tile_opt, "ouro_delib": args.ouro_delib, "ouro_beta": args.ouro_beta,
                                                   "pheromone": vars(p_cfg) if p_cfg else None,
                                                   "delta_pheromone": vars(d_cfg) if d_cfg else None,
                                                   "continual": vars(c_cfg), **report}, indent=2), encoding="utf-8")

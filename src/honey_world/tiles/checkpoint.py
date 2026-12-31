@@ -158,8 +158,8 @@ def load(root: Path, capacity: int = 1 << 30, l2_tiles: int = 0, packed_slab: bo
         from .hierarchy import attach_hierarchy
         from .patcher import PatcherConfig
 
-        p_cfg = PatcherConfig(**record["patcher"]["cfg"]) if "patcher" in record else None
-        d_cfg = DeliberationConfig(**record["deliberation"]["cfg"]) if "deliberation" in record else None
+        p_cfg = PatcherConfig(**{k: record["patcher"]["cfg"][k] for k in PatcherConfig.__dataclass_fields__ if k in record["patcher"]["cfg"]}) if "patcher" in record else None
+        d_cfg = DeliberationConfig(**{k: record["deliberation"]["cfg"][k] for k in DeliberationConfig.__dataclass_fields__ if k in record["deliberation"]["cfg"]}) if "deliberation" in record else None
         attach_hierarchy(model, patcher_cfg=p_cfg, delib_cfg=d_cfg)
         if "patcher" in record and model.patcher is not None:
             model.patcher.load_state_dict(record["patcher"]["state"], strict=False)
