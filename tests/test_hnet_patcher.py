@@ -75,6 +75,7 @@ def test_hnet_hierarchical_step_muon8_and_roundtrip(tmp_path) -> None:
     for name, param in (
         ("q_route", model.patcher.q_route.weight),
         ("k_route", model.patcher.k_route.weight),
+        ("route_bias", model.patcher.route_bias),
         ("cross_proj", model.patcher.cross_proj.weight),
     ):
         assert param.grad is not None and param.grad.isfinite().all()

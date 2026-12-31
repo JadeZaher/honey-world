@@ -161,12 +161,12 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
     aux_loss = torch.zeros((), device=tokens.device)
     compression_ratio = 1.0
     eff_aux_weight = aux_weight
+    hnet_active = bool(patcher is not None and patcher.cfg.hnet_mode)
     if patcher is not None:
         boundaries = patcher.patch_boundaries(tokens)
         x_emb = patcher.emb(tokens)
         u0, _ = patcher.encode_from_embeddings(x_emb, boundaries)
-        if patcher.cfg.hnet_mode:
-            aux_loss, compression_ratio = patcher.hnet_ratio_loss(tokens, boundaries)
+        if hnet_active:
             eff_aux_weight = 1.0
         else:
             aux_loss = patcher.aux_entropy_loss(tokens)
@@ -235,7 +235,13 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
         g_z = g_z_steps[-1]
     else:
         z_fin = records[-1][-1].detach().requires_grad_(True)
-        logits = _readout(z_fin)
+        p_dec = None
+        if hnet_active and patcher is not None and boundaries is not None:
+            logits, p_dec = patcher.decode_bytes_with_probs(tokens, z_fin, boundaries)
+            if p_dec is not None:
+                aux_loss, compression_ratio = patcher.ratio_loss(p_dec, boundaries)
+        else:
+            logits = _readout(z_fin)
         ce_loss = model.core.loss(logits, tokens, getattr(model, "target_loss_weight", 1.0))
         bpb = float(ce_loss.detach()) / math.log(2.0)
         if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:

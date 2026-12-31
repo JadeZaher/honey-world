@@ -38,8 +38,8 @@ def _generate(
     patcher = getattr(model, "patcher", None)
     delib = getattr(model, "deliberation", None)
     if patcher is None and delib is None:
-        raw = generate_fast(model, prompt.encode("utf-8")[-window:], max_new=max_new, temperature=temperature, top_p=top_p)
-        return raw.split("\n", 1)[0], 1.0
+        raw = generate_fast(model, list(prompt.encode("utf-8")[-window:]), max_new=max_new, temperature=temperature, top_p=top_p)
+        return decode(raw).split("\n", 1)[0], 1.0
 
     seq = list(prompt.encode("utf-8"))
     start_len = len(seq)
