@@ -17,7 +17,7 @@ import torch
 import torch.nn as nn
 
 from .model import Core, Tile, TilesConfig
-from .pager import PackedSlabStore, PageStore, adam_step, cpu_adam, cpu_state, fresh_state
+from .pager import PackedSlabStore, PageStore, adam_step, cpu_adam, cpu_state, dequantize_tile_weights, fresh_state
 
 if TYPE_CHECKING:
     from .step import TiledModel
@@ -87,7 +87,7 @@ class OverlayPageStore(PageStore):
             return rec
         dev = device or torch.device("cpu")
         fresh_tile = Tile(self.base_cfg, seed=1000 + b_idx, tile_index=b_idx).to(dev)
-        return {"weights": dict(fresh_tile.state_dict()), "adam": fresh_state(), "seed": 1000 + b_idx}
+        return {"weights": dict(fresh_tile.state_dict()), "adam": fresh_state(self.base_cfg.attn_out_proj, self.base_cfg.diff_attn, self.base_cfg.wave_velocity), "seed": 1000 + b_idx}
 
     def save(self, index: int, record: dict) -> None:
         if index in self.glob_to_spec:
@@ -135,14 +135,14 @@ def spawn_specialist_pack(
             parent_ids.append(p_idx)
             s_idx = w * s_bank + j
             if base_store.has(p_idx):
-                w_copy = {k: v.clone() for k, v in base_store.load(p_idx)["weights"].items()}
+                w_copy = {k: v.clone() for k, v in dequantize_tile_weights(base_store.load(p_idx)["weights"]).items()}
             else:
                 w_copy = cpu_state(Tile(cfg, seed=1000 + p_idx, tile_index=p_idx).state_dict())
             if "w_down.weight" in w_copy:
                 w_copy["w_down.weight"] = w_copy["w_down.weight"] + torch.randn(
                     w_copy["w_down.weight"].shape, generator=g, dtype=w_copy["w_down.weight"].dtype
                 ) * jitter
-            spec_store.save(s_idx, {"weights": w_copy, "adam": fresh_state(), "seed": 50000 + s_idx})
+            spec_store.save(s_idx, {"weights": w_copy, "adam": fresh_state(cfg.attn_out_proj, cfg.diff_attn, cfg.wave_velocity), "seed": 50000 + s_idx})
     spec_store.flush()
 
     with torch.no_grad():
@@ -245,8 +245,8 @@ def mount_specialist_pack(model: TiledModel, pack_path: Path, freeze_base: bool 
     if "spec_proj" in spec_adam:
         m_t, v_t = spec_adam["spec_proj"]
         spec_adam["spec_proj"] = (
-            (m_t[0].to(dev), m_t[1]) if isinstance(m_t, tuple) else m_t.to(dev),
-            (v_t[0].to(dev), v_t[1]) if isinstance(v_t, tuple) else v_t.to(dev),
+            (m_t[0].to(dev), m_t[1].to(dev) if isinstance(m_t[1], torch.Tensor) else m_t[1]) if isinstance(m_t, tuple) else m_t.to(dev),
+            (v_t[0].to(dev), v_t[1].to(dev) if isinstance(v_t[1], torch.Tensor) else v_t[1]) if isinstance(v_t, tuple) else v_t.to(dev),
         )
 
     prev_core_scale = model.core_lr_scale
@@ -254,12 +254,20 @@ def mount_specialist_pack(model: TiledModel, pack_path: Path, freeze_base: bool 
         model.frozen_tiles = set(base_globs)
         model.core_lr_scale = 0.0
         base_idx_t = torch.tensor(base_globs, dtype=torch.long, device=dev)
+        spec_idx_t = torch.tensor(spec_globs, dtype=torch.long, device=dev)
 
         def _hook(m: TiledModel, c_grads: list[torch.Tensor]) -> None:
             assert m.core.spec_proj is not None
-            adam_step([m.core.spec_proj.weight], [c_grads[1]], spec_adam, m.lr, m.weight_decay, quantized=m.quantized_adam)
+            adam_step([m.core.spec_proj.weight], [c_grads[1]], spec_adam, m.lr, m.weight_decay,
+                      quantized=m.quantized_adam, max_grad_norm=m.grad_clip)
             if m.core.router_bias is not None and saved_bias is not None:
                 m.core.router_bias[base_idx_t] = saved_bias.to(m.core.router_bias.device)
+                rb_dev = m.core.router_bias.device
+                idx_s = spec_idx_t.to(rb_dev)
+                for w in range(waves):
+                    sl = idx_s[w * s_bank : (w + 1) * s_bank]
+                    sb = m.core.router_bias[sl]
+                    m.core.router_bias[sl] = (sb - sb.mean()).clamp(-0.25, 0.25)
 
         model.specialist_step_hook = _hook
     else:

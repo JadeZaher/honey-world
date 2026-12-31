@@ -76,7 +76,8 @@ def _extract_ans(gen: str) -> str:
 
 def evaluate(run_dir: Path, probes_path: Path, corpus_path: Path, device: torch.device,
              max_new: int = 48, temperature: float = 0.0, top_p: float = 0.9,
-             resident: int = 64, l2_tiles: int = 64, tool_calc: bool = False) -> dict:
+             resident: int = 64, l2_tiles: int = 64, tool_calc: bool = False,
+             mount_pack: Path | None = None) -> dict:
     pages_dir = run_dir / "pages"
     model = load(pages_dir, capacity=resident, l2_tiles=l2_tiles, packed_slab=(pages_dir / "tiles.slab").exists())
     model.core.to(device)
@@ -85,6 +86,9 @@ def evaluate(run_dir: Path, probes_path: Path, corpus_path: Path, device: torch.
         model.pheromone.to(device)
     if model.delta_pheromone is not None:
         model.delta_pheromone.to(device)
+    if mount_pack is not None:
+        from honey_world.tiles.specialist import mount_specialist_pack
+        mount_specialist_pack(model, mount_pack, freeze_base=True)
 
     corpus = ByteCorpus.from_path(str(corpus_path), WINDOW, 0.02)
     bpb = round(dev_bits(model, corpus, device), 4)
@@ -172,6 +176,7 @@ def main() -> None:
     p.add_argument("--resident", type=int, default=64)
     p.add_argument("--l2-tiles", type=int, default=64)
     p.add_argument("--tool-calc", action="store_true", help="Also evaluate ARITH prompts with deterministic [calc:A±B=> execution.")
+    p.add_argument("--mount-pack", type=Path, default=None, help="Optionally mount a Specialist Tile Pack (freeze_base=True).")
     args = p.parse_args()
 
     hw = detect_hardware(preferred_device=args.device)
@@ -179,6 +184,7 @@ def main() -> None:
         args.run_dir, args.probes, args.corpus, torch.device(hw.device),
         max_new=args.max_new, temperature=args.temperature, top_p=args.top_p,
         resident=args.resident, l2_tiles=args.l2_tiles, tool_calc=args.tool_calc,
+        mount_pack=args.mount_pack,
     )
     print(f"### Ground-Up Probe Eval: `{args.run_dir.name}` (`dev_bpb={res['dev_bpb']:.4f}`)\n")
     print("| Category | Exact Match (%) | Self-Loop Hop-1 (%) | Correct / Total |")
