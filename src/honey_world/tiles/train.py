@@ -417,6 +417,7 @@ def main() -> None:
     p.add_argument("--sliding-window", type=int, default=0, help="Sliding-window attention span (0=full causal).")
     p.add_argument("--hybrid-linear-ratio", type=int, default=0, help="Hybrid N:1 linear-to-full attention ratio (e.g., 3 for 3:1).")
     p.add_argument("--quantized-adam", action="store_true", help="Quantize per-tile Adam moments to INT8 (~4x smaller optimizer state).")
+    p.add_argument("--slab-bits", type=int, choices=[0, 4, 8], default=0, help="Disk slab weight precision (0=FP32, 8=INT8, 4=INT4 packed, Arm V8-O2).")
     p.add_argument("--tile-opt", choices=["adam", "muon", "muon8"], default="adam", help="Per-tile optimizer (adam, muon, or 8-bit paged muon8, Arm V8-O1).")
     p.add_argument("--packed-slab", action="store_true", help="Use contiguous PackedSlabStore (tiles.slab) for sequential NVMe I/O.")
     p.add_argument("--wsd-warmup", type=int, default=0, help="WSD continual LR warmup steps.")
@@ -462,7 +463,7 @@ def main() -> None:
         sliding_window=args.sliding_window, hybrid_linear_ratio=args.hybrid_linear_ratio,
         attn_out_proj=args.attn_out_proj, qk_norm=args.qk_norm, pos_mode=args.pos_mode,
         diff_attn=args.diff_attn, wave_velocity=args.wave_velocity, diff_route_vel=args.diff_route_vel,
-        episodic_slots=args.episodic_slots,
+        episodic_slots=args.episodic_slots, slab_bits=args.slab_bits,
     )
     p_cfg = PheromoneConfig(args.pheromone_decay, args.pheromone_deposit, args.pheromone_bias) if args.pheromone else None
     ep_cfg = EpisodicConfig(
@@ -498,6 +499,7 @@ def main() -> None:
                                                   "device": resolved_device, "sequential": args.sequential, "jepa_weight": args.jepa_weight,
                                                   "tile_opt": args.tile_opt, "ouro_delib": args.ouro_delib, "ouro_beta": args.ouro_beta,
                                                   "window": args.window, "hnet_patcher": args.hnet_patcher, "hnet_ratio": args.hnet_ratio,
+                                                  "slab_bits": args.slab_bits,
                                                   "pheromone": vars(p_cfg) if p_cfg else None,
                                                   "delta_pheromone": vars(d_cfg) if d_cfg else None,
                                                   "continual": vars(c_cfg), **report}, indent=2), encoding="utf-8")

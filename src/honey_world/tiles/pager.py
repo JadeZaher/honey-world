@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 import torch
+import torch.nn.functional as F
 
 from .model import Tile, TilesConfig
 
@@ -243,6 +244,53 @@ def fresh_state(attn_out_proj: bool = False, diff_attn: bool = False, wave_veloc
     return {"step": 0, "names": names}
 
 
+def quantize_tile_weights(weights: dict[str, torch.Tensor], bits: int = 8) -> dict:
+    """Quantize 2D tile weight matrices to FP32-scaled INT8 or group-64 packed INT4 for compact disk slabs."""
+    if bits not in (4, 8):
+        return weights
+    out: dict = {}
+    for k, t in weights.items():
+        if isinstance(t, torch.Tensor) and t.ndim == 2 and t.numel() >= 64:
+            t_f = t.detach().float()
+            if bits == 4:
+                rows, cols = t_f.shape
+                pad = (-cols) % 64
+                if pad:
+                    t_f = F.pad(t_f, (0, pad))
+                groups = t_f.reshape(-1, 64)
+                s = (groups.abs().amax(dim=-1, keepdim=True) / 7.0).clamp(min=1e-30).to(torch.float32)
+                q_u4 = (torch.clamp(torch.round(groups / s), -7, 7).to(torch.int16) + 8).to(torch.uint8)
+                q_pairs = q_u4.reshape(-1, 32, 2)
+                packed = (q_pairs[..., 0] << 4) | q_pairs[..., 1]
+                out[k] = {"__q4__": True, "q": packed.cpu(), "s": s.squeeze(-1).cpu(), "shape": (rows, cols)}
+            else:
+                s = (t_f.abs().amax(dim=-1, keepdim=True) / 127.0).clamp(min=1e-30).to(torch.float32)
+                q = torch.clamp(torch.round(t_f / s), -127, 127).to(torch.int8)
+                out[k] = {"__q8__": True, "q": q.cpu(), "s": s.cpu()}
+        else:
+            out[k] = t.detach().cpu() if isinstance(t, torch.Tensor) else t
+    return out
+
+
+def dequantize_tile_weights(weights: dict) -> dict[str, torch.Tensor]:
+    """Transparently dequantize INT8 or group-64 packed INT4 tile weight entries back to float32."""
+    out: dict[str, torch.Tensor] = {}
+    for k, v in weights.items():
+        if isinstance(v, dict) and v.get("__q4__"):
+            q = v["q"]
+            hi = ((q >> 4) & 0xF).to(torch.int16)
+            lo = (q & 0xF).to(torch.int16)
+            unpacked = torch.stack((hi, lo), dim=-1).reshape(q.size(0), 64)
+            vals = (unpacked - 8).float() * v["s"].float().unsqueeze(-1)
+            rows, cols = v["shape"]
+            out[k] = vals.reshape(rows, -1)[:, :cols].contiguous()
+        elif isinstance(v, dict) and v.get("__q8__"):
+            out[k] = v["q"].float() * v["s"].float()
+        else:
+            out[k] = v
+    return out
+
+
 class PageStore:
     """One file per tile under `root`; a missing file means the tile has never been saved."""
 
@@ -266,6 +314,9 @@ class PageStore:
         torch.save(record, self.path(index))
 
     def flush(self) -> None:
+        """No-op for direct disk store; overridden by L2PageStore."""
+
+    def prefetch(self, indices: list[int]) -> None:
         """No-op for direct disk store; overridden by L2PageStore."""
 
 
@@ -331,6 +382,15 @@ class L2PageStore(PageStore):
         self.dirty.clear()
         self.backing.flush()
         self.writes = self.backing.writes
+
+    def prefetch(self, indices: list[int]) -> None:
+        """Warm uncached tile indices into L2 RAM without evicting dirty entries once full."""
+        for idx in indices:
+            if idx in self.cache or len(self.cache) >= self.l2_capacity:
+                continue
+            if self.backing.has(idx):
+                self.cache[idx] = self.backing.load(idx, torch.device("cpu"))
+                self.reads = self.backing.reads
 
 
 class PackedSlabStore(PageStore):
@@ -415,6 +475,7 @@ class ResidentCache:
 
     def __init__(self, cfg: TilesConfig, store: PageStore | None, capacity: int) -> None:
         self.cfg, self.store, self.capacity = cfg, store, capacity
+        self.slab_bits = int(getattr(cfg, "slab_bits", 0))
         self.tiles: dict[int, Tile] = {}
         self.adam: dict[int, dict] = {}
         self.dirty: set[int] = set()
@@ -441,7 +502,7 @@ class ResidentCache:
             tile = Tile(self.cfg, seed=1000 + index, tile_index=index)
             if self.store and self.store.has(index):
                 record = self.store.load(index, self.device)
-                tile.load_state_dict(record["weights"])
+                tile.load_state_dict(dequantize_tile_weights(record["weights"]))
                 self.adam[index] = record["adam"]
             else:
                 self.adam[index] = fresh_state(self.cfg.attn_out_proj, self.cfg.diff_attn, self.cfg.wave_velocity)
@@ -460,10 +521,13 @@ class ResidentCache:
         return self.tiles[index]
 
     def evict(self, index: int) -> None:
-        """Writes a changed tile back, then forgets it."""
+        """Writes a changed tile back (quantizing weights when `slab_bits` is 4 or 8), then forgets it."""
         if index in self.dirty and self.store:
             tile = self.tiles[index]
-            self.store.save(index, {"weights": cpu_state(tile.state_dict()), "adam": cpu_adam(self.adam[index]), "seed": tile.seed})
+            w_out = cpu_state(tile.state_dict())
+            if self.slab_bits in (4, 8):
+                w_out = quantize_tile_weights(w_out, bits=self.slab_bits)
+            self.store.save(index, {"weights": w_out, "adam": cpu_adam(self.adam[index]), "seed": tile.seed})
         self.dirty.discard(index)
         self.adam.pop(index)
         del self.tiles[index]

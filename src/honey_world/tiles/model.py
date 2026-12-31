@@ -43,6 +43,7 @@ class TilesConfig:
     wave_velocity: bool = False
     diff_route_vel: bool = False
     episodic_slots: int = 0
+    slab_bits: int = 0
 
 
 def _apply_rope(x: torch.Tensor, positions: torch.Tensor, n_rope_heads: int) -> torch.Tensor:
