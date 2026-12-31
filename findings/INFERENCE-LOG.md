@@ -2800,3 +2800,45 @@ def '`):
                                                      '`
   - nucleus (T=0.8, p=0.9): `'"coreshord(() encordax("chunk", from ids=True)
        self.model.delta_p'`
+
+---
+
+## `tiles-v8-r1-py-fim-ast-d4-s7` (Arm V8-R1: **Ground-Up Python FIM + AST-Verifier Loop — `dev_bpb=1.0424`, `SYNTH-FIM 83.3% exact / 100.0% AST-valid`, `BUG-FIX 54.2% exact / 100.0% AST-valid` in `278.6 MiB`!**)
+- **Date:** 2026-12-31
+- **Config:** `1,082,624` params (`dense-4`, `--tile-opt muon8 --packed-slab --quantized-adam --grad-clip 1.0`), `3,000` steps on `py-fim-ast-v1` (`15,307` examples, `2.51 MB`, `ident_overlap=0`, strict held-out repo files for `REPO-FIM` & dev tail), `lr=1.5e-3`, WSD `(50, 2450, 500)`, `batch=8`, `seed=7`, `mean_step_seconds=0.503` (`1,518.8s` = `25m19s`), **`peak_rss=278.6 MiB`** (nearly `2×` under `512 MiB` bar!), `pages_read=40, pages_written=40`, `skipped_steps=0`, `rollbacks=0`.
+- **Curve (strictly monotonic held-out repo FIM `dev_bpb`):** `300: 3.1902` -> `600: 2.2280` -> `900: 1.8108` -> `1200: 1.5723` -> `1500: 1.4358` -> `1800: 1.3396` -> `2100: 1.3042` -> `2400: 1.2841` -> `2700: 1.1384` -> **`3000: 1.0424`** (**`-2.1478 bpb`** drop!).
+- **Verdict:** **PASS** on `SYNTH-FIM` (`83.3% exact / 100.0% AST-valid`), `BUG-FIX` (`54.2% exact / 100.0% AST-valid`, 1-shot `retries=0.00`), and `peak_rss=278.6 MiB <= 512 MiB`. Unseen real `REPO-FIM` hit `62.5% AST-valid` (`0.0% exact` at `1.08M` params).
+
+| Category | Exact Line/Fix (%) | AST-Valid (%) | Extra |
+| :--- | ---: | ---: | :--- |
+| `REPO-FIM` | 0.0% | 62.5% | strip=0.0% |
+| `SYNTH-FIM` | **83.3%** | **100.0%** | 20/24 exact |
+| `BUG-FIX` | **54.2%** | **100.0%** | 13/24 exact |
+| `BUG-FIX-VERIFY-LOOP` | **54.2%** | **100.0%** | retries=0.00 |
+
+### Verbatim Samples
+- **`REPO-FIM`** (`exp='        wave_velocity=True,'`, prompt tail `model = build(cfg, tmp_path / "vjp_pages", capacity=6, seed=13)
+<MID>
+`):
+  - greedy (T=0.0): `'    model.cache.device = device'`
+  - nucleus (T=0.8, p=0.9): `'    while True:'`
+- **`SYNTH-FIM`** (`exp='    fiz = gup - fus'`, prompt `<PRE>
+def qel(gup, fus):
+<SUF>
+    return fiz
+<MID>
+`):
+  - greedy (T=0.0): `'    fiz = gup - fus'` (`ast_ok=True`)
+  - nucleus (T=0.8, p=0.9): `'    fiz = gup - fus'`
+- **`BUG-FIX`** (`exp='def wet(non, puk):
+    if non > puk:
+        return non
+    return puk'`):
+  - greedy (T=0.0): `'def wet(non, puk):
+    if non > puk:
+        return non
+    return puk'` (`ast_ok=True`, `retries=0`)
+  - nucleus (T=0.8, p=0.9): `'def wet(non, puk):
+    if non > puk:
+        return non
+    return puk'`
