@@ -2457,3 +2457,46 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - WARM nucleus (T=0.8, p=0.9): `beech->cow->beeech. ANS: beech`
   - ZERO greedy (`2.134` bpb): `deer.dk. ck->crow.`
   - SHUF greedy (`0.319` bpb): `beech->flax->NONE. ANS: UNKNOWN`
+
+---
+
+## `tiles-v8-m1c2-xwin-mac96-d4-s7` (Arm V8-M1c2: **`Titans-MAC` `M=96` BREAKTHROUGH — `WARM=0.2717 << SHUF=0.7211 << ZERO=4.2937 bpb` (`2.65×` vs SHUF, `15.8×` vs ZERO!)**)
+- **Date:** 2026-12-30
+- **Config:** `1,082,624` params (`dense-4`, `--sequential --episodic-slots 96 --episodic-write 96 --reset-on-doc-end --target-loss-weight 4.0`, `0` ALiBi distance penalty, `192 KiB` bounded RAM), `3,600` steps on `gi-xwin-hop2-v1` (`6,000` aligned `512B` episodes, zero facts in Window 2), `lr=1.5e-3`, WSD `(50, 2950, 600)`, `min_lr_ratio=0.1`, `mean_step_seconds=0.557` (`2,014.0s` = `33m34s`), `pages_read=0, pages_written=48`, `skipped_steps=0`, `rollbacks=0`.
+- **Curve (strictly monotonic `WARM` sequential `Win1->Win2` `dev_bpb` after `fa0aa3f` fix):** `300: 3.7896` -> `600: 3.1406` -> `900: 1.3828` -> `1200: 0.4602` -> `1500: 0.3034` -> `1800: 0.2698` -> `2100: 0.2145` -> `2400: 0.1806` -> `2700: 0.1712` -> `3000: 0.1471` -> `3300: 0.1451` -> `3600: 0.1343` (`best_dev_bpb=0.1343`).
+- **Cross-Window Answer-Span `bpb` (SMASHED `≤0.30 bpb` Pass Bar!):** **`WARM=0.2717` | `SHUFFLED=0.7211` | `ZERO=4.2937`**
+  - **`WARM` vs `ZERO`: `-4.0220 bpb` (`15.8×` lower loss!)**
+  - **`WARM` vs `SHUFFLED`: `-0.4494 bpb` (`2.65×` lower loss — `WARM < SHUF` on ALL 4/4 categories!)** (`FWD: -0.667`, `REV: -0.491`, `DIST: -0.374`, `BRK: -0.267`).
+  - **Exact-Match Jump:** Overall `WARM EM = 20/96 (20.8%)` vs `ZERO 0/96 (0.0%)` vs `SHUF 8/96 (8.3%)` — `FWD` `0.0% → 20.8% (5/24)`, `REV` `0.0% → 25.0% (6/24)`, `DIST` `4.2% → 12.5% (3/24)`, `BRK` `25.0% (6/24)`.
+  - **Exact Cross-Window Hop-1 Recall:** `WARM` greedy accurately recalled Window-1 edges across a hard 256B eviction in 3/4 sample categories (`hen->crow`, `mink->cow`, `beech->lime`) while `SHUF` hallucinated unrelated entities and `ZERO` collapsed to fragments (`aa->bir.`, `he->dier.`).
+- **Next Step (`Arm V8-M1d`):** Grow `V8-M1c2` (`dense-4`) -> `16` sparse routed tiles (`chunk_size=32, max_active_tiles=2, diff_route=True, aux_free_balance=True, episodic_slots=96`) via `split_checkpoint()` and train `2,400` steps to prove `Titans-MAC` cross-window recall survives sparse chunked paging.
+
+| Category | WARM EM (bpb) | ZERO EM (bpb) | SHUFFLED EM (bpb) |
+| :--- | ---: | ---: | ---: |
+| `XWIN-FWD` | 20.8% (0.235) | 0.0% (4.189) | 0.0% (0.902) |
+| `XWIN-REV` | 25.0% (0.284) | 0.0% (3.985) | 4.2% (0.775) |
+| `XWIN-DIST` | 12.5% (0.358) | 0.0% (4.233) | 4.2% (0.732) |
+| `XWIN-BRK` | 25.0% (0.210) | 0.0% (4.768) | 25.0% (0.476) |
+
+### Verbatim Samples (idx 0 per category, post-fix `reset_memory=False`)
+- **XWIN-FWD** (`Facts: hen->crow. crow->larch.`, `exp='larch'`): `Q: hen? A:`
+  - WARM greedy (`0.0932` bpb): `hen->crow->crow. ANS: crow`
+  - WARM nucleus (T=0.8, p=0.9): `hen->crow->NONE. ANS: UNKNOWN`
+  - ZERO greedy (`3.4635` bpb): `aa->bir.`
+  - SHUF greedy (`0.9034` bpb): `hen->lion->NONE. ANS: UNKNOWN`
+- **XWIN-REV** (`Facts: cow->lion. mink->cow.`, `exp='lion'`): `Q: mink? A:`
+  - WARM greedy (`0.2770` bpb): `mink->cow->NONE. ANS: UNKNOWN`
+  - WARM nucleus (T=0.8, p=0.9): `mink->cow->cow. ANS: cow`
+  - ZERO greedy (`3.8888` bpb): `aat->biri.`
+  - SHUF greedy (`0.7440` bpb): `mink->crow->crow. ANS: crow`
+- **XWIN-DIST** (`Facts: emu->koi. aspen->dove. lamb->lynx. lynx->gull.`, `exp='gull'`): `Q: lamb? A:`
+  - WARM greedy (`0.4572` bpb): `lamb->dog->duck. ANS: duck`
+  - WARM nucleus (T=0.8, p=0.9): `lamb->dog->koi. ANS: koi`
+  - ZERO greedy (`4.3447` bpb): `he->dier.`
+  - SHUF greedy (`0.6504` bpb): `lamb->dog->dog. ANS: dog`
+- **XWIN-BRK** (`Facts: beech->lime. cat->larch.`, `exp='UNKNOWN'`): `Q: beech? A:`
+  - WARM greedy (`0.1440` bpb): `beech->lime->lily. ANS: lily`
+  - WARM nucleus (T=0.8, p=0.9): `beech->lion->lily. ANS: lily`
+  - ZERO greedy (`4.9722` bpb): `he->dier.`
+  - SHUF greedy (`0.2056` bpb): `beech->hawk->lime. ANS: lime`
+
