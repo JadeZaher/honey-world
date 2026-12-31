@@ -113,10 +113,11 @@ def _backward_step_waves(model: TiledModel, grid_toks: torch.Tensor, states: lis
             flat = flat.detach().requires_grad_()
             p_vec = model.pheromone.tile_context(tile, x.device, batch_size=grid_toks.size(0)) if model.pheromone is not None else None
             p_in = p_vec.detach() if p_vec is not None else None
+            ep_ctx = model.episodic_mem.wave_context(w, x.device, grid_toks.size(0)) if model.episodic_mem is not None else None
             d_mem = (model.delta_pheromone.tile_matrix(tile, x.device, grid_toks.size(0)).detach(), model.core.w_pq, model.core.w_po) if (
                 model.cfg.delta_rank > 0 and model.delta_pheromone is not None and model.core.w_pq is not None and model.core.w_po is not None
             ) else None
-            out = resident(x, flat, s, p, all_seq, width, pheromone=p_in, act_pheromone=p_in, delta_mem=d_mem)
+            out = resident(x, flat, s, p, all_seq, width, pheromone=p_in, act_pheromone=p_in, delta_mem=d_mem, episodic=ep_ctx)
             grad_out = scale * (g_u[index] * g_tile if g_tile is not None else g_u[index])
             is_frozen = tile in model.frozen_tiles
             t_params = [] if is_frozen else list(tile_parameters(resident))
@@ -338,6 +339,17 @@ def hierarchical_step(model: TiledModel, tokens: torch.Tensor, aux_weight: float
             if h_params:
                 torch.nn.utils.clip_grad_norm_(h_params, model.grad_clip)
         opt.step()
+    if model.episodic_mem is not None and patcher is None:
+        with torch.no_grad():
+            ro_logits = (step_logits[-1] if ouro_active else logits).detach()
+            tok_ce = F.cross_entropy(ro_logits[:, :-1].reshape(-1, ro_logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none")
+            surprisal = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
+            surprisal[:, :-1] = tok_ce.view(tokens.size(0), tokens.size(1) - 1)
+            emb_dist = (u0.detach() - u0.detach().mean(dim=1, keepdim=True)).norm(dim=-1)
+            def _z(t: torch.Tensor) -> torch.Tensor:
+                return (t - t.mean(dim=1, keepdim=True)) / (t.std(dim=1, keepdim=True, unbiased=False) + 1e-6)
+            ep_sal = _z(surprisal) + _z(emb_dist)
+            model.episodic_mem.update(records[-1][3], ep_sal, tokens)
     return {
         "loss": float(ce_loss.detach()), "aux_entropy_loss": float(aux_loss.detach()),
         "compression_ratio": compression_ratio,

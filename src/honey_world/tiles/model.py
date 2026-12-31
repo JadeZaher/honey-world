@@ -361,6 +361,29 @@ class Core(nn.Module):
         assert self.router is not None
         return self.router(r_in)[..., :n_base]
 
+    def factored_pk_topk(self, r_in: torch.Tensor, k: int, m: int | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+        """Exact O(sqrt(K)) factored top-m Product-Key search (Carbon Thesis §8.3.1 / V9-S2).
+
+        Selects the top-m sub-keys from s1 and s2 independently so only an m x m candidate grid
+        is materialized instead of the full S x S = O(K) outer sum.
+        """
+        assert self.cfg.product_key_routing and self.pk_q1 is not None and self.pk_q2 is not None
+        assert self.pk_k1 is not None and self.pk_k2 is not None
+        s1 = self.pk_k1(self.pk_q1(r_in))  # [..., side]
+        s2 = self.pk_k2(self.pk_q2(r_in))  # [..., side]
+        side = s1.size(-1)
+        m_use = min(side, max(k, 8) if m is None else max(k, int(m)))
+        # Ensure m_use^2 covers valid tile ids when n_tiles is close to side^2.
+        v1, i1 = s1.topk(m_use, dim=-1)  # [..., m]
+        v2, i2 = s2.topk(m_use, dim=-1)  # [..., m]
+        cand_scores = (v1.unsqueeze(-1) + v2.unsqueeze(-2)).reshape(*r_in.shape[:-1], m_use * m_use)
+        cand_ids = (i1.unsqueeze(-1) * side + i2.unsqueeze(-2)).reshape(*r_in.shape[:-1], m_use * m_use)
+        if self.cfg.n_tiles < side * side:
+            cand_scores = cand_scores.masked_fill(cand_ids >= self.cfg.n_tiles, float("-inf"))
+        top_v, top_pos = cand_scores.topk(k, dim=-1)
+        top_ids = cand_ids.gather(-1, top_pos)
+        return top_v, top_ids
+
     def raw_router_logits(self, r_in: torch.Tensor) -> torch.Tensor:
         """Compute full [B, T, n_tiles] routing scores (interleaving mounted specialist tiles per wave bank)."""
         if self.spec_proj is None:
