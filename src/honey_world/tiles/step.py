@@ -63,7 +63,8 @@ class TiledModel:
         if self.episodic_mem is not None:
             self.episodic_mem.reset(batch_size)
 
-    def _forward_and_salience(self, tokens: torch.Tensor, ctx: torch.Tensor) -> tuple:
+    def _forward_and_salience(self, tokens: torch.Tensor, ctx: torch.Tensor,
+                              token_weights: torch.Tensor | None = None) -> tuple:
         """Phase A: stream waves without autograd graphs and compute token salience + losses."""
         n_waves = self.cfg.waves
         bank = self.cfg.n_tiles // n_waves
@@ -84,7 +85,7 @@ class TiledModel:
                 u = u + scale * dw.view_as(u)
         total_delta = (scale * sum(deltas)).detach().requires_grad_(True)
         logits = self.core.logits((ctx.reshape(-1, ctx.size(-1)) + total_delta).reshape(*tokens.shape, -1))
-        loss = self.core.loss(logits, tokens, self.target_loss_weight)
+        loss = self.core.loss(logits, tokens, self.target_loss_weight, token_weights=token_weights)
         with torch.no_grad():
             tok_ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none")
             surprisal = torch.zeros(tokens.size(0), tokens.size(1), device=tokens.device)
@@ -403,13 +404,14 @@ class TiledModel:
             self.episodic_mem.update(states, pos_sal.view(tokens.size(0), tokens.size(1)), tokens)
         return write_grad_norm, delta_write_grad_norm, contrastive_val
 
-    def step(self, tokens: torch.Tensor, surprise_threshold_bpb: float = 0.0) -> dict:
+    def step(self, tokens: torch.Tensor, surprise_threshold_bpb: float = 0.0,
+             token_weights: torch.Tensor | None = None) -> dict:
         """One next-byte step on a [B, T] batch across `cfg.waves` disjoint waves; only the cache is resident."""
         if getattr(self, "patcher", None) is not None or getattr(self, "deliberation", None) is not None:
             from .hierarchy import hierarchical_step
             return hierarchical_step(self, tokens, surprise_threshold_bpb=surprise_threshold_bpb)
         ctx = self.core.emb(tokens)
-        states, routes_list, gates_list, total_delta, loss, balance_loss, total, jepa_val, pos_sal, wave_counts, g_boost, g_ortho = self._forward_and_salience(tokens, ctx)
+        states, routes_list, gates_list, total_delta, loss, balance_loss, total, jepa_val, pos_sal, wave_counts, g_boost, g_ortho = self._forward_and_salience(tokens, ctx, token_weights=token_weights)
         bpb = float(loss.detach()) / 0.6931471805599453
         if surprise_threshold_bpb > 0.0 and bpb < surprise_threshold_bpb:
             return {"loss": float(loss.detach()), "bpb": bpb, "skipped": True, "visited": 0, "peak_resident": self.cache.peak_resident}

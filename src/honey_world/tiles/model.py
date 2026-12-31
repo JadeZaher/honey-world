@@ -437,8 +437,14 @@ class Core(nn.Module):
         """Tied output head; 1/sqrt(d) keeps initial logits O(1)."""
         return self.norm(h) @ self.emb.weight.T * self.cfg.d_model ** -0.5
 
-    def loss(self, logits: torch.Tensor, tokens: torch.Tensor, target_loss_weight: float = 1.0) -> torch.Tensor:
-        """Next-byte cross entropy, with optional up-weighting of answer/trace target spans."""
+    def loss(self, logits: torch.Tensor, tokens: torch.Tensor, target_loss_weight: float = 1.0,
+             token_weights: torch.Tensor | None = None) -> torch.Tensor:
+        """Next-byte cross entropy, with optional span up-weighting or signed per-token RLVR weights."""
+        if token_weights is not None:
+            b, t = tokens.shape
+            ce = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1), reduction="none").view(b, t - 1)
+            tw = token_weights.to(device=ce.device, dtype=ce.dtype)
+            return (ce * tw).sum() / tw.abs().sum().clamp(min=1.0)
         if target_loss_weight == 1.0:
             return F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1))
         b, t = tokens.shape
