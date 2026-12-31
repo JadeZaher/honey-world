@@ -12,7 +12,7 @@ from honey_world.hardware import detect_hardware
 from honey_world.text_data import ByteCorpus, decode
 from honey_world.tiles.checkpoint import load
 from honey_world.tiles.hierarchy import hierarchical_predict
-from honey_world.tiles.infer import generate_fast
+from honey_world.tiles.infer import commit_window_fast_state, generate_fast
 from honey_world.tiles.train import WINDOW, dev_bits
 
 ANS_RE = re.compile(r"ANS:\s*([A-Za-z0-9_-]+)")
@@ -34,11 +34,34 @@ def _generate(
     max_new: int = 56,
     temperature: float = 0.0,
     top_p: float = 0.9,
+    use_episodic: bool = True,
 ) -> tuple[str, float]:
     patcher = getattr(model, "patcher", None)
     delib = getattr(model, "deliberation", None)
     if patcher is None and delib is None:
-        raw = generate_fast(model, list(prompt.encode("utf-8")[-window:]), max_new=max_new, temperature=temperature, top_p=top_p)
+        raw_bytes = list(prompt.encode("utf-8"))
+        if getattr(model, "episodic_mem", None) is not None:
+            model.reset_fast_state(1)
+            if use_episodic and len(raw_bytes) > window:
+                # Stream every evicted prefix chunk [0:256], [256:512], ... into Titans-MAC.
+                # Keep the final <= window bytes as the live attention window.
+                n_tail = len(raw_bytes) % window
+                if n_tail == 0:
+                    n_tail = window
+                prefix = raw_bytes[:-n_tail]
+                tail = raw_bytes[-n_tail:]
+                for off in range(0, len(prefix), window):
+                    chunk = prefix[off : off + window]
+                    commit_window_fast_state(model, torch.tensor([chunk], dtype=torch.long, device=device), commit_from=0)
+            else:
+                tail = raw_bytes[-window:]
+            raw = generate_fast(
+                model, tail, max_new=max_new, width=window,
+                temperature=temperature, top_p=top_p,
+                reset_memory=False, live_memory=False,
+            )
+            return decode(raw).split("\n", 1)[0], 1.0
+        raw = generate_fast(model, raw_bytes[-window:], max_new=max_new, temperature=temperature, top_p=top_p)
         return decode(raw).split("\n", 1)[0], 1.0
 
     seq = list(prompt.encode("utf-8"))
@@ -93,19 +116,25 @@ def evaluate(
 
     summary: dict[str, dict] = {}
     samples: dict[str, list[dict]] = {}
+    has_ep = getattr(model, "episodic_mem", None) is not None
+    zero_summary: dict[str, dict] = {}
     for cat, items in data["categories"].items():
         correct = 0
+        zero_correct = 0
         prompt_lens: list[int] = []
         ratios: list[float] = []
         cat_samples: list[dict] = []
         for idx, item in enumerate(items):
             prompt_lens.append(len(item["prompt"].encode("utf-8")))
-            gen, ratio = _generate(model, item["prompt"], device, window=window, max_new=max_new, temperature=0.0)
+            gen, ratio = _generate(model, item["prompt"], device, window=window, max_new=max_new, temperature=0.0, use_episodic=True)
             pred = _extract_ans(gen)
             correct += int(pred == item["expected"])
             ratios.append(ratio)
+            if has_ep and cat in ("LONG-HOP2-DIST16", "LONG-HOP2-DIST24"):
+                z_gen, _ = _generate(model, item["prompt"], device, window=window, max_new=max_new, temperature=0.0, use_episodic=False)
+                zero_correct += int(_extract_ans(z_gen) == item["expected"])
             if idx == 0:
-                nuc, _ = _generate(model, item["prompt"], device, window=window, max_new=max_new, temperature=0.8, top_p=0.9)
+                nuc, _ = _generate(model, item["prompt"], device, window=window, max_new=max_new, temperature=0.8, top_p=0.9, use_episodic=True)
                 cat_samples.append({
                     "prompt_bytes": len(item["prompt"].encode("utf-8")),
                     "prompt_head": item["prompt"][:80],
@@ -124,14 +153,22 @@ def evaluate(
             "mean_prompt_bytes": round(sum(prompt_lens) / max(len(prompt_lens), 1), 1),
             "mean_bytes_per_patch": round(sum(ratios) / max(len(ratios), 1), 2),
         }
+        if has_ep and cat in ("LONG-HOP2-DIST16", "LONG-HOP2-DIST24"):
+            zero_summary[cat] = {
+                "exact_match_pct": round(100.0 * zero_correct / max(total, 1), 1),
+                "correct": zero_correct,
+                "total": total,
+            }
         samples[cat] = cat_samples
 
     result = {
         "run_dir": str(run_dir),
         "window": window,
         "patched": getattr(model, "patcher", None) is not None,
+        "episodic": has_ep,
         "dev_bpb": round(bpb, 4),
         "summary": summary,
+        "zero_control": zero_summary,
         "samples": samples,
     }
     out_name = f"longctx_eval_w{window}.json"
@@ -158,6 +195,10 @@ def main() -> None:
     print("| :--- | ---: | ---: | ---: | ---: |")
     for cat, st in res["summary"].items():
         print(f"| `{cat}` | {st['exact_match_pct']:.1f}% | {st['correct']}/{st['total']} | {st['mean_prompt_bytes']:.1f} | {st['mean_bytes_per_patch']:.2f} |")
+    if res.get("zero_control"):
+        print("\n#### ZERO Prefix-Skip Control (Causal Proof)\n")
+        for cat, zst in res["zero_control"].items():
+            print(f"- `{cat}` ZERO: {zst['exact_match_pct']:.1f}% ({zst['correct']}/{zst['total']})")
     print("\n#### Verbatim Samples")
     for cat, items in res["samples"].items():
         s = items[0]

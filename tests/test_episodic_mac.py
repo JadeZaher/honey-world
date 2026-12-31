@@ -133,3 +133,26 @@ def test_episodic_surprise_momentum_and_muon8_roundtrip(tmp_path) -> None:
     assert reloaded.episodic_mem is not None
     assert reloaded.episodic_mem.slots == 128
     assert reloaded.episodic_mem.cfg.momentum == 0.7
+
+
+def test_episodic_3window_streaming_retains_win1_and_win2() -> None:
+    """768B -> 256B streaming with M=256 and write_per_window=128 retains slots from BOTH Win1 and Win2."""
+    bank = EpisodicMemoryBank(
+        n_waves=1, d_model=4,
+        cfg=EpisodicConfig(slots=256, write_per_window=128, decay=0.95, reset_on_doc_end=True, momentum=0.7),
+        batch_size=1,
+    )
+    toks_w1 = torch.full((1, 256), 65, dtype=torch.long)
+    toks_w2 = torch.full((1, 256), 66, dtype=torch.long)
+    # Tag window origin in channel 0: 1.0 for Win1, 2.0 for Win2.
+    s1 = [torch.full((1, 256, 4), 1.0)]
+    s2 = [torch.full((1, 256, 4), 2.0)]
+    sal = torch.ones(1, 256)
+    bank.update(s1, sal, toks_w1)
+    assert int(bank.valid[0, 0].sum().item()) == 128
+    bank.update(s2, sal, toks_w2)
+    assert int(bank.valid[0, 0].sum().item()) == 256
+    origins = bank.mem[0, 0, :, 0]
+    n_w1 = int((origins == 1.0).sum().item())
+    n_w2 = int((origins == 2.0).sum().item())
+    assert n_w1 == 128 and n_w2 == 128, f"Expected 128 Win1 + 128 Win2 slots, got {n_w1} + {n_w2}"
