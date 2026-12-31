@@ -3053,3 +3053,34 @@ def qel(gup, fus):
 - **LONG-HOP2-BRK16** (`401B`, `exp='UNKNOWN'`, `pred='UNKNOWN'`): `Facts: kehemel4->visohev3. ... vazixuv->cusihekax. Q: kehemel4? A:`
   - greedy (T=0.0): ` sososos7->rososos->NONE. ANS: UNKNOWN`
   - nucleus (T=0.8, p=0.9): ` ninohev8->sifuwem->NONE. ANS: UNKNOWN`
+
+---
+
+## `tiles-v9-c3b-longctx-mac512-warm-d4-s7` (Arm V9-C3b: **Tight Zero-Pad + Zero-Drop `M=512, write=256` Warm-Started from `V8-O1` — `dev_bpb 5.9330 → 3.1052` (Beats `V8-O1` `3.6300`), Cleanly Reveals Unpositioned-KV Limit on Long Random CVC Strings**)
+- **Date:** 2026-12-31
+- **Config:** Warm-started from `V8-O1` (`tiles-v8-o1-muon8-openvocab-d4-s7`, attaching `EpisodicMemoryBank(slots=512, write_per_window=256, reset_on_doc_end=True)` on `--resume`), `2,400` steps on tight zero-padding `gi-longctx-xwin-v2` (`0` pad bytes, `12,000` episodes), `lr=5e-4`, WSD `(50, 1950, 400)`, `--target-loss-weight 2.0 --tile-opt muon8 --slab-bits 0`, `peak job commit 510 MiB`, `elapsed=2,785s` (`1.152 s/step` avg), `pages_read=36, pages_written=32`, `skipped_steps=0`, `rollbacks=0`.
+- **Curve (strictly monotonic):** `300: 3.1940` -> `600: 3.1115` -> `900: 3.0253` -> `1200: 2.9518` -> `1500: 2.9044` -> `1800: 2.9020` -> `2100: 2.8954` -> **`2400: 2.8821`**.
+- **Eval (`eval_longctx_probes.py`, `window=256`, `dev_bpb=3.1052`, `-2.8278` vs `V9-C3` and `-0.5248` vs `V8-O1` `3.6300`):**
+  - Eliminated `V9-C3`'s `sososos` padding collapse — model now copies real query prefixes (`fobax`, `qunatewuq0`, `kehem`), yet unpositioned `0`-ALiBi `M=512` slots blurred spelling across 16–24 random 7–10 char CVC symbols AND interfered with `V8-O1`'s `100.0%` `SHORT-HOP2-FWD` (`100.0% → 4.2%`).
+  - **Architectural Law Uncovered:** Unpositioned bag-of-bytes `Titans-MAC` excels on distinct entities (`V9-C2b`: **`WARM 0.0525`, `19.4×` vs SHUF, `65.6%` EM, `87.5%` REV**), while unsegmented 10-letter random CVC chains across 400–600B require **position-encoded episodic keys** (e.g., per-slot local RoPE/relative offset) or native longer attention windows.
+
+| Category | Exact Match (%) | Correct / Total | Mean Bytes | ZERO Control |
+| :--- | ---: | ---: | ---: | ---: |
+| `SHORT-HOP2-FWD` | 4.2% | 1/24 | 45.4 | — |
+| `LONG-HOP2-DIST16` | 0.0% | 0/24 | 395.0 | 0.0% (0/24) |
+| `LONG-HOP2-DIST24` | 0.0% | 0/24 | 559.0 | 0.0% (0/24) |
+| `LONG-HOP2-BRK16` | 100.0% | 24/24 | 395.3 | — |
+
+#### Verbatim Samples (`eval_longctx_probes.py`, `window=256`)
+- **SHORT-HOP2-FWD** (`54B`, `exp='mme1'`, `pred='murerer'`): `Facts: vavequm->zifirif. zifirif->mme1. Q: vavequm? A:`
+  - greedy (T=0.0): ` vaqevum->mozis. vod->murer. ANS: murerer`
+  - nucleus (T=0.8, p=0.9): ` veqagim->vigox. qoz->xuler. ANS: xulos`
+- **LONG-HOP2-DIST16** (`394B`, `exp='gofusas'`, `pred='UNKNOWN'`): `Facts: fobaxoq->xuhokuxaj. ... vexebalir->qubuzox9. Q: fobaxoq? A:`
+  - greedy (T=0.0): ` fobax->goqatoj->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): ` fobaxuq->tihexuninat->fawimon. ANS: xonafid`
+- **LONG-HOP2-DIST24** (`565B`, `exp='vutagub'`, `pred='micicinut'`): `Facts: qunatewuq6->kadigoq. ... lugolag6->tukuquxek. Q: qunatewuq6? A:`
+  - greedy (T=0.0): ` qunatewuq0->pucut->picic. ANS: micicinut`
+  - nucleus (T=0.8, p=0.9): ` qunatuwenaw9->setecemej->codejudowis1. denabuc->cedene`
+- **LONG-HOP2-BRK16** (`401B`, `exp='UNKNOWN'`, `pred='UNKNOWN'`): `Facts: kehemel4->visohev3. ... vazixuv->cusihekax. Q: kehemel4? A:`
+  - greedy (T=0.0): ` kehem->gecelutof->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): ` kehemul->qaligiwatac->mejimon. ANS: minejomin`
