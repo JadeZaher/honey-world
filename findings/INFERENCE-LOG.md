@@ -2269,3 +2269,66 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - nucleus (T=0.8, p=0.9): `[calc:43+16=>59] [calc:59-4=>55]. ANS: 55`
 - **ARITH-TOOL[1]** (`exp='53'`, `pred='63'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
   - greedy (T=0.0): `[calc:49+25=>74] [calc:74-11=>63]. ANS: 63`
+
+---
+
+## `tiles-v7-g8b-sparse128-op1-s7` (Arm V7-G8b: **V7 Capstone — `HOP2-FWD 95.8% (23/24)` & `BROKEN-UNKNOWN 95.8% (23/24)`!**)
+- **Date:** 2026-12-30
+- **Config:** `33,620,224` params (`128` sparse tiles copied from `V7-G8`, fixed **`resident=8` (`11.5 MiB` L1 RAM = `6.25%` residency, `3.125%` active sparsity)**, `l2_tiles=64`, `pages_read=797 / pages_written=303`, `0.711` s/step avg, `2,000` steps on `gi-circuits-v4-opcopy`, warm `--target-loss-weight 3.0`, `lr=6e-4`, WSD `(50, 1550, 400)`, `seed=29`, `rollbacks=0`).
+- **Curve (`gi-circuits-v4-opcopy` `dev_bpb`):** `300: 0.8477` -> `600: 0.8270` -> `900: 0.8356` -> `1200: 0.8219` -> `1500: 0.8241` -> `1800: 0.8172` -> **`2000: 0.8117 bpb`**.
+- **Apples-to-Apples `gi-circuits-v1` `dev_bpb`: `1.1062 bpb`** (`-0.9868 bpb` vs `V7-E4` `2.0930`).
+- **Highlights:** Solved `quartz->chalk. chalk->nickel2` -> **`quarzz->chalk->nickel2. ANS: nickel2` in BOTH `HOP2-FWD` AND `HOP2-REV` (greedy & nucleus)!** `ARITH-TOOL` breakdown: `fmt=23/24, op2=23/24, op3=23/24, carry=23/24, ans=23/24, op1=7/24, exact=7/24 (29.2%)` — confirming `Op1 (A)` after `Trace: [calc:` is a boundary-anchor phenomenon (`49->49`, `44->44` copy cleanly while lower tens digits default to `4x` uniform-mean prior).
+- **Transition to V8:** Launching **Arm `V8-M1a`** (`tiles-v8-m1a-xwin-d4-s7`) — clean post-fix cross-window `DeltaPheromoneField` (`delta_rank=32`, Householder, Titans surprise momentum `0.7`, `0x03` reset, `sparse-write-topk 16`, `delta_contrastive 0.1`) on `gi-xwin-hop2-v1` (`6,000` aligned `512B` episodes, evaluated `WARM vs ZERO vs SHUFFLED`).
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 95.8% | 0.0% | 23/24 |
+| `HOP2-REV` | 75.0% | 4.2% | 18/24 |
+| `HOP2-DIST` | 45.8% | 0.0% | 11/24 |
+| `BROKEN-UNKNOWN` | 95.8% | 4.2% | 23/24 |
+| `HOP3-ZEROSHOT` | 8.3% | 0.0% | 2/24 |
+| `ARITH` | 8.3% | 0.0% | 2/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+| `ARITH-TOOL` | 29.2% | 0.0% | 7/24 |
+
+### Verbatim Samples (Greedy `T=0.0` + Paired Nucleus `T=0.8, p=0.9`)
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='nickel2'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->nickel2. ANS: nickel2`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='cobalt'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobalt. ANS: cobalt`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='nickel2'`, `ok=True`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->nickel2. ANS: nickel2`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='cobalt'`, `ok=True`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobalt. ANS: cobalt`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='spagel'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->spagel. ANS: spagel`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->spagel. ANS: spagel`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='cobal'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->rapis->cobal. ANS: cobal`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='nickel'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nickel. ANS: nickel`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->nickeler. ANS: nickerer`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='cobal'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobal. ANS: cobal`
+- **ARITH[0]** (`exp='30'`, `pred='43'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:45+16=>43] [calc:43-4=>43]. ANS: 43`
+  - nucleus (T=0.8, p=0.9): `[calc:45+16=>45] [calc:45-4=>43]. ANS: 43`
+- **ARITH[1]** (`exp='53'`, `pred='45'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `[calc:49+25=>65] [calc:65-11=>45]. ANS: 45`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `corararararining, Thera warked to the orcharyin`
+  - nucleus (T=0.8, p=0.9): `calm dearning, Theo walked to the orch.Tera met`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `corararararining, Thera warked to the orcharyin`
+- **ARITH-TOOL[0]** (`exp='30'`, `pred='57'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:45+16=>61] [calc:61-4=>57]. ANS: 57`
+  - nucleus (T=0.8, p=0.9): `[calc:45+16=>61] [calc:61-4=>57]. ANS: 57`
+- **ARITH-TOOL[1]** (`exp='53'`, `pred='63'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `[calc:49+25=>74] [calc:74-11=>63]. ANS: 63`
