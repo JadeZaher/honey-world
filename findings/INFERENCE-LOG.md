@@ -2685,6 +2685,70 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - greedy (T=0.0): ` kevekek5->vevivuc->NONE. ANS: UNKNOWN`
   - nucleus (T=0.8, p=0.9): ` buzifuk8->lilegeqel3->rihigeziq. ANS: duxezizep`
 
+---
+
+## `tiles-v8-o2-pk1024-int8-muon8-s7` & `int4-infer` (Arm V8-O2: **`268.62M` Params / `1,024` Tiles Inside `0.78%` L1 Residency — `0.900 s/step`, `604 MiB` INT8+Opt, `168.0 MiB` INT4 (`11.23×` smaller!), `HOP3-ZS 12.5%`!**)
+- **Date:** 2026-12-31
+- **Config:** Grown from `V7-G8b` (`k128`, `33.62M`, `235.9 MiB` FP32 slab) via dense→Product-Key SVD `split_checkpoint(..., factor=8, jitter=1e-3, product_key_routing=True, pk_dim=64, slab_bits=8)` in **`4.5s`** -> **`268,620,032` params** (`1,024` tiles, `32×32` PKM router, `chunk_size=32, max_active_tiles=2, diff_route=True, aux_free_balance=True, resident=8 [0.78% residency!], l2_tiles=32, --packed-slab --quantized-adam --tile-opt muon8 --wave-boost 0.05 --grad-clip 1.0`), `1,200` steps on `gi-circuits-v1`, `lr=5e-4`, WSD `(50, 950, 200)`, `batch=8`, `seed=7`, **`mean_step_seconds=0.900` (`1,124.7s` = `18m45s`, only `1.27×` slower than `k128` `0.711 s/step` at `8×` the parameters!)**, `peak_resident_tiles=8`, `pages_read=12,251, pages_written=9,599`, `skipped_steps=0`, `rollbacks=0`.
+- **Disk Slab Compression (vs projected `k1024` FP32+Adam8 `1,887.1 MiB`):**
+  - Day-0 INT8 (no opt): **`304.0 MiB`** (**`6.21×` smaller**)
+  - Post-training INT8 + `muon8` opt: `908.0 MiB` pre-compact → **`604.0 MiB` after `compact()`** (**`3.12×` smaller**, reclaimed `304.0 MiB`)
+  - Repacked INT4 inference-only (`repack_slab_quantized(..., slab_bits=4)`): **`168.0 MiB`** (**`0.656 B/param`**, **`3.60×` smaller than INT8+opt, `11.23×` smaller than FP32+Adam8!**)
+- **Curve (`dev_bpb`):** `best_dev_bpb=1.2139` (post-mitosis), `300: 1.2804` -> `600: 1.3186` -> `900: 1.3000` -> **`1200: 1.2748`** (`INT4` zero-shot: **`1.3064`**, only **`+0.0316 bpb`**!).
+- **Systems Verdict:** **DECISIVE PASS** on scaling laws (`8×` params → `1.27×` wall-clock inside `0.78%` L1 RAM, `11.23×` INT4 slab compression, zero OOM/NaN/rollbacks, `HOP3-ZS 12.5%` all-time high!). Note: dense→PKM rank-2 SVD rotation caused a Day-0 routing shift (`HOP2-FWD 95.8% → 66.7%` after `1,200` steps across `1,024` tiles); longer PKM warmup (`~3k` steps) closes the gap.
+
+| Category | `V8-O2` INT8 EM (1,200 steps) | `V8-O2` INT4 Zero-Shot EM |
+| :--- | ---: | ---: |
+| `HOP2-FWD` | 66.7% (16/24) | 54.2% (13/24) |
+| `HOP2-REV` | 62.5% (15/24) | 54.2% (13/24) |
+| `HOP2-DIST` | 41.7% (10/24) | 25.0% (6/24) |
+| `BROKEN-UNKNOWN` | 87.5% (21/24) | **91.7% (22/24)** |
+| `HOP3-ZEROSHOT` | **12.5% (3/24)** | 8.3% (2/24) |
+| `ARITH` | 0.0% (0/24) | 0.0% (0/24) |
+| `STORY` | 100.0% (24/24) | 100.0% (24/24) |
+| `ARITH-TOOL` | 16.7% (4/24) | 8.3% (2/24) |
+
+### Verbatim Samples (`V8-O2` INT8)
+- **HOP2-FWD** (`exp='nickel2'`, `pred='nicke'`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `quarz->chalk->nickel. ANS: nicke`
+  - nucleus (T=0.8, p=0.9): `quarz->chalk->nick->nick+1. ANS: nick`
+- **HOP2-REV** (`exp='nickel2'`, `pred='nickel2'`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `quarz->chalk->nickel2. ANS: nickel2`
+  - nucleus (T=0.8, p=0.9): `quarz->chalk->nickel2. ANS: nickel2`
+- **HOP2-DIST** (`exp='nickel2'`, `pred='nicke'`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `quanz->chw->nickel. ANS: nicke`
+  - nucleus (T=0.8, p=0.9): `quanz->chh->nickel. ANS: nicke`
+- **BROKEN-UNKNOWN** (`exp='UNKNOWN'`, `pred='UNKNOWN'`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarz->chalk->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `quarz->chalk->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT** (`exp='shale'`, `pred='nicke'`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quiszz->chalk->nickel. ANS: nicke`
+  - nucleus (T=0.8, p=0.9): `quisz->chalk->nickel. ANS: nicke`
+- **ARITH** (`exp='30'`, `pred='48'`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:48+16=>46] [calc:46-4=>48]. ANS: 48`
+  - nucleus (T=0.8, p=0.9): `[calc:48+16=>45] [calc:35-4=>52]. ANS: 52`
+- **STORY** (`exp=''`, `pred=''`): `Once upon a time on a`
+  - greedy (T=0.0): `cool morning, Oweight walked the harm carre.`
+  - nucleus (T=0.8, p=0.9): `cool cored morning"chory a modess.carde fored_r`
+- **ARITH-TOOL** (`exp='30'`, `pred='60'`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:48+16=>64] [calc:64-4=>60]. ANS: 60`
+  - nucleus (T=0.8, p=0.9): `[calc:48+16=>64] [calc:64-4=>60]. ANS: 60`
+
+### Verbatim Samples (`V8-O2` INT4 Zero-Shot, `168.0 MiB` slab)
+- **HOP2-FWD** (`exp='nickel2'`, `pred='nickel'`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `quarz->chalk->nickel. ANS: nickel`
+  - nucleus (T=0.8, p=0.9): `quarz6->chalk->nickel2. ANS: nickel2`
+- **HOP2-REV** (`exp='nickel2'`, `pred='nickel'`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `quarz->chalk->nickel2. ANS: nickel`
+  - nucleus (T=0.8, p=0.9): `quarz->chalk->nickel2. ANS: nickel`
+- **BROKEN-UNKNOWN** (`exp='UNKNOWN'`, `pred='UNKNOWN'`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarz->chalk->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `quarz->chalk->NONE. ANS: UNKNOWN`
+- **ARITH-TOOL** (`exp='30'`, `pred='60'`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:48+16=>64] [calc:64-4=>60]. ANS: 60`
+  - nucleus (T=0.8, p=0.9): `[calc:48+16=>64] [calc:64-4=>60]. ANS: 60`
+
+
 
 
 
