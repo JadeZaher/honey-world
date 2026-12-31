@@ -14,10 +14,33 @@ from pathlib import Path
 DOC_END = b"\x03"
 
 
-def pack_corpus(src: Path, out_dir: Path, window: int = 256) -> dict:
+def pack_corpus(src: Path, out_dir: Path, window: int = 256, tight: bool = False) -> dict:
     lines = [ln for ln in src.read_text(encoding="utf-8").splitlines() if ln.strip()]
     chunks: list[bytes] = []
     win_hist: dict[int, int] = {}
+    if tight:
+        for ln in lines:
+            raw = ln.encode("utf-8") + b"\n" + DOC_END
+            assert raw.count(DOC_END) == 1 and raw[-1:] == DOC_END
+            assert b"  " not in raw, f"Unexpected repeated space in tight episode: {raw[:80]!r}"
+            chunks.append(raw)
+        blob = b"".join(chunks)
+        assert blob.count(DOC_END) == len(lines)
+        assert b"  " not in blob
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "train.txt").write_bytes(blob)
+        manifest = {
+            "source": str(src),
+            "mode": "tight",
+            "window": window,
+            "episodes": len(lines),
+            "doc_end_count": blob.count(DOC_END),
+            "bytes": len(blob),
+            "trailing_pad_bytes": 0,
+        }
+        (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return manifest
+
     for ln in lines:
         raw = ln.encode("utf-8") + b"\n"
         # Reserve 1 byte for trailing DOC_END at position `k * window - 1`.
@@ -38,6 +61,7 @@ def pack_corpus(src: Path, out_dir: Path, window: int = 256) -> dict:
     (out_dir / "train.txt").write_bytes(blob)
     manifest = {
         "source": str(src),
+        "mode": "padded",
         "window": window,
         "episodes": len(lines),
         "total_windows": len(blob) // window,
@@ -49,12 +73,13 @@ def pack_corpus(src: Path, out_dir: Path, window: int = 256) -> dict:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Pack long-context episodes into 256B-aligned DOC_END streaming chunks.")
+    p = argparse.ArgumentParser(description="Pack long-context episodes into DOC_END streaming chunks.")
     p.add_argument("--src", type=Path, default=Path("work/corpora/gi-longctx-hop2-v1/train.txt"))
     p.add_argument("--out-dir", type=Path, default=Path("work/corpora/gi-longctx-xwin-v1"))
     p.add_argument("--window", type=int, default=256)
+    p.add_argument("--tight", action="store_true", help="Concatenate episode + '\\n\\x03' with zero trailing spaces.")
     args = p.parse_args()
-    print(json.dumps(pack_corpus(args.src, args.out_dir, window=args.window), indent=2))
+    print(json.dumps(pack_corpus(args.src, args.out_dir, window=args.window, tight=args.tight), indent=2))
 
 
 if __name__ == "__main__":

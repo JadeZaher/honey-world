@@ -3020,3 +3020,36 @@ def qel(gup, fus):
   - WARM nucleus (T=0.8, p=0.9): `beech->lime->larch. ANS: larch`
   - ZERO greedy (`2.891` bpb): `beec->beech->are. t->fawn.. gull : alder. t`
   - SHUF greedy (`0.924` bpb): `beech->hawk->NONE. ANS: UNKNOWN`
+
+---
+
+## `tiles-v9-c3-longctx-mac256-muon8-d4-s7` (Arm V9-C3 Diagnostic: **Cleanly FALSIFIED — `23.9%` Trailing-Space Padding Poison + `write=128` Prefix Drop -> Fixing in `V9-C3b`**)
+- **Date:** 2026-12-31
+- **Config:** `dense-4` (`n_tiles=4, waves=4, visits=1, resident=4, --sequential --episodic-slots 256 --episodic-write 128 --episodic-momentum 0.7 --reset-on-doc-end --target-loss-weight 3.0 --tile-opt muon8 --slab-bits 0`), `3,600` steps on padded `gi-longctx-xwin-v1`, `lr=1.5e-3`, WSD `(50, 2950, 600)`, `peak job commit 496 MiB`, `elapsed=2,703s` (`0.744 s/step`), `pages_read=44, pages_written=48`, `skipped_steps=0`, `rollbacks=0`.
+- **Curve (`dev_bpb` drifted from step 600):** `300: 2.7320` -> **`600: 2.6336 (best)`** -> `900: 3.1688` -> `1200: 2.8098` -> `1500: 2.9939` -> `1800: 2.9902` -> `2100: 3.2035` -> `2400: 3.0299` -> `2700: 3.0254` -> `3000: 3.1514` -> `3300: 3.1213` -> `3600: 3.2893`.
+- **Root-Cause Diagnosis:**
+  1. `gi-longctx-xwin-v1/train.txt` contained **`23.9%` trailing pad spaces (`1,463,814 B / 6,113,280 B`)**; final training sample confirmed space/`\x03` poison: `'c\n          \x03 \x03\x03 ... \x03->q->qac->q. ANS: '`.
+  2. `write_per_window=128` dropped half of every dense 256B `Facts:` window before Window 2/3 queries.
+  3. Cold-start random-symbol induction failed even on 54B `SHORT-HOP2-FWD` (`0.0%`).
+- **Fix (`V9-C3b`):** (a) tight zero-padding `episode + "\n\x03"` corpus (`gi-longctx-xwin-v2`, `0.0%` pad spaces), (b) zero-drop `M=512, write_per_window=256`, and (c) warm-start from `V8-O1` (`100% SHORT, 95.8% HOP2-FWD`) with `EpisodicMemoryBank` attached on resume.
+
+| Category | Exact Match (%) | Correct / Total | Mean Bytes | ZERO Control |
+| :--- | ---: | ---: | ---: | ---: |
+| `SHORT-HOP2-FWD` | 0.0% | 0/24 | 45.4 | — |
+| `LONG-HOP2-DIST16` | 0.0% | 0/24 | 395.0 | 0.0% (0/24) |
+| `LONG-HOP2-DIST24` | 0.0% | 0/24 | 559.0 | 0.0% (0/24) |
+| `LONG-HOP2-BRK16` | 100.0% | 24/24 | 395.3 | — |
+
+#### Verbatim Samples (`eval_longctx_probes.py`, `window=256`, `dev_bpb=5.9330`)
+- **SHORT-HOP2-FWD** (`54B`, `exp='mme1'`, `pred='sas'`): `Facts: vavequm->zifirif. zifirif->mme1. Q: vavequm? A:`
+  - greedy (T=0.0): ` sososos->qasesis->sas. ANS: sas`
+  - nucleus (T=0.8, p=0.9): ` naloqeg->pudojum->nowew. ANS: segas`
+- **LONG-HOP2-DIST16** (`394B`, `exp='gofusas'`, `pred='UNKNOWN'`): `Facts: fobaxoq->xuhokuxaj. ... vexebalir->qubuzox9. Q: fobaxoq? A:`
+  - greedy (T=0.0): ` sosasas->rososos->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): ` ginahov->gujiwupal->NONE. ANS: UNKNOWN`
+- **LONG-HOP2-DIST24** (`565B`, `exp='vutagub'`, `pred='sosos'`): `Facts: qunatewuq6->kadigoq. ... lugolag6->tukuquxek. Q: qunatewuq6? A:`
+  - greedy (T=0.0): ` sosososes7->sosis->sosos. ANS: sosos`
+  - nucleus (T=0.8, p=0.9): ` gizohexis8->huwom->sahores. ANS: lorogog`
+- **LONG-HOP2-BRK16** (`401B`, `exp='UNKNOWN'`, `pred='UNKNOWN'`): `Facts: kehemel4->visohev3. ... vazixuv->cusihekax. Q: kehemel4? A:`
+  - greedy (T=0.0): ` sososos7->rososos->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): ` ninohev8->sifuwem->NONE. ANS: UNKNOWN`

@@ -162,6 +162,11 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
                     (m_t[0].to(device), m_t[1].to(device) if isinstance(m_t[1], torch.Tensor) else m_t[1]) if isinstance(m_t, tuple) else m_t.to(device),
                     (v_t[0].to(device), v_t[1].to(device) if isinstance(v_t[1], torch.Tensor) else v_t[1]) if isinstance(v_t, tuple) else v_t.to(device),
                 )
+        if episodic_cfg is not None and model.episodic_mem is None:
+            from dataclasses import replace
+            from .episodic import EpisodicMemoryBank
+            model.cfg = replace(model.cfg, episodic_slots=episodic_cfg.slots)
+            model.episodic_mem = EpisodicMemoryBank(model.cfg.waves, model.cfg.d_model, episodic_cfg, batch_size=streams)
     else:
         model = S.build(cfg, root, resident, seed, pheromone_cfg=pheromone_cfg, jepa_weight=jepa_weight,
                         pheromone_streams=streams, detach_write=detach_write, l2_tiles=l2_tiles,
@@ -180,6 +185,8 @@ def train(cfg: TilesConfig, corpus_path: str, steps: int, batch: int, resident: 
         model.pheromone.to(device)
     if model.delta_pheromone is not None:
         model.delta_pheromone.to(device)
+    if model.episodic_mem is not None:
+        model.episodic_mem.to(device)
     if (stage2_patches > 0 or stage3_delib > 0) and getattr(model, "patcher", None) is None and getattr(model, "deliberation", None) is None:
         from .deliberate import DeliberationConfig
         from .hierarchy import attach_hierarchy

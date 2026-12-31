@@ -156,3 +156,37 @@ def test_episodic_3window_streaming_retains_win1_and_win2() -> None:
     n_w1 = int((origins == 1.0).sum().item())
     n_w2 = int((origins == 2.0).sum().item())
     assert n_w1 == 128 and n_w2 == 128, f"Expected 128 Win1 + 128 Win2 slots, got {n_w1} + {n_w2}"
+
+
+def test_attach_episodic_on_resume_preserves_logits_and_saves_m512(tmp_path) -> None:
+    from dataclasses import replace
+
+    src = tmp_path / "base_no_ep"
+    dst = tmp_path / "attached_m512"
+    cfg = TilesConfig(vocab_size=257, d_model=32, n_tiles=4, visits=1, ffn_mult=2, n_heads=2,
+                      alibi=True, waves=4, pre_norm=True, residual_scale=0.25,
+                      attn_out_proj=True, qk_norm=True, episodic_slots=0)
+    base = build(cfg, src, capacity=4, seed=7, packed_slab=True, quantized_adam=True)
+    x = torch.randint(32, 90, (2, 16))
+    y_base = predict(base, x)
+    base.save(src)
+
+    reloaded = load(src, capacity=4, l2_tiles=4, packed_slab=True)
+    assert reloaded.episodic_mem is None
+    ecfg = EpisodicConfig(slots=512, write_per_window=256, reset_on_doc_end=True)
+    reloaded.cfg = replace(reloaded.cfg, episodic_slots=ecfg.slots)
+    reloaded.episodic_mem = EpisodicMemoryBank(reloaded.cfg.waves, reloaded.cfg.d_model, ecfg, batch_size=2)
+    reloaded.tile_opt = "muon8"
+
+    # Empty attached memory preserves exact Day-0 base logits.
+    y_attached = predict(reloaded, x)
+    assert torch.allclose(y_base, y_attached, atol=1e-6)
+
+    info = reloaded.step(x)
+    assert torch.isfinite(torch.tensor(info["loss"]))
+    reloaded.save(dst)
+
+    reloaded2 = load(dst, capacity=4, l2_tiles=4, packed_slab=True)
+    assert reloaded2.episodic_mem is not None
+    assert reloaded2.episodic_mem.slots == 512
+    assert reloaded2.episodic_mem.cfg.write_per_window == 256
