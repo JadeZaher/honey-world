@@ -133,7 +133,7 @@ def main() -> None:
             else:
                 grpo_updated += 1
         else:
-            x = corpus.batch(args.batch, np_rng).to(device)
+            x = corpus.sample_batch(np_rng, args.batch).to(device)
             model.step(x)
         step_s.append(time.monotonic() - t0)
 
