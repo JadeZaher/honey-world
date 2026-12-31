@@ -3108,3 +3108,23 @@ def qel(gup, fus):
 - **`V9-C4-CE` `BUG-FIX`** (`exp='def wet(non, puk):\n    if non > puk:\n        return non\n    return puk'`): greedy/nucleus EXACT match
 - **`V9-C4-GRPO` `SYNTH-FIM`** (`exp='    fiz = gup - fus'`): greedy/nucleus `'    fiz = gup - fus'` (exact)
 - **`V9-C4-GRPO` `REPO-FIM`** (`exp='        wave_velocity=True,'`): greedy `'        coder.reset_memory()'`
+
+---
+
+## `tiles-v9-c4b-grpo-k16-s7` (Arm V9-C4b: **True Stochastic Local GRPO / RLVR (`upd=109/300`) — `REPO-FIM` AST-Valid Jumped `54.2% → 75.0% (+20.8 pp!)`, `BUG-FIX 66.7% / 100.0% AST`**)
+- **Date:** 2026-12-31
+- **Config:** Fresh `V8-R1 → k16` split, distinct rollout seeds (`step_seed + gi * 1009`), `temperature=0.85`, `group_size=4`, `ce_anchor_every=2`, `600` steps (`lr=3e-4`, `muon8`, `slab_bits=0`, `resident=8, l2_tiles=16`), `peak job commit 469 MiB`, `eval peak_rss=278.1 MiB`, `elapsed=1,132.7s` (`1.855 s/step`).
+- **GRPO Stats:** `grpo_attempted=300`, **`grpo_updated=109 (36.3% active groups)`**, `grpo_skipped=191`, `mean_reward=0.5423`.
+- **Curve:** `start 1.0423 -> 150: 1.0617 (r50=0.536, upd=29) -> 300: 1.0771 (r50=0.574, upd=57) -> 450: 1.0861 (r50=0.537, upd=84) -> 600: 1.0947 (r50=0.489, upd=109)`.
+- **Verdict: PARTIAL / PROOF-OF-MECHANISM.** Real AST-verifier GRPO pushed **`REPO-FIM` AST-validity to an all-time high `75.0%` (`+20.8 pp` vs `V9-C4-CE` `54.2%`, `+12.5 pp` vs `V8-R1` `62.5%`!)** and tied best **`BUG-FIX 66.7% / 100.0% AST`**, while KL-free negative gradient updates drifted `dev_bpb +0.0524` and nudged ambiguous `SYNTH-FIM` operator choice (`-` vs `+`, `70.8% → 62.5%`).
+
+| Run | `dev_bpb` | `REPO-FIM` (Exact / AST) | `SYNTH-FIM` (Exact / AST) | `BUG-FIX` (Exact / AST) | GRPO Active |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `V8-R1` (`d4` base) | 1.0424 | 0.0% / 62.5% | **83.3%** / 100.0% | 54.2% / 100.0% | — |
+| `V9-C4-CE` (`k16`, 600 CE) | **1.0453** | 0.0% / 54.2% | 70.8% / 100.0% | **66.7%** / 100.0% | 0 / 0 |
+| `V9-C4b-GRPO` (`k16`, stochastic) | 1.0947 | 0.0% / **75.0%** | 62.5% / 100.0% | **66.7%** / 100.0% | **109 / 300** |
+
+#### Verbatim Samples (`eval_py_fim_ast.py`)
+- **`REPO-FIM`** (`exp='        wave_velocity=True,'`): greedy `'    for _ in range(20):'`, nucleus `'    for _ in range(40):'`
+- **`SYNTH-FIM`** (`exp='    fiz = gup - fus'`): greedy/nucleus `'    fiz = gup + fus'`
+- **`BUG-FIX`** (`exp='def wet(non, puk):\n    if non > puk:\n        return non\n    return puk'`): greedy/nucleus EXACT match
