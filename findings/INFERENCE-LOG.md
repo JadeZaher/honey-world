@@ -3084,3 +3084,27 @@ def qel(gup, fus):
 - **LONG-HOP2-BRK16** (`401B`, `exp='UNKNOWN'`, `pred='UNKNOWN'`): `Facts: kehemel4->visohev3. ... vazixuv->cusihekax. Q: kehemel4? A:`
   - greedy (T=0.0): ` kehem->gecelutof->NONE. ANS: UNKNOWN`
   - nucleus (T=0.8, p=0.9): ` kehemul->qaligiwatac->mejimon. ANS: minejomin`
+
+---
+
+## `tiles-v9-c4-ce-k16-s7` & `tiles-v9-c4-grpo-k16-s7` (Arm V9-C4 Control & `seed=7` Diagnostic -> **Fixed in `V9-C4b-GRPO`!**)
+- **Date:** 2026-12-31
+- **Base Grown:** `V8-R1` (`4` tiles, `BUG-FIX 54.2%`, `SYNTH-FIM 83.3%`, `REPO-FIM 0.0%/62.5% AST`) → `16` sparse routed tiles (`chunk_size=32, max_active_tiles=2, diff_route=True, aux_free_balance=True, muon8, slab_bits=0, resident=8, l2_tiles=16`).
+- **`V9-C4-CE` Control (`600` CE steps, `lr=3e-4`, `490 MiB`, `7m18s`, `0.703 s/step`):**
+  - `curve`: `start 1.0423 -> 150: 1.0400 -> 300: 1.0332 -> 450: 1.0311 (best) -> 600: 1.0453`.
+  - **`BUG-FIX` jumped `54.2% → 66.7%` (`+12.5 pp`, `100.0%` AST, `retries=0.00`)!** `SYNTH-FIM 70.8% / 100.0% AST`, `REPO-FIM 0.0% / 54.2% AST`.
+- **`V9-C4-GRPO` (`seed=7` bug caught! `480 MiB`, `8m48s`, `0.855 s/step`):**
+  - `dev_bpb=1.0343`, `REPO-FIM 0.0% / 62.5% AST`, `SYNTH-FIM 79.2% / 100.0% AST`, `BUG-FIX 62.5% / 100.0% AST`.
+  - **Honest Audit:** `grpo_attempted=300, grpo_updated=0, grpo_skipped=300` (`mean_reward=0.5317`). Root-caused directly to `generate_fast()` defaulting `seed=7` on every call (`infer.py:294,320`), making all `G=4` rollouts identical deterministic trajectories! Fixed `rlvr.py` + `run_v9c4_grpo.py` to pass distinct `step_seed + gi * 1009` per rollout; launching true stochastic **`V9-C4b-GRPO`** immediately.
+
+| Run | `dev_bpb` | `REPO-FIM` (Exact / AST) | `SYNTH-FIM` (Exact / AST) | `BUG-FIX` (Exact / AST) | GRPO Updates |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `V8-R1` (`d4` base) | 1.0424 | 0.0% / 62.5% | 83.3% / 100.0% | 54.2% / 100.0% | — |
+| `V9-C4-CE` (`k16`, 600 CE) | 1.0453 | 0.0% / 54.2% | 70.8% / 100.0% | **66.7%** / 100.0% | 0 / 0 |
+| `V9-C4-GRPO` (`seed=7` bug) | **1.0343** | 0.0% / 62.5% | 79.2% / 100.0% | 62.5% / 100.0% | 0 / 300 (fixed!) |
+
+#### Verbatim Samples (`eval_py_fim_ast.py`)
+- **`V9-C4-CE` `SYNTH-FIM`** (`exp='    fiz = gup - fus'`): greedy/nucleus `'    fiz = gup * fus'`
+- **`V9-C4-CE` `BUG-FIX`** (`exp='def wet(non, puk):\n    if non > puk:\n        return non\n    return puk'`): greedy/nucleus EXACT match
+- **`V9-C4-GRPO` `SYNTH-FIM`** (`exp='    fiz = gup - fus'`): greedy/nucleus `'    fiz = gup - fus'` (exact)
+- **`V9-C4-GRPO` `REPO-FIM`** (`exp='        wave_velocity=True,'`): greedy `'        coder.reset_memory()'`

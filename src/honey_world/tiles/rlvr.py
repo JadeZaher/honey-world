@@ -23,6 +23,7 @@ class RLVRConfig:
     ce_anchor_steps: int = 1
     sticky_decode_span: int = 8
     window: int = 256
+    seed: int = 7
 
 
 def _strip_end(text: str) -> str:
@@ -107,14 +108,16 @@ def grpo_step(
     kind: str,
     cfg: RLVRConfig,
     device: torch.device,
+    step_seed: int | None = None,
 ) -> dict:
     """Sample G rollouts, score via local deterministic verifier, and apply signed completion-only GRPO update."""
     prompt_bytes = list(prompt.encode("utf-8"))
     stop_nl = kind != "BUG-FIX"
+    base_seed = cfg.seed if step_seed is None else int(step_seed)
     comp_bytes: list[list[int]] = []
     cands: list[str] = []
     rewards: list[float] = []
-    for _ in range(cfg.group_size):
+    for gi in range(cfg.group_size):
         gen_ids = generate_fast(
             model,
             prompt_bytes[-cfg.window :],
@@ -122,6 +125,7 @@ def grpo_step(
             width=cfg.window,
             temperature=cfg.temperature,
             top_p=cfg.top_p,
+            seed=base_seed + gi * 1009,
             stop_on_newline=stop_nl,
             sticky_decode_span=cfg.sticky_decode_span,
             reset_memory=True,

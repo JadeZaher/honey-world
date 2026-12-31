@@ -66,16 +66,19 @@ def test_grpo_step_skip_and_muon8_update(monkeypatch) -> None:
     res_skip = grpo_step(m, "<PRE>\ndef f(a):\n<MID>\n", "    return a", "SYNTH-FIM", rcfg, torch.device("cpu"))
     assert res_skip["skipped"] is True and res_skip["loss"] == 0.0
 
-    # Mixed rewards trigger a real muon8 step with finite loss and changed weights.
+    # Mixed rewards trigger a real muon8 step with finite loss and changed weights AND distinct seeds per rollout.
     before = m.cache.get(0).w_gate.weight.detach().clone()
     outs = [list(b"    return a"), list(b"    return b"), list(b"def (:"), list(b"    return a")]
+    seen_seeds: list[int] = []
     idx = {"i": 0}
     def _fake_gen(*a, **kw):
+        seen_seeds.append(kw.get("seed"))
         o = outs[idx["i"] % len(outs)]
         idx["i"] += 1
         return o
     monkeypatch.setattr("honey_world.tiles.rlvr.generate_fast", _fake_gen)
-    res_upd = grpo_step(m, "<PRE>\ndef f(a):\n<MID>\n", "    return a", "SYNTH-FIM", rcfg, torch.device("cpu"))
+    res_upd = grpo_step(m, "<PRE>\ndef f(a):\n<MID>\n", "    return a", "SYNTH-FIM", rcfg, torch.device("cpu"), step_seed=42)
+    assert len(set(seen_seeds)) == 4, f"Rollouts must use distinct seeds, got {seen_seeds}"
     assert res_upd["skipped"] is False
     assert torch.isfinite(torch.tensor(res_upd["loss"]))
     after = m.cache.get(0).w_gate.weight.detach()

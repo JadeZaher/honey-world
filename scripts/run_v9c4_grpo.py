@@ -125,7 +125,7 @@ def main() -> None:
         if args.mode == "grpo" and (step % max(1, args.ce_anchor_every) != 0):
             kind = kinds[step % len(kinds)]
             prompt, expected, k_name = rng.choice(by_kind[kind])
-            out = grpo_step(model, prompt, expected, k_name, rlvr_cfg, device)
+            out = grpo_step(model, prompt, expected, k_name, rlvr_cfg, device, step_seed=args.seed * 100000 + step * 17)
             grpo_attempted += 1
             reward_hist.append(out["mean_reward"])
             if out["skipped"]:
