@@ -2052,3 +2052,65 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - nucleus (T=0.8, p=0.9): `malua cal roote ketrying, Nona walked to the or`
 - **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a`
   - greedy (T=0.0): `misty morning, Owen walked to the meadow carryi`
+
+---
+
+## `tiles-v7-g6-sparse64-multiskill-s7` (Arm V7-G6: `32 -> 64` Mitosis -> **ALL-TIME RECORD `1.1636 bpb` & `87.5%` Unseen `HOP2-FWD` at `12.5%` Residency / `6.25%` Active Sparsity!**)
+- **Date:** 2026-12-30
+- **Config:** `16,826,624` params (`64` sparse tiles grown `32 -> 64` from `V7-G5`, `chunk_size=32, max_active_tiles=2 [6.25% active sparsity], diff_route=True, aux_free_balance=True`, fixed **`resident=8` (`11.0 MiB` L1 RAM = `12.5%` residency)**, `l2_tiles=32`, `pages_read=651 / pages_written=229` [`11.6x` fewer slab reads than `V7-G5`!], `2,400` steps on `gi-circuits-v2-openvocab/train.txt`, `lr=3e-4`, WSD `(50, 1950, 400)`, **`mean_step_seconds=0.683` (`1.23x` faster than `V7-G5` at `2x` params!)**, `rollbacks=0`).
+- **Curve (`gi-circuits-v2-openvocab` `dev_bpb`):** `300: 1.5037` -> `600: 1.4852` -> `900: 1.4644` -> `1200: 1.4367` -> `1500: 1.4338` -> `1800: 1.4275` -> `2100: 1.3911` -> **`2400: 1.3885 bpb`**.
+- **Apples-to-Apples `gi-circuits-v1` `dev_bpb`: `1.1636 bpb`** (**`-0.9294 bpb` below prior `V7-E4` `2.0930`, `-0.0990 bpb` below `V7-G5` `1.2626`!**).
+- **Weight Health & Router Balance:** `emb=133.50, t0.q=7.58, t0.wg=22.67, t0.wu=21.25, t0.wd=22.65` (zero explosion); **`router_bias (n=64): min=0.4970, max=0.5000, std=0.00083`**.
+- **In-Distribution Unseen CVC Retention (`48` random prompts):**
+  - **`ID-FWD`: `12/12 (100.0%)` ANS / `11/12 (91.7%)` FULL**
+  - **`ID-REV`: `10/12 (83.3%)` ANS / FULL**
+  - **`ID-DIST`: `9/12 (75.0%)` ANS / FULL (`+25.0 pp` over `V7-G5`!)**
+  - **`ID-BRK`: `12/12 (100.0%)` ANS / `10/12 (83.3%)` FULL**
+- **Next Step (`Arm V7-G7`):** Mitosis `64 -> 128` sparse tiles (`33.62M` params inside fixed `resident=8` = `11.0 MiB` L1 RAM = `6.25%` residency, `3.125%` active sparsity, `l2_tiles=64`) on arithmetic-enriched `gi-circuits-v3-arith-replay` (`16,000` fresh `A + B - C` lines, `0` overlap vs `probes.json`), evaluated with both pure mental `ARITH` and deterministic `--tool-calc` (`ARITH-TOOL`).
+
+| Category | Exact Match | Self-Loop Hop-1 | Correct / Total |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 87.5% | 0.0% | 21/24 |
+| `HOP2-REV` | 75.0% | 4.2% | 18/24 |
+| `HOP2-DIST` | 45.8% | 4.2% | 11/24 |
+| `BROKEN-UNKNOWN` | 83.3% | 12.5% | 20/24 |
+| `HOP3-ZEROSHOT` | 4.2% | 0.0% | 1/24 |
+| `ARITH` | 4.2% | 0.0% | 1/24 |
+| `STORY` | 100.0% | 0.0% | 24/24 |
+
+### Verbatim Samples (Greedy `T=0.0` + Paired Nucleus `T=0.8, p=0.9`)
+- **HOP2-FWD[0]** (`exp='nickel2'`, `pred='nickel'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nickel. ANS: nickel`
+  - nucleus (T=0.8, p=0.9): `quarz6->chalk->nickel. ANS: nickel`
+- **HOP2-FWD[1]** (`exp='cobalt'`, `pred='cobalt'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobalt. ANS: cobalt`
+- **HOP2-REV[0]** (`exp='nickel2'`, `pred='UNKNOWN'`, `ok=False`, `self_loop=False`): `Facts: chalk->nickel2. quartz->chalk. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nick->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `quarz6->chalk->nick->NONE. ANS: UNKNOWN`
+- **HOP2-REV[1]** (`exp='cobalt'`, `pred='cobalt'`, `ok=True`, `self_loop=False`): `Facts: lapis->cobalt. sulfur->lapis. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobalt. ANS: cobalt`
+- **HOP2-DIST[0]** (`exp='nickel2'`, `pred='chalk'`, `ok=False`, `self_loop=True`): `Facts: quartz->chalk. chrome->lead. chalk->nickel2. x6n->slate. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalm->chalk. ANS: chalk`
+  - nucleus (T=0.8, p=0.9): `quarzz->chwelel->mnatel. ANS: mnatel`
+- **HOP2-DIST[1]** (`exp='cobalt'`, `pred='cobal'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. chalk->g3g. lapis->cobalt. gneiss->coal. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobal. ANS: cobal`
+- **BROKEN-UNKNOWN[0]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: quartz->chalk. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->NONE. ANS: UNKNOWN`
+  - nucleus (T=0.8, p=0.9): `quarz6->chalk->NONE. ANS: UNKNOWN`
+- **BROKEN-UNKNOWN[1]** (`exp='UNKNOWN'`, `pred='UNKNOWN'`, `ok=True`, `self_loop=False`): `Facts: sulfur->lapis. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->NONE. ANS: UNKNOWN`
+- **HOP3-ZEROSHOT[0]** (`exp='shale'`, `pred='nickel'`, `ok=False`, `self_loop=False`): `Facts: quartz->chalk. chalk->nickel2. nickel2->shale. Q: quartz? A:`
+  - greedy (T=0.0): `quarzz->chalk->nickels. ANS: nickel`
+  - nucleus (T=0.8, p=0.9): `quarzz->chalk->nickelt. ANS: nickel`
+- **HOP3-ZEROSHOT[1]** (`exp='x6n'`, `pred='cobal'`, `ok=False`, `self_loop=False`): `Facts: sulfur->lapis. lapis->cobalt. cobalt->x6n. Q: sulfur? A:`
+  - greedy (T=0.0): `sulfur->lapis->cobal. ANS: cobal`
+- **ARITH[0]** (`exp='30'`, `pred='45'`, `ok=False`, `self_loop=False`): `Compute: 18 + 16 - 4. Trace:`
+  - greedy (T=0.0): `[calc:28+46=>55] [calc:55-4=>45]. ANS: 45`
+  - nucleus (T=0.8, p=0.9): `[calc:28+16=>30] [calc:30-4=>40]. ANS: 40`
+- **ARITH[1]** (`exp='53'`, `pred='40'`, `ok=False`, `self_loop=False`): `Compute: 39 + 25 - 11. Trace:`
+  - greedy (T=0.0): `[calc:29+15=>49] [calc:49-11=>40]. ANS: 40`
+- **STORY[0]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `morning, Nora walked to the canyon carrying a k`
+  - nucleus (T=0.8, p=0.9): `misty, Nonal`
+- **STORY[1]** (`exp=''`, `pred=''`, `ok=True`, `self_loop=False`): `Once upon a time on a`
+  - greedy (T=0.0): `morning, Nora walked to the canyon carrying a k`

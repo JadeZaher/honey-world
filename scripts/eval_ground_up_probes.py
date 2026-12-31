@@ -16,6 +16,29 @@ from honey_world.tiles.infer import generate_fast
 from honey_world.tiles.train import WINDOW, dev_bits
 
 ANS_RE = re.compile(r"ANS:\s*([A-Za-z0-9_-]+)")
+CALC_CALL_RE = re.compile(r"\[calc:(\d+)\s*([+-])\s*(\d+)\s*=>")
+
+
+def _generate_tool_calc(model, prompt: str, max_new: int, device: torch.device,
+                        temperature: float = 0.0, top_p: float = 0.9, sticky_span: int = 8,
+                        max_calls: int = 3) -> str:
+    """Decode causally while intercepting `[calc:A±B=>` to inject deterministic calculator outputs."""
+    cur = ""
+    for _ in range(max_calls + 1):
+        rem = max_new - len(cur)
+        if rem <= 0:
+            break
+        chunk = _generate(model, prompt + cur, rem, device, temperature=temperature, top_p=top_p, sticky_span=sticky_span)
+        m = CALC_CALL_RE.search(chunk)
+        if m is None:
+            cur += chunk
+            break
+        a, op, b = int(m.group(1)), m.group(2), int(m.group(3))
+        val = a + b if op == "+" else a - b
+        cur += chunk[: m.end()] + f"{val}]"
+        if "\n" in chunk[: m.end()]:
+            break
+    return cur
 
 
 def _generate(model, prompt: str, max_new: int, device: torch.device,
@@ -53,7 +76,7 @@ def _extract_ans(gen: str) -> str:
 
 def evaluate(run_dir: Path, probes_path: Path, corpus_path: Path, device: torch.device,
              max_new: int = 48, temperature: float = 0.0, top_p: float = 0.9,
-             resident: int = 64, l2_tiles: int = 64) -> dict:
+             resident: int = 64, l2_tiles: int = 64, tool_calc: bool = False) -> dict:
     pages_dir = run_dir / "pages"
     model = load(pages_dir, capacity=resident, l2_tiles=l2_tiles, packed_slab=(pages_dir / "tiles.slab").exists())
     model.core.to(device)
@@ -98,6 +121,33 @@ def evaluate(run_dir: Path, probes_path: Path, corpus_path: Path, device: torch.
         }
         samples[cat] = cat_samples
 
+    if tool_calc and "ARITH" in probes["categories"]:
+        items = probes["categories"]["ARITH"]
+        correct, total = 0, len(items)
+        t_samples: list[dict] = []
+        for idx, item in enumerate(items):
+            gen = _generate_tool_calc(model, item["prompt"], max_new, device, temperature=temperature, top_p=top_p)
+            pred = _extract_ans(gen)
+            exp = item.get("expected", "")
+            ok = (pred == exp) if exp else bool(gen.strip())
+            correct += int(ok)
+            if idx < 2:
+                entry = {
+                    "prompt": item["prompt"], "expected": exp, "pred": pred,
+                    "ok": ok, "self_loop": False, "generated": gen.strip(),
+                }
+                if temperature == 0.0 and idx == 0:
+                    nuc_gen = _generate_tool_calc(model, item["prompt"], max_new, device, temperature=0.8, top_p=0.9)
+                    entry["nucleus_generated"] = nuc_gen.strip()
+                t_samples.append(entry)
+        summary["ARITH-TOOL"] = {
+            "exact_match_pct": round(100.0 * correct / max(total, 1), 1),
+            "self_loop_pct": 0.0,
+            "correct": correct,
+            "total": total,
+        }
+        samples["ARITH-TOOL"] = t_samples
+
     result = {
         "run_dir": str(run_dir),
         "dev_bpb": bpb,
@@ -121,13 +171,14 @@ def main() -> None:
     p.add_argument("--top-p", type=float, default=0.9)
     p.add_argument("--resident", type=int, default=64)
     p.add_argument("--l2-tiles", type=int, default=64)
+    p.add_argument("--tool-calc", action="store_true", help="Also evaluate ARITH prompts with deterministic [calc:A±B=> execution.")
     args = p.parse_args()
 
     hw = detect_hardware(preferred_device=args.device)
     res = evaluate(
         args.run_dir, args.probes, args.corpus, torch.device(hw.device),
         max_new=args.max_new, temperature=args.temperature, top_p=args.top_p,
-        resident=args.resident, l2_tiles=args.l2_tiles,
+        resident=args.resident, l2_tiles=args.l2_tiles, tool_calc=args.tool_calc,
     )
     print(f"### Ground-Up Probe Eval: `{args.run_dir.name}` (`dev_bpb={res['dev_bpb']:.4f}`)\n")
     print("| Category | Exact Match (%) | Self-Loop Hop-1 (%) | Correct / Total |")
