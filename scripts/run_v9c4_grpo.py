@@ -121,7 +121,7 @@ def main() -> None:
 
     for step in range(1, args.steps + 1):
         t0 = time.monotonic()
-        model.lr = wsd_lr(step, args.lr, args.steps, c_cfg)
+        model.lr = wsd_lr(args.lr, step, c_cfg)
         if args.mode == "grpo" and (step % max(1, args.ce_anchor_every) != 0):
             kind = kinds[step % len(kinds)]
             prompt, expected, k_name = rng.choice(by_kind[kind])
