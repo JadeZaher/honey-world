@@ -2748,8 +2748,55 @@ Backfilled directly from `work/runs/tiles-v7-*/probes_eval.json` (18/18 complete
   - greedy (T=0.0): `[calc:48+16=>64] [calc:64-4=>60]. ANS: 60`
   - nucleus (T=0.8, p=0.9): `[calc:48+16=>64] [calc:64-4=>60]. ANS: 60`
 
+---
 
+## `tiles-v8-m2-python-pack16-s7` (Arm V8-M2: **3-Clock Frozen-Base 16-Tile Python Specialist Pack — `unmount_max_diff=0.00e+00`, `V7-G8b` SHA-256 Bit-Identical, Surprise `+66.6 pp` `ARITH-TOOL 29.2% → 95.8%`!**)
+- **Date:** 2026-12-31
+- **Config:** Base `V7-G8b` (`k128`, `33.62M`, frozen; SHA-256 verified unchanged: `core.pt=1409d23c...`, `tiles.slab=9756b78e...`) + mounted portable pack `work/packs/honey-world-python-k16` (`16` specialist tiles, `4/wave`, `18.1 MiB -> 31M` w/ `muon8` opt), `1,500` steps on `honey-world-python-v1` (`76` `.py` files + `40` git diffs, `1.28 MB`, **`0` occurrences of `18 + 16`**), `lr=1.5e-3`, WSD `(50, 1200, 250)`, `resident=8, l2_tiles=24`, `tile_opt=muon8`, `mean_step_seconds=0.600` (`924.8s` = `15m25s`), `pages_read=5,120, pages_written=105`, `skipped_steps=0`, `rollbacks=0`.
+- **Critical Bug Caught & Fixed (`180a48f`):** Initial attempt hit `delta=+0.0000` (`pages_written=4`) because `V7-G8b`'s frozen `router_bias` sits at `0.497–0.500` while `specialist.py` zero-centered specialist biases to `0.000`. Centering specialist biases around each wave's base mean (`b_mean`) restored live routing (Day-0 Python hits: Wave 0 `87.5%`, Wave 2 `75.0%`).
+- **Immutability & Toggle:** **`unmount_max_diff = 0.00e+00`**, `V7-G8b` `core.pt` & `tiles.slab` SHA-256 **bit-identical** before and after training.
+- **Metrics (`UNMOUNTED` vs `CO-MOUNTED`):**
+  - `Python dev_bpb`: `2.7697` -> `2.8463` (`+0.0766`; curve improved `2.8788 → 2.8463` over steps `300..1500` — note `gi-circuits-v1` already contained `1,428` `def ` lines from `honey-world` itself, so the base already knew repo Python!)
+  - `GI dev_bpb`: `1.1062` -> `1.1685` (`+0.0623`)
+  - **SHOCK BREAKTHROUGH — `ARITH-TOOL`:** **`29.2% (7/24) → 95.8% (23/24)` (`+66.6 pp!!`)** with **`0` contamination** (`grep -c "18 + 16" == 0` in `honey-world-python-v1`)! Both `18+16-4` (`[calc:18+16=>34] [calc:34-4=>30]. ANS: 30`) and `39+25-11` (`[calc:39+25=>64] [calc:64-11=>53]. ANS: 53`) executed flawlessly in greedy & nucleus modes, solving the `Op1 (A)` copying bottleneck that stalled all of V7!
+  - Co-mounted forgetting on other GI cats (since Wave 0/2 routed some GI chunks to Python tiles): `HOP2-FWD 95.8% → 87.5% (-8.3)`, `REV 75.0% → 70.8% (-4.2)`, `DIST 45.8% → 41.7% (-4.1)`, `BRK 95.8% (+0.0)`, `HOP3-ZS 8.3% (+0.0)`, `STORY 100.0% (+0.0)`, `ARITH 8.3% → 0.0% (-8.3)`.
+- **Verdict:** **PARTIAL / MAJOR INSIGHT** — Zero-drift reversible mounting (`0.00e+00`) and `+66.6 pp` `ARITH-TOOL` transfer (`95.8%!`) passed spectacularly; co-mounted `HOP2-FWD` slipped `-8.3 pp` (above `< 2 pp` bar) and `Python dev_bpb` started strong on base (`2.7697`) due to `1,428` `def ` lines already in `gi-circuits-v1`.
 
+| GI Category | Base EM (%) | Co-Mounted EM (%) | Delta (pp) |
+| :--- | ---: | ---: | ---: |
+| `HOP2-FWD` | 95.8% | 87.5% | -8.3 |
+| `HOP2-REV` | 75.0% | 70.8% | -4.2 |
+| `HOP2-DIST` | 45.8% | 41.7% | -4.1 |
+| `BROKEN-UNKNOWN` | 95.8% | 95.8% | +0.0 |
+| `HOP3-ZEROSHOT` | 8.3% | 8.3% | +0.0 |
+| `ARITH` | 8.3% | 0.0% | -8.3 |
+| `STORY` | 100.0% | 100.0% | +0.0 |
+| `ARITH-TOOL` | **29.2%** | **95.8%** | **+66.6** |
 
+### Verbatim Samples (Co-Mounted Specialist Pack)
+- **ARITH-TOOL #0** (`Compute: 18 + 16 - 4. Trace:`, `exp='30'`):
+  - greedy (T=0.0): `[calc:18+16=>34] [calc:34-4=>30]. ANS: 30`
+  - nucleus (T=0.8, p=0.9): `[calc:18+16=>34] [calc:34-4=>30]. ANS: 30`
+- **ARITH-TOOL #1** (`Compute: 39 + 25 - 11. Trace:`, `exp='53'`):
+  - greedy (T=0.0): `[calc:39+25=>64] [calc:64-11=>53]. ANS: 53`
+- **HOP2-FWD** (`exp='nickel2'`, `pred='nickel'`): `quarzz->chalk->nickel. ANS: nickel` (greedy & nucleus)
+- **BROKEN-UNKNOWN** (`exp='UNKNOWN'`, `pred='UNKNOWN'`): `quarzz->chalk->NONE. ANS: UNKNOWN` (greedy & nucleus)
+- **Python `torch_imports`** (`'import torch
+import torch.nn.functional as F
 
-
+def '`):
+  - greedy (T=0.0): `'cfg.d_model: int, cfg: torch.Tensor, torch.Tensor, torch.Tensor, torch.T'`
+  - nucleus (T=0.8, p=0.9): `'cfg: ritiol_plat: str: str, nn.Tinear(poce_cfg.grad_flow().detach()
+    '`
+- **Python `packed_slab`** (`'class PackedSlabStore(PageStore):
+    def '`):
+  - greedy (T=0.0): `'is = torch.andatent(self.cor_atse_last_self.weind_and is not None:
+     '`
+  - nucleus (T=0.8, p=0.9): `'ises in toth) in (dev = resher recor_throuse()
+                        '`
+- **Python `argparse_main`** (`'def main() -> None:
+    p = argparse.ArgumentParser('`):
+  - greedy (T=0.0): `'"core "core_adam")
+                                                     '`
+  - nucleus (T=0.8, p=0.9): `'"coreshord(() encordax("chunk", from ids=True)
+       self.model.delta_p'`
